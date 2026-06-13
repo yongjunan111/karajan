@@ -429,6 +429,11 @@ def build_parser() -> argparse.ArgumentParser:
 
     # doctor subcommand
     doctor_p = sub.add_parser("doctor", help="Check environment and configuration health")
+    doctor_mode = doctor_p.add_mutually_exclusive_group()
+    doctor_mode.add_argument("--core", action="store_true",
+                             help="Run only core readiness checks")
+    doctor_mode.add_argument("--runtime", choices=["tmux-claude"],
+                             help="Require readiness for an optional runtime profile")
     doctor_p.set_defaults(func=cmd_doctor)
 
     # peer subcommand

@@ -1,10 +1,12 @@
-# Architecture: telegram-cto-orchestrator
+# Architecture: AI Worker Orchestrator Core
 
 ## Overview
 
-The CTO orchestrator pattern describes a session that **triages, delegates, reviews, and reports** rather than implementing directly. It acts as the judgment layer above a set of worker peers — receiving requests, decomposing them, dispatching to capable peers, validating results, and surfacing conclusions to the user.
+The AI worker orchestrator pattern describes a control plane that **triages, delegates, reviews, and reports** rather than implementing every task directly. It acts as the judgment layer above a set of worker peers — receiving requests, decomposing them, dispatching to capable peers, validating results, and surfacing conclusions to the user.
 
-This document covers the core concepts, state model, authority model, transport layer design, and decision flow.
+This document covers the core concepts, state model, authority model, transport layer design, runtime boundary, and decision flow.
+
+The current working deployment uses Telegram as the operator channel, tmux as the runtime substrate, and Claude Code as the worker process on an always-on host. That deployment is the first reference setup. It is supported, but it is not the definition of the core.
 
 ---
 
@@ -16,7 +18,7 @@ A room is a durable workspace for a single task or conversation thread. When the
 
 Each room lives at `.orchestrator/rooms/<room-id>/` and contains exactly two files:
 
-- **`state.yaml`** — The authoritative state for the room. Tracks goal, status, phase, constraints, and acceptance criteria. This file is the source of truth for room lifecycle; tools and automation read and write it. Room state includes operational memory fields (`request_summary`, `current_summary`, `open_questions`, `blocker_summary`) that hold broad CTO-level context. These fields are authoritative and manually maintained — they are not derived from other state. Room memory fields are updated explicitly via `orchctl room memory`. Each update records changes in the room log and updates `room.updated_at`. There is no automatic memory synchronization in v0 — all updates are manual. Room state stores authoritative broad context only. Handoff delegation summary is derived at render time by scanning handoff files — it is never stored in room state. `lifecycle.current_phase` is a manual field updated explicitly via `orchctl room memory --phase`; handoff transitions do not modify it.
+- **`state.yaml`** — The authoritative state for the room. Tracks goal, status, phase, constraints, and acceptance criteria. This file is the source of truth for room lifecycle; tools and automation read and write it. Room state includes operational memory fields (`request_summary`, `current_summary`, `open_questions`, `blocker_summary`) that hold broad orchestrator-level context. These fields are authoritative and manually maintained — they are not derived from other state. Room memory fields are updated explicitly via `orchctl room memory`. Each update records changes in the room log and updates `room.updated_at`. There is no automatic memory synchronization yet — all updates are manual. Room state stores authoritative broad context only. Handoff delegation summary is derived at render time by scanning handoff files — it is never stored in room state. `lifecycle.current_phase` is a manual field updated explicitly via `orchctl room memory --phase`; handoff transitions do not modify it.
 - **`log.md`** — An append-only activity log. Each entry records a timestamp, actor, and action summary. Never edited retroactively. Human-readable summary of what happened and why.
 
 Rooms are cheap to create and should be created liberally — one per distinct task or concern. They are archived, not deleted.
@@ -48,7 +50,7 @@ Each peer entry records:
 
 The registry is manually maintained. It is static metadata only. Peer discovery and heartbeat are out of scope.
 
-`peer_registry.yaml` is a static capability directory only. Runtime/session state is tracked separately under `.orchestrator/runtime/sessions/`. Each session file records dynamic state (mode, status, current room/handoff, dirty flag, heartbeat, lease). Session state is updated explicitly via `orchctl session upsert` — there is no automatic synchronization from tmux or any process scan in v0.
+`peer_registry.yaml` is a static capability directory only. Runtime/session state is tracked separately under `.orchestrator/runtime/sessions/`. Each session file records dynamic state (mode, status, current room/handoff, dirty flag, heartbeat, lease). Session state is updated explicitly via `orchctl session upsert` — there is no automatic synchronization from tmux or any process scan yet.
 
 ### Handoffs
 
@@ -74,7 +76,7 @@ claimed → completed   (orchctl handoff complete <id> --by <peer-id> --summary 
 
 All other transitions are invalid and will be rejected. Completed and blocked handoffs are terminal states (no further transitions).
 
-Only the assigned peer (`handoff.to`) can transition a handoff. Reassignment is not supported in v0.
+Only the assigned peer (`handoff.to`) can transition a handoff. Reassignment is not supported yet.
 
 Handoffs are managed via `orchctl handoff create|list|show|claim|block|complete`.
 
@@ -92,7 +94,7 @@ When `task.validation` defines a contract, `handoff complete` accepts `--validat
 
 When room or task acceptance criteria are defined, `handoff complete` accepts `--task-criterion-cover <index>:<evidence>` and `--room-criterion-cover <index>:<evidence>` to map each criterion to its evidence. The coverage is stored in `resolution.acceptance_coverage` as `{task: [...], room: [...]}`. `handoff review` displays per-criterion coverage status in an Acceptance Coverage section alongside the Validation Coverage section. `handoff approve` enforces a hard gate: all defined acceptance criteria (both task-level and room-level) must have explicit coverage before approval is allowed. The execution brief surfaces coverage instructions when criteria are defined.
 
-Review outcomes (`approved` or `changes_requested`) are recorded in the handoff's `review` section via `orchctl handoff approve` or `orchctl handoff request-changes`. The handoff status remains `completed` — the review outcome is a separate concern. Each handoff can be reviewed once; re-review is not supported in v0.
+Review outcomes (`approved` or `changes_requested`) are recorded in the handoff's `review` section via `orchctl handoff approve` or `orchctl handoff request-changes`. The handoff status remains `completed` — the review outcome is a separate concern. Each handoff can be reviewed once; re-review is not supported yet.
 
 Review authority is separated from execution authority. Only peers with `type: reviewer` in the peer registry can record review outcomes. The handoff assignee (`handoff.to`) and the peer who completed the handoff (`resolution.completed_by`) cannot review the same handoff — self-review is disallowed. This ensures review is an independent control point, not a rubber-stamp by the executor.
 
@@ -167,9 +169,31 @@ The adapter's only responsibilities are:
 2. Forward it to the orchestrator session
 3. Relay the orchestrator's response back to the user
 
-The adapter never makes decisions. It never reads room state or program state. It is a dumb pipe.
+The adapter never makes decisions. It forwards operator intent into core operations and relays results back to the user.
 
-In v0, the Telegram adapter is not implemented. The orchestrator runs as a Claude Code session and the user interacts via the Telegram channel plugin or directly via the terminal.
+In the current reference deployment, the user interacts through Telegram and the orchestrator runs on an always-on host. The same core can also be driven directly through CLI. Future transports should keep this shape: translate external messages into core operations, never replace the core decision loop.
+
+## Runtime And Worker Boundary
+
+The runtime is where work actually runs. Today the reference runtime is tmux, and the reference worker is Claude Code. `handoff dispatch` can create or reuse tmux sessions, inject shell hooks, render bootstrap context, and optionally launch the Claude CLI.
+
+Those pieces are important, but they are not the core. The core owns durable state and decisions:
+
+- room state
+- handoff state
+- peer registry
+- review and approval gates
+- dispatch recommendation vocabulary
+- checkpoint/bootstrap/archive records
+
+The runtime owns process/session mechanics:
+
+- tmux session creation and pane targeting
+- shell hook injection
+- worker process launch
+- runtime liveness checks
+
+Revision 1 keeps the current tmux + Claude Code path working while making this boundary clearer. It does not introduce a generic plugin framework yet.
 
 ---
 
@@ -214,7 +238,7 @@ Every request the orchestrator receives passes through this flow:
 
 ---
 
-## Scope: v0
+## Scope: Revision 1
 
 ### In Scope
 - Directory structure and file conventions
@@ -223,13 +247,14 @@ Every request the orchestrator receives passes through this flow:
 - `orchctl` CLI with room, handoff, and log commands
 - This architecture document
 
-### Out of Scope for v0
-- Telegram transport adapter implementation
+### Out of Scope for Revision 1
+- New Telegram, Discord, Slack, KakaoTalk, or web transport adapter implementation
 - Peer discovery or heartbeat protocol
 - MCP server implementation
 - Plugin packaging
 - Multi-orchestrator coordination
-- Any runtime beyond a Claude Code session reading/writing these files
+- Runtime/worker adapter framework extraction
+- Package metadata rename from the historical `telegram-cto-orchestrator` name
 
 ---
 

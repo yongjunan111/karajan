@@ -1,14 +1,31 @@
-# telegram-cto-orchestrator
+# AI Worker Orchestrator Core
 
-A minimal toolkit skeleton for running a CTO-style orchestrator session over Telegram (or any messaging transport).
+A headless orchestration core for assigning, reviewing, checkpointing, and resuming long-running AI worker tasks across transports and runtimes.
 
 ---
 
 ## What This Is
 
-This repo provides the structural scaffolding for an orchestrator that **triages, delegates, reviews, and reports** — rather than implementing things directly. It is designed to be used as the home directory for a long-running Claude Code session that coordinates work across multiple peer sessions and projects.
+This repo provides the structural scaffolding for an orchestrator that **triages, delegates, reviews, and reports** rather than implementing everything directly. Rooms hold durable work context, handoffs carry task contracts, review gates decide whether completed work is accepted, and session state makes long-running worker work resumable.
 
-The design is transport-agnostic. Telegram is one adapter. The core state and logic have no dependency on it.
+The core is transport-agnostic and runtime-agnostic. It can be driven from CLI today, and it is meant to support message transports such as Telegram, Discord, Slack, KakaoTalk, or a web UI without making any one of them the product identity.
+
+## Current Reference Deployment
+
+The first working deployment is the user's always-on host setup:
+
+```text
+Telegram channel
+  -> orchctl/YAML orchestrator core
+  -> tmux runtime
+  -> Claude Code worker sessions
+```
+
+That setup is not being removed or hidden. It is the current reference deployment: a real 24/7 operating pattern that the core must keep supporting. The difference is that Telegram, tmux, and Claude Code are now described as attached parts of the reference deployment, not as the core itself.
+
+In the current deployment, the Telegram connection is handled by an external bridge: the operator's Claude Code session with a Telegram channel plugin. The core itself contains no transport code.
+
+The `pyproject.toml` package name still uses the historical `telegram-cto-orchestrator` name for now. Renaming package metadata is intentionally deferred until the core/runtime/transport boundary is stable.
 
 ---
 
@@ -50,7 +67,8 @@ Structured delegation units stored as individual YAML files at `.orchestrator/ha
 | Policy and state are separated | Policy lives in prompts/config; state lives in YAML. Mixing them makes both harder to change. |
 | YAML is authoritative state | Human-readable, diff-friendly, easy to parse. Markdown is derived from it, not the other way around. |
 | Markdown is for logs and views only | Append-only logs and human summaries. Never the source of truth for program or room status. |
-| Transport-agnostic core | Telegram, Slack, or CLI — the orchestrator's decision logic never imports a transport adapter. |
+| Transport-agnostic core | Telegram, Discord, Slack, KakaoTalk, web, or CLI can sit outside the core. The decision logic never imports a transport adapter. |
+| Reference deployment stays real | The current Telegram + tmux + Claude Code setup is supported as the first working deployment, not treated as throwaway demo code. |
 | Skeleton quality over feature breadth | A clean, well-documented skeleton is more useful than a half-implemented feature set. |
 
 ---
@@ -219,7 +237,7 @@ Run `orchctl` through the project venv:
 | `room discovery <id> [options]` | Update room discovery/planning artifacts |
 | `room readiness <id>` | Derived readiness assessment for next action |
 | `init` | Initialize orchestrator directory structure |
-| `doctor` | Check environment and configuration health |
+| `doctor [--core] [--runtime tmux-claude]` | Check core readiness and optional runtime readiness |
 | `peer add <id> --type ... --cwd ...` | Register a peer |
 | `peer list` | List registered peers |
 | `peer show <id>` | Show peer details |
@@ -235,19 +253,19 @@ Run `orchctl` through the project venv:
 
 ## Status
 
-**v1 — early public harness.** The core room / handoff / review / dispatch loop works, tmux-backed worker dispatch is in place, and the repo is already usable for real operator-driven workflows.
+**Revision 1 — identity and boundary cleanup.** The room / handoff / review / dispatch loop works, tmux-backed Claude Code dispatch is the current reference deployment, and the repo is already usable for real operator-driven workflows.
 
-This is still early software. Telegram/runtime wiring still expects some manual operator setup, and the public surface is still evolving.
+This is still early software. The public surface is being cleaned up so the core can stand on its own while the existing 24/7 Telegram + tmux + Claude Code deployment keeps working.
 
 ### What Is Not Included Yet
 
-- Telegram transport adapter (bot polling, message routing)
+- New in-repo Telegram bot adapter (polling and message routing for users who do not already run their own Telegram bridge)
 - Plugin packaging or marketplace integration
 - Full MCP server implementation
 - Multi-peer coordination protocol
 - Any CI/CD or deployment configuration
 
-These are out of scope for v1.
+These are out of scope for Revision 1.
 
 ---
 

@@ -1,6 +1,19 @@
-# telegram-cto-orchestrator
+# AI Worker Orchestrator Core
 
-A protocol/control-plane for AI work delegation. Rooms hold operational state, handoffs carry structured task contracts, reviews gate downstream propagation, dispatch allocates tmux sessions with auto-read bootstrap.
+A protocol/control-plane for AI work delegation. Rooms hold operational state, handoffs carry structured task contracts, reviews gate downstream propagation, and dispatch can allocate tmux sessions with auto-read bootstrap.
+
+## Product Identity
+
+The core is transport-agnostic and runtime-agnostic. The current working reference deployment is:
+
+```text
+Telegram channel
+  -> orchctl/YAML orchestrator core
+  -> tmux runtime
+  -> Claude Code worker sessions
+```
+
+Keep that deployment working. Do not describe Telegram, tmux, or Claude Code as obsolete or merely future examples. Also do not let them become the product definition: they are the first supported reference setup around the core.
 
 ## Source of Truth
 

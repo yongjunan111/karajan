@@ -1,6 +1,6 @@
-# Quickstart — Local Demo (No Telegram Required)
+# Quickstart — Core CLI Demo And Reference Runtime
 
-This guide walks you through a complete local orchestration demo in 5–10 minutes. No Telegram, no external services — just a tmux session and the CLI.
+This guide walks through the core CLI/YAML loop first, then shows the current reference runtime path. No Telegram is required for the core loop.
 
 ---
 
@@ -8,8 +8,8 @@ This guide walks you through a complete local orchestration demo in 5–10 minut
 
 - Python 3.10+
 - [uv](https://docs.astral.sh/uv/) (`pip install uv` or `curl -LsSf https://astral.sh/uv/install.sh | sh`)
-- tmux (`apt install tmux` / `brew install tmux`)
-- Optional: `claude` CLI (for automatic worker launch in dispatched sessions)
+- Optional for reference runtime dispatch: tmux (`apt install tmux` / `brew install tmux`)
+- Optional for automatic worker launch: `claude` CLI
 
 ---
 
@@ -63,6 +63,8 @@ orchctl doctor
 ```
 
 Checks that the directory structure is intact, config is valid, and the environment is ready. Review any warnings before proceeding.
+
+`orchctl doctor` reports core readiness separately from the current reference runtime readiness. Use `orchctl doctor --core` for only the core checks, or `orchctl doctor --runtime tmux-claude` when you want tmux + Claude Code readiness to be enforced.
 
 ---
 
@@ -147,7 +149,7 @@ orchctl handoff show demo-impl
 
 ## 9. Check the Dispatch Plan
 
-Before dispatching, preview the allocation recommendation:
+Before dispatching, preview the allocation recommendation. This is still a core read-only operation; it does not start tmux and does not launch a worker:
 
 ```bash
 orchctl handoff dispatch-plan demo-impl
@@ -163,7 +165,9 @@ For a clean run, you should see `fresh_session`.
 
 ---
 
-## 10. Dispatch
+## 10. Optional: Dispatch Through The Reference Runtime
+
+The current working reference deployment uses tmux as the runtime and Claude Code as the worker. This step is optional for the core CLI loop. Run it when you want to exercise the reference runtime path:
 
 ```bash
 orchctl handoff dispatch demo-impl
@@ -182,7 +186,7 @@ worker:
 
 ---
 
-## 11. Verify the Session
+## 11. Verify The Reference Runtime Session
 
 List active tmux sessions:
 
@@ -266,5 +270,5 @@ orchctl peer remove demo-worker
 - Add a `type: reviewer` peer and try `orchctl handoff review` + `orchctl handoff approve` to complete the cycle
 - Set `--kind discovery` on a handoff to use the discovery workflow
 - Read `docs/architecture.md` for the full design
-- Set up Telegram transport if you want remote access (see repository README)
+- Use the current Telegram + tmux + Claude Code setup as the reference deployment if you want 24/7 remote operation from an always-on host
 - After `approve`, the orchestrator automatically suggests wiki updates based on the completed cycle. Run `orchctl handoff wiki-suggest <id>` to see suggestions manually.

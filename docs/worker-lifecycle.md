@@ -4,6 +4,8 @@
 
 The orchestrator should not treat every delegated task the same way. Some tasks are short-lived and should be handled by an ephemeral subagent. Others benefit from a persistent tmux-backed worker with deeper project context. This document defines the lifecycle rules for worker execution so the orchestrator can make that decision consistently.
 
+The current reference deployment runs on an always-on host with Telegram as the operator channel, tmux as the runtime, and Claude Code as the worker. That setup is supported as the first real deployment. The lifecycle rules below describe worker execution policy without making that one transport/runtime/worker stack the core product identity.
+
 ---
 
 ## Execution Modes
@@ -37,7 +39,7 @@ Warm workers should still be cheap to discard.
 
 ### 3. Persistent tmux worker
 
-Use a persistent tmux-backed worker when the task needs deep project context, repeated back-and-forth, or a long-running execution environment.
+Use a persistent tmux-backed worker when the task needs deep project context, repeated back-and-forth, or a long-running execution environment. This is the current reference runtime path.
 
 Typical signals:
 - project-specific CLAUDE.md and memory are important
@@ -93,7 +95,7 @@ Markdown can hold the human-readable summary, but authoritative worker metadata 
 
 ## Coordination Rules
 
-### CTO session responsibilities
+### Orchestrator session responsibilities
 - keep broad situational awareness
 - decide whether a task should stay ephemeral or become persistent
 - hand off work to the right worker
@@ -131,4 +133,4 @@ The following fields should eventually exist in authoritative worker state such 
 
 This document defines the lifecycle policy. The exact schema can evolve in later versions of the toolkit.
 
-Runtime/session state is now stored under `.orchestrator/runtime/sessions/` as authoritative state, managed via `orchctl session upsert`. Launcher and dispatch logic remain future work.
+Runtime/session state is now stored under `.orchestrator/runtime/sessions/` as authoritative state, managed via `orchctl session upsert`. The current tmux-backed dispatch path exists; generic runtime adapter extraction remains future work.

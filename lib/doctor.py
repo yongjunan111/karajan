@@ -9,12 +9,10 @@ from .config import CONFIG_PATH, load_config, ConfigError
 
 
 def cmd_doctor(args):
-    """Run all health checks and report results."""
-    checks = [
+    """Run core health checks plus optional runtime readiness checks."""
+    core_checks = [
         ("Python version", _check_python),
         ("PyYAML importable", _check_pyyaml),
-        ("tmux available", _check_tmux),
-        ("claude CLI available", _check_claude),
         (".orchestrator/ directory", _check_orchestrator_dir),
         ("Room template", _check_template),
         ("Peer registry", _check_peer_registry),
@@ -22,18 +20,62 @@ def cmd_doctor(args):
         ("Runtime directories", _check_runtime_dirs),
         ("Config file", _check_config),
     ]
-
-    total = len(checks)
-    passed = 0
-    warnings = 0
-    failed = 0
+    runtime_checks = [
+        ("tmux available", _check_tmux),
+        ("claude CLI available", _check_claude),
+    ]
+    core_only = getattr(args, "core", False)
+    runtime = getattr(args, "runtime", None)
+    if core_only and runtime:
+        print("Error: --core and --runtime are mutually exclusive.", file=sys.stderr)
+        sys.exit(2)
+    enforce_runtime = runtime == "tmux-claude"
 
     print("orchctl doctor")
     print("=" * 50)
     print()
 
+    core_result = _run_check_group("Core checks", core_checks)
+    runtime_result = None
+    if not core_only:
+        runtime_result = _run_check_group(
+            "Runtime checks: tmux-claude",
+            runtime_checks,
+            optional=not enforce_runtime,
+            require_ok=enforce_runtime,
+        )
+
+    print()
+    _print_result("Core result", core_result)
+    if runtime_result:
+        _print_result("Runtime result", runtime_result)
+
+    core_failed = core_result["failed"] > 0
+    runtime_failed = bool(runtime_result and runtime_result["failed"] > 0)
+    if core_failed or runtime_failed:
+        print()
+        if core_failed:
+            print("Fix the core FAIL items above to use orchctl. Run 'orchctl init' to set up missing directories.")
+        if runtime_failed:
+            print("Fix the runtime FAIL items above to use the tmux-claude reference deployment.")
+        sys.exit(1)
+    if core_result["warnings"] > 0 or (runtime_result and runtime_result["warnings"] > 0):
+        print()
+        print("Warnings are non-blocking but may affect some features.")
+
+
+def _run_check_group(title, checks, optional=False, require_ok=False):
+    print(title)
+    print("-" * len(title))
+
+    result = {"total": len(checks), "passed": 0, "warnings": 0, "failed": 0}
     for name, check_fn in checks:
         status, detail = check_fn()
+        if optional and status == "fail":
+            status = "warn"
+        if require_ok and status != "ok":
+            status = "fail"
+
         icon = {"ok": "OK", "warn": "WARN", "fail": "FAIL"}[status]
         print(f"  [{icon:4s}] {name}")
         if detail:
@@ -41,22 +83,21 @@ def cmd_doctor(args):
                 print(f"         {line}")
 
         if status == "ok":
-            passed += 1
+            result["passed"] += 1
         elif status == "warn":
-            warnings += 1
+            result["warnings"] += 1
         else:
-            failed += 1
+            result["failed"] += 1
 
     print()
-    print(f"Result: {passed} passed, {warnings} warnings, {failed} failed (of {total})")
+    return result
 
-    if failed > 0:
-        print()
-        print("Fix the FAIL items above to use orchctl. Run 'orchctl init' to set up missing directories.")
-        sys.exit(1)
-    elif warnings > 0:
-        print()
-        print("Warnings are non-blocking but may affect some features.")
+
+def _print_result(label, result):
+    print(
+        f"{label}: {result['passed']} passed, {result['warnings']} warnings, "
+        f"{result['failed']} failed (of {result['total']})"
+    )
 
 
 def _check_python():
