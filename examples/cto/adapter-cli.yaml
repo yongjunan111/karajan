@@ -4,7 +4,7 @@ kind: cli
 enabled: false
 provider: codex
 timeout_seconds: 300
-# binary: /absolute/operator-selected/codex
+binary: /opt/homebrew/bin/codex
 # model: operator-selected-name-from-receipt
 # preflight_receipt: /absolute/new-catalog-receipt.json
 # preflight_max_age_minutes: 60
