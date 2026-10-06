@@ -64,8 +64,14 @@ class CLIWorkerAdapter:
             from .cli_preflight import verify_receipt
             self.identity=verify_receipt(self.binary,self.model,self.preflight_receipt,self.preflight_max_age)
         else:
-            self.identity={'configured_binary':self.binary,'requested_model':self.model,
+            from .cli_preflight import inspect_cli
+            self.identity={'cli':inspect_cli(self.binary,'claude'),'requested_model':self.model,
                 'model_catalog':'not verified by Codex-specific preflight','subscription_observation':'not performed'}
+        from .cli_latest import require_latest
+        self.identity['official_latest']=require_latest(self.identity['cli'],self.provider)
+        from .cli_preflight import inspect_cli
+        if inspect_cli(self.binary,self.provider)!=self.identity['cli']:
+            raise ValueError('CLI path/version/fingerprint changed during latest check; execution blocked')
         return self.identity
 
     def _command(self, order, directory):

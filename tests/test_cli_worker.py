@@ -21,6 +21,8 @@ def config(provider='codex'):
 
 @pytest.fixture(autouse=True)
 def mock_metadata(monkeypatch):
+    monkeypatch.setattr('lib.cli_latest.require_latest',lambda *a: {'version':'mock','test_only':True})
+    monkeypatch.setattr('lib.cli_preflight.inspect_cli',lambda *a: {'version':'mock'})
     monkeypatch.setattr('lib.cli_preflight.verify_receipt', lambda *a: {'cli': {'version':'mock'}, 'subscription_observation':'not performed'})
 
 

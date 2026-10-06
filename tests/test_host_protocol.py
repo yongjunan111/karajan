@@ -145,6 +145,8 @@ def test_planning_model_can_request_user_judgment(orch_state,tmp_path):
 def test_existing_cli_adapter_transports_host_schema_offline(orch_state,tmp_path,monkeypatch,provider):
     from lib import cli_worker
     r,p=setup(tmp_path)
+    monkeypatch.setattr('lib.cli_latest.require_latest',lambda *a: {'version':'mock','test_only':True})
+    monkeypatch.setattr('lib.cli_preflight.inspect_cli',lambda *a: {'version':'mock'})
     monkeypatch.setattr('lib.cli_preflight.verify_receipt',lambda *a: {'cli':{'version':'mock'}})
     cfg=dict(kind='cli',enabled=True,provider=provider,timeout_seconds=60,binary='/configured/'+provider,model='mock-model',preflight_receipt='/configured/receipt.json')
     if provider=='claude':cfg['max_budget_usd']=1
@@ -205,6 +207,8 @@ def test_cto_dispatch_uses_configured_judgment_lead_adapter(orch_state,tmp_path,
     initial(tmp_path)
     root,o=org._root('goal-demo')
     actor=next(a for a in o['policy']['actors'] if a['peer']=='dev-lead')
+    monkeypatch.setattr('lib.cli_latest.require_latest',lambda *a: {'version':'mock','test_only':True})
+    monkeypatch.setattr('lib.cli_preflight.inspect_cli',lambda *a: {'version':'mock'})
     monkeypatch.setattr('lib.cli_preflight.verify_receipt',lambda *a: {'cli':{'version':'mock'}})
     actor['adapter']=dict(kind='cli',enabled=True,provider='codex',model='replaceable-judgment',timeout_seconds=60,binary='/configured/codex',preflight_receipt='/configured/receipt.json')
     org._save('goal-demo',root)

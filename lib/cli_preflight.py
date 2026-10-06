@@ -15,7 +15,7 @@ def safe_environment():
     return {k:os.environ[k] for k in ('HOME','PATH','USER','LOGNAME','LANG','TMPDIR','CODEX_HOME') if k in os.environ}
 
 
-def inspect_cli(binary):
+def inspect_cli(binary,provider="codex"):
     if not isinstance(binary,str) or not Path(binary).is_absolute():
         raise ValueError('Explicit absolute CLI binary is required; PATH selection is disabled')
     configured=Path(binary)
@@ -24,8 +24,9 @@ def inspect_cli(binary):
     if not resolved.is_file() or not os.access(configured,os.X_OK):raise ValueError('Configured CLI is not executable')
     proc=subprocess.run([str(configured),'--version'],stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,
         text=True,timeout=10,env=safe_environment())
-    match=re.fullmatch(r'codex-cli ([0-9]+\.[0-9]+\.[0-9]+(?:[-+][A-Za-z0-9.-]+)?)\s*',proc.stdout or '')
-    if proc.returncode!=0 or not match:raise ValueError('Cannot verify Codex CLI version')
+    pattern=r'codex-cli ([0-9]+\.[0-9]+\.[0-9]+(?:[-+][A-Za-z0-9.-]+)?)\s*' if provider=='codex' else r'([0-9]+\.[0-9]+\.[0-9]+) \(Claude Code\)\s*'
+    match=re.fullmatch(pattern,proc.stdout or '')
+    if proc.returncode!=0 or not match:raise ValueError('Cannot verify selected CLI version')
     fingerprint=hashlib.sha256()
     with resolved.open('rb') as stream:
         for chunk in iter(lambda:stream.read(1024*1024),b''):fingerprint.update(chunk)
