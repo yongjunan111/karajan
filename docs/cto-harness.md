@@ -197,4 +197,39 @@ Root and team dispatch counters are reserved before invocation and persist throu
 
 Run `tests/test_hierarchy.py` for the development/design offline scenario and guards. Four mock member executions demonstrate failure → lead rejection/rework → internal acceptance/submission → CTO integration rejection → design-only rework → final approval. Mock results and manual judgments are not agent performance evidence. Tests also cover forged/missing evidence, authority, dependency mutation, shared/root/team limits, deadline, uncertainty and idempotent resume.
 
-Remaining connections: host dot/lead agent integration must invoke these scoped commands using authorized identities and author contracts/judgments; no automatic CTO/team-lead model runner is implemented. No live model, authentication, billing, deployment or schedules were changed. Semantic validators, visual QA and real allowance observations need separate authorized implementation/validation. Budgets bound calls/time, not a monetary hard cap.
+The host model protocol below connects CTO/team-lead judgment adapters to these scoped commands. No perpetual agent scheduler or implicit retry is provided. No live model, authentication, billing, deployment or schedules were changed. Semantic validators, visual QA and real allowance observations need separate authorized implementation/validation. Budgets bound calls/time, not a monetary hard cap.
+
+## Host model protocol
+
+`lib/host_protocol.py` adds a bounded host turn over the existing `WorkerAdapter.execute(work_order, attempt_id)` interface. Dot supplies only a natural-language seed (`request_id`, `message`, `cwd`, optional constraints/open_questions) and explicit actor policy. CTO planning and team-lead judgments come from the model's returned decision artifact; core never invents plans or evaluates semantic quality as a fake agent. An embedding host can inject its WorkerAdapter, or CLI users can configure each CTO/lead actor with the existing opt-in CLI adapter. Member execution remains the existing org/member adapter path.
+
+```sh
+python orchctl host prepare --file natural-request.yaml --policy organization.yaml --by dot
+python orchctl host contract demo --by dot
+python orchctl host step demo --turn root-plan --by dot             # disabled by default
+# With existing explicitly enabled actor adapters and separate live authorization:
+# python orchctl host step demo --turn root-plan --by dot --allow-live
+python orchctl host contract demo --team dev --by dev-lead
+python orchctl host report demo
+# After actual uncertain-process inspection, CTO attests the stop, without invoking a model:
+python orchctl host confirm-stopped demo --turn TURN --by dot --confirmed-stopped --note 'Observed stop and inspected existing actions'
+```
+
+`host contract` returns version/session/actor/role/team, root/team handoff references, original user request, actor profile, current contract/result/evidence context, bounded artifact previews (first 4096 bytes), actual hashes, allowed action arguments, a closed JSON output schema and a context token. Artifact previews are untrusted data. Raw provider stdout/private reasoning stays outside public room events.
+
+Two schema layers remain distinct: existing CLI `RESULT_SCHEMA` returns `attempt_id/status/summary/artifacts/tests/risks` for adapter transport. The sole artifact is `decision.json`, containing exactly `attempt_id`, `action`, `arguments`, `note`. The inner schema is closed and role-specific; nested goal/team/member contracts carry required acceptance/validation/coverage/assertion fields. The host validates its supported schema subset and core revalidates business rules, real evidence and authority. Notes are public reasons of 1..1000 characters, not private reasoning. Plan identity/cwd and operator policy cannot be replaced by model output.
+
+| Role | Permitted model actions | Authority |
+|---|---|---|
+| Initial CTO | prepare(goal), escalate | Original session owner; goal fields validated and seed constraints preserved |
+| Root CTO | lead-cycle(team), evaluate(optional rework_team), rework-team(team), escalate, resume, report | Root owner only; formal approval still needs current integration proof |
+| Team lead | delegate(tasks), execute(handoff), review(handoff, accept), submit, escalate | Assigned team only; execute/review must name its active real child |
+| Small member | Existing work contract and structured adapter result | Executes its child; no host judgment or formal approval authority |
+
+A CTO `lead-cycle` invokes the assigned judgment-tier lead adapter for up to `max_lead_turns_per_cycle` (default 6, configurable 1..8) distinct turns. Each model output selects the next permitted action. The cycle stops at submission, escalation, invalid/failed output, uncertainty or its limit; it does not auto-correct rejected output or create retries. Member failures return observations to the lead, which must explicitly propose rejection and a successor contract. A host requests each root turn explicitly; there is no unbounded root polling/agent scheduler.
+
+Both judgment and member invocations consume shared root/team counters and the original root deadline. Initial CTO planning usage transfers to the created root, preserving the session start time. Runtime records persist exact attempts, schemas/context, decision hashes, adapter outcome/log references and action application state. Same turn/input observes prior state and never re-invokes. `started`/`applying` without terminal confirmation blocks fresh turns in that scope. `confirm-stopped` is a trusted CTO/operator attestation after actual stop/state inspection; the command neither kills a process nor proves it stopped. It never replays the uncertain action. Model-requested user escalation is not auto-resumed. No new permissions, monetary hard caps or credential handling were added.
+
+`tests/test_host_protocol.py` distinguishes authored mock model outputs from the earlier direct fixture transition test. It verifies natural-request planning, full two-team reject/rework trajectory, CTO→bounded lead cycle→member dispatch, role/cross-team/schema restrictions, stale context, budget stops, uncertain resume and model-requested user decisions. Codex and Claude process mocks verify that the existing CLI transports the nested protocol without a real subprocess/model call. Mock-authored plans and judgments demonstrate protocol/control mechanics; real decomposition, review quality, visual/semantic acceptance and provider/login behavior require separately authorized live validation. Native app-specific host UI integration is not supplied by this CLI/API layer.
+
+`examples/host/request.yaml` and `policy.yaml` are complete seed/actor examples; replace the placeholder cwd and register matching peers. All adapters default to disabled. For a separately authorized CLI connection, set that actor's adapter to `{kind: cli, enabled: true, provider: codex, timeout_seconds: 300}` and optionally a verified model name. Claude additionally requires an explicit `max_budget_usd`; Codex does not have a verified monetary hard cap. `--allow-live` gates each requested host/member CLI path. This documentation does not authorize a live invocation or configure credentials.

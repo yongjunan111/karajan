@@ -1,0 +1,42 @@
+limits:
+  max_dispatches: 40
+  max_minutes: 30
+  max_member_reworks: 1
+  max_team_reworks: 1
+  max_lead_turns_per_cycle: 6
+actors:
+  - peer: dot
+    roles: [cto]
+    tier: judgment
+    capabilities: [review]
+    available: true
+    remaining_minutes: 60
+    adapter: {kind: disabled}
+  - peer: dev-lead
+    roles: [lead]
+    tier: judgment
+    capabilities: [team-lead, dev]
+    available: true
+    remaining_minutes: 60
+    adapter: {kind: disabled}
+  - peer: design-lead
+    roles: [lead]
+    tier: judgment
+    capabilities: [team-lead, design]
+    available: true
+    remaining_minutes: 60
+    adapter: {kind: disabled}
+  - peer: dev-member
+    roles: [member]
+    tier: small
+    capabilities: [dev]
+    available: true
+    remaining_minutes: 60
+    adapter: {kind: disabled}
+  - peer: design-member
+    roles: [member]
+    tier: small
+    capabilities: [design]
+    available: true
+    remaining_minutes: 60
+    adapter: {kind: disabled}

@@ -311,3 +311,5 @@ These are out of scope for Revision 1.
 MIT. See [LICENSE](LICENSE).
 
 Scoped hierarchy control is available through `orchctl org`: real child delegation, lead evaluation/rework, CTO integration/team rework, shared budgets and linked room events. See [execution guide](docs/cto-harness.md#hierarchical-control) and [requirement status](docs/요구사항정의서.md). Host agents provide judgments; offline control tests do not establish live model quality.
+
+`orchctl host` adds a bounded model-output protocol for natural-language CTO planning, scoped lead judgments and lead-cycle dispatch through the existing adapters. [Host protocol](docs/cto-harness.md#host-model-protocol) documents schema, authority and stop/resume contracts. Authored mock decisions validate the connection, not model reasoning quality.
