@@ -94,7 +94,7 @@ Do NOT stop until step 3 is confirmed sent.
 
 ### 4.4 Idle 상태 메시지 수신 개선
 
-이 이슈와 별개로, 워커가 idle 상태에 들어간 후 peers 메시지가 도착해도 즉시 처리 안 되는 현상이 bidcompass 때부터 재현 중. 현재 우회는 tmux `send-keys`. 구조적 해결:
+이 이슈와 별개로, 워커가 idle 상태에 들어간 후 peers 메시지가 도착해도 즉시 처리 안 되는 현상이 private reference project에서 재현 중. 현재 우회는 tmux `send-keys`. 구조적 해결:
 
 - workers' chat loop이 peers message arrival을 idle 중에도 polling
 - 또는 channel notification을 직접 받아 루프 재개
