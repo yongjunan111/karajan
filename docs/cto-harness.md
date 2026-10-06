@@ -1,4 +1,8 @@
-# CTO harness: dot owns judgment, Karajan owns the work contract
+# Current CTO execution harness — single-work-order component
+
+**Scope/status: this is an implemented single-work-order execution component, not the complete hierarchical Karajan harness.** Read the authoritative [기획서](기획서.md) and [요구사항 정의서](요구사항정의서.md) first. The product requires CTO team decomposition, strong-judgment team leads delegating to smaller workers, team-lead evaluation/rework, CTO multi-team integration/rework, and linked team/overall room trajectories. These are not implemented end-to-end by the commands below. This guide must not be used as evidence that KJ-001 through KJ-010 are all satisfied.
+
+The implemented contract, adapter, at-most-once invocation, file evidence checks and leaf rework/reporting can be reused. Missing connections include team/child work-order execution, hierarchical model/capability assignment, distinct internal team acceptance, multi-team integration and linked room event records. The CLI prompt currently prohibits other billable workers, and the new verifier refuses room-level acceptance: both need scoped integration before this path can represent the intended hierarchy. These are recorded gaps, not permission to silently bypass limits or alter code.
 
 `dot` interprets the user request, decomposes it when necessary, selects capabilities,
 and decides whether design/review is warranted. A request YAML is dot's output,
@@ -47,8 +51,7 @@ gets/records the design decision with existing room memory/log commands, then
 explicitly clears the blocker. Automatic design calls are intentionally absent.
 
 `execute` defaults to disabled. An explicitly enabled offline-fixture config is available for local tests.
-The CLI adapter is also implemented, defaulting to Codex with Claude selectable. It writes new fixture files without overwriting existing files,
-calls no process/network/model, and labels output as fake. The live CLI adapter implements `WorkerAdapter.execute(work_order, attempt_id) -> result`.
+The offline fixture adapter writes new fixture files without overwriting existing files, calls no process/network/model, and labels output as fake. A separate CLI adapter is implemented with Codex as the current default and Claude selectable. This provider default is not an organizational-role policy. The live CLI adapter implements `WorkerAdapter.execute(work_order, attempt_id) -> result`.
 No provider credentials were configured and no model invocation was performed. `model` metadata does not change the existing Claude reference launcher.
 
 Result contract: status=`success`, integer exit_code=0, matching attempt_id,
@@ -80,7 +83,7 @@ Rework resets invocation/verification records and preserves limits/count lineage
 A source gets only one child; repeated requests stop and point to that child.
 `report` includes runtime result/failure, verification, evidence freshness, approval,
 limits, consumed executions, rework lineage, blockers and needs_decision.
-Dot can use this structured report to explain the outcome to the human.
+Dot can use this structured report to explain this leaf work order to the human. It does not aggregate team results or establish whole-goal acceptance (KJ-005/KJ-010).
 
 The harness reserves `started` under the existing state transaction before calling
 an adapter. Repeating execute returns the recorded invocation and never calls the
@@ -145,3 +148,17 @@ not verified. Existing login availability and provider behavior require a separa
 authorized live check. Worker-reported test results remain claims until independent
 artifact assertions/review verify their relevant outcomes. Mock subprocess tests
 exercise both CLI protocols end-to-end without models or auth access.
+
+
+## Evidence limits and public room records
+
+Current fixture/CLI mock tests verify leaf execution, evidence checks, refusal and
+rework behavior. They do not prove the hierarchical acceptance scenario in the
+requirements. Team-internal accept/rework and CTO formal approve are distinct;
+`reviewer` peer type alone does not implement the team-lead evaluation loop.
+
+Room/log primitives are reusable, but the current path does not maintain linked
+team/overall room trajectories. Raw CLI stdout/stderr are runtime diagnostics,
+not public minutes and not a request for private chain-of-thought. Future room
+events must select public instructions, observations, artifacts, checks and
+brief decision reasons, with references to related contracts/attempts/rooms.

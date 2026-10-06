@@ -1,5 +1,13 @@
 # Karajan Agent Guide
 
+## Required product reading
+
+Read [AGENTS.md](AGENTS.md), [기획서](docs/기획서.md) and [요구사항 정의서](docs/요구사항정의서.md) before planning or changing Karajan. Explicit user instructions have precedence. The plan owns product purpose; the requirements own behavior and acceptance IDs; this guide and runtime documentation describe supporting boundaries. Code/state remain the truth of what is actually implemented, not proof that the intended product is complete.
+
+Karajan's intended organization is CTO → team leads with strong judgment → smaller execution workers. Team leads delegate, evaluate and require rework; CTO integrates multiple team results and may send work back to teams. Team rooms and the overall room form linked public work trajectories. A single-worker/provider adapter is a reusable execution component, not the complete product. The current hierarchical loop remains incomplete; report requirement-specific evidence and gaps.
+
+Do not collect private internal reasoning transcripts as room content. Record instructions, observed outcomes, artifacts, validation evidence, decisions and brief public reasons. Preserve the existing core/adapter boundary and historical documents.
+
 Karajan is a task-control and review layer for delegating work to AI workers.
 
 It turns ambiguous human requests into structured work orders, assigns them to
