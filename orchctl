@@ -23,6 +23,7 @@ from lib.bootstrap import cmd_session_bootstrap
 from lib.pipeline import cmd_task_run
 from lib.cto import cmd_task_prepare
 from lib.hierarchy import cmd_org
+from lib.cli_preflight import cmd_cli_preflight
 from lib.host_protocol import cmd_host
 from lib.cto_runtime import cmd_task_execute, cmd_task_verify, cmd_task_report, cmd_task_checks
 from lib.init import cmd_init
@@ -440,6 +441,10 @@ def build_parser() -> argparse.ArgumentParser:
                             metavar="<absolute-path>",
                             help="V2 archive-report YAML produced by orchctl session archive-report <session-id>")
     sarchive_p.set_defaults(func=cmd_session_archive)
+
+    cp = sub.add_parser("cli-preflight", help="Read-only explicit CLI identity/model catalog receipt; no inference")
+    cp.add_argument("--binary", required=True); cp.add_argument("--output", required=True)
+    cp.set_defaults(func=cmd_cli_preflight)
 
     host_p = sub.add_parser("host", help="Bounded host model proposal protocol")
     host_sub = host_p.add_subparsers(dest="host_command", required=True)

@@ -232,4 +232,19 @@ Both judgment and member invocations consume shared root/team counters and the o
 
 `tests/test_host_protocol.py` distinguishes authored mock model outputs from the earlier direct fixture transition test. It verifies natural-request planning, full two-team reject/rework trajectory, CTO→bounded lead cycle→member dispatch, role/cross-team/schema restrictions, stale context, budget stops, uncertain resume and model-requested user decisions. Codex and Claude process mocks verify that the existing CLI transports the nested protocol without a real subprocess/model call. Mock-authored plans and judgments demonstrate protocol/control mechanics; real decomposition, review quality, visual/semantic acceptance and provider/login behavior require separately authorized live validation. Native app-specific host UI integration is not supplied by this CLI/API layer.
 
-`examples/host/request.yaml` and `policy.yaml` are complete seed/actor examples; replace the placeholder cwd and register matching peers. All adapters default to disabled. For a separately authorized CLI connection, set that actor's adapter to `{kind: cli, enabled: true, provider: codex, timeout_seconds: 300}` and optionally a verified model name. Claude additionally requires an explicit `max_budget_usd`; Codex does not have a verified monetary hard cap. `--allow-live` gates each requested host/member CLI path. This documentation does not authorize a live invocation or configure credentials.
+`examples/host/request.yaml` and `policy.yaml` are complete seed/actor examples; replace the placeholder cwd and register matching peers. All adapters default to disabled. For a separately authorized CLI connection, set that actor's adapter to `{kind: cli, enabled: true, provider: codex, timeout_seconds: 300}` with explicit absolute `binary`, `model` from that CLI catalog, and absolute `preflight_receipt`. Claude additionally requires an explicit `max_budget_usd`; Codex does not have a verified monetary hard cap. `--allow-live` gates each requested host/member CLI path. This documentation does not authorize a live invocation or configure credentials.
+
+
+### Explicit CLI identity and catalog provenance
+
+CLI adapters no longer select a binary through PATH. Choose an absolute executable path, then capture a new receipt before authorizing inference:
+
+```sh
+python orchctl cli-preflight --binary /absolute/operator-selected/codex --output /absolute/new-catalog-receipt.json
+```
+
+This command checks existence/executable status, resolved entrypoint, actual `--version` and entrypoint SHA256, then invokes only app-server initialize/model-list. It records timestamp, pagination/query parameters, returned models, CLI path/version and zero inference calls. It does not log in, install, query account balance, or authorize execution. Existing output files are preserved. A wrapper fingerprint covers that entrypoint, not every packaged native executable.
+
+Configure `binary`, explicit `model`, `preflight_receipt`, and optionally `preflight_max_age_minutes` (default 60, allowed 1..1440). Execution checks receipt identity/version/hash, catalog provenance, freshness and requested model **before reserving a host/task dispatch**; the adapter rechecks before launching. Missing, stale or mismatched receipts and absent models stop without fallback. Refresh into a new receipt after CLI updates. No version/model is permanently treated as latest. Claude uses an explicit absolute path too; Codex-specific catalog verification is not supplied for Claude.
+
+Actor `available` and `remaining_minutes` are operator-configured selection/allowance values. They are not an observed subscription balance or proof that a model will accept a call. Host contracts explicitly expose this distinction; receipts/results mark subscription observation as not performed.

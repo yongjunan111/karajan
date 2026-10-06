@@ -37,9 +37,12 @@ class CLIWorkerAdapter:
         self.timeout = config.get('timeout_seconds', 300)
         if type(self.timeout) is not int or not 1 <= self.timeout <= 3600:
             raise ValueError('CLI timeout_seconds must be 1..3600')
-        self.binary = config.get('binary', self.provider)
-        if not isinstance(self.binary, str) or not self.binary or self.binary.startswith('-'):
-            raise ValueError('CLI binary must be a single executable path/name')
+        self.binary = config.get('binary')
+        if not isinstance(self.binary, str) or not self.binary or not Path(self.binary).is_absolute():
+            raise ValueError('Explicit CLI binary required; no PATH default')
+        self.preflight_receipt=config.get('preflight_receipt')
+        self.preflight_max_age=config.get('preflight_max_age_minutes',60)
+        self.identity=None
         self.model = config.get('model')
         if self.model is not None and (not isinstance(self.model, str) or not self.model or self.model.startswith('-')):
             raise ValueError('model must be a non-empty name')
@@ -53,12 +56,21 @@ class CLIWorkerAdapter:
         if not isinstance(self.tools, list) or any(not isinstance(x, str) or not x or x.startswith('-') for x in self.tools):
             raise ValueError('allowed_tools must be text tool patterns')
         if set(config) - {'kind', 'enabled', 'provider', 'binary', 'model', 'timeout_seconds',
-                          'max_budget_usd', 'allowed_tools'}:
+                          'max_budget_usd', 'allowed_tools','preflight_receipt','preflight_max_age_minutes'}:
             raise ValueError('Unknown CLI option; arbitrary args/fallback/permission bypass are not supported')
+
+    def preflight(self):
+        if self.provider=='codex':
+            from .cli_preflight import verify_receipt
+            self.identity=verify_receipt(self.binary,self.model,self.preflight_receipt,self.preflight_max_age)
+        else:
+            self.identity={'configured_binary':self.binary,'requested_model':self.model,
+                'model_catalog':'not verified by Codex-specific preflight','subscription_observation':'not performed'}
+        return self.identity
 
     def _command(self, order, directory):
         if self.provider == 'codex':
-            command = [self.binary, 'exec', '--ephemeral', '--ignore-user-config',
+            command = [self.binary, 'exec', '--skip-git-repo-check', '--ephemeral', '--ignore-user-config',
                        '--sandbox', 'workspace-write', '--json', '--color', 'never',
                        '--output-schema', str(directory / 'schema.json'),
                        '--output-last-message', str(directory / 'final.json'),
@@ -81,6 +93,7 @@ class CLIWorkerAdapter:
 
     def execute(self, work_order, attempt_id):
         from .cto_runtime import artifact_path
+        self.preflight()
         validate_slug(attempt_id, 'attempt_id')
         timeout = min(self.timeout, work_order.get('remaining_seconds', self.timeout))
         if timeout <= 0:
@@ -105,7 +118,7 @@ class CLIWorkerAdapter:
                  'work_order': str(directory / 'work-order.json')}
         result = {'status': 'failed', 'exit_code': 127, 'attempt_id': attempt_id,
                   'artifacts': [], 'summary': '', 'provider': self.provider, 'logs': paths,
-                  'timeout_seconds': timeout, 'tests': [], 'risks': []}
+                  'timeout_seconds': timeout, 'tests': [], 'risks': [],'preflight':self.identity}
         with open(paths['stdout'], 'w', encoding='utf-8') as out, open(paths['stderr'], 'w', encoding='utf-8') as err:
             try:
                 process = subprocess.Popen(command, cwd=work_order['cwd'], stdin=subprocess.PIPE,

@@ -206,6 +206,7 @@ def contract(sid,by,team=None):
     return {'version':1,'session':sid,'actor':by,'role':scope,'team':team,
         'root_room':state['root_room'],'project_cwd':state['seed']['cwd'],
         'user_request':state['seed'],'actor_profile':profile,
+        'resource_basis':{'available':'operator-configured; not live model availability','remaining_minutes':'operator-configured allowance; not observed subscription balance','subscription_observation':'not performed'},
         'context':org.brief_team(state['root_room'],team,by) if scope=='lead' else
                   org.report_goal(state['root_room']) if scope=='cto' else {'policy':state['policy']},
         'observed_artifacts':_artifacts(state,team),'contract_token':_token(state),
@@ -308,6 +309,7 @@ def step(sid,turn_id,by,team=None,adapter=None,allow_live=False,member_adapter=N
     if state['status']=='needs_user':raise ValueError('Unresolved user questions; no model call')
     selected=adapter if adapter is not None else adapter_from_config(profile.get('adapter'),allow_live=allow_live)
     if isinstance(selected,DisabledAdapter):raise ValueError('Host adapter disabled; no model call')
+    if hasattr(selected,'preflight'):selected.preflight()
     with storage.transaction():
         state=_read(sid)
         if turn_id in state['turns']:return {'status':'existing','turn':state['turns'][turn_id]}
@@ -332,7 +334,8 @@ def step(sid,turn_id,by,team=None,adapter=None,allow_live=False,member_adapter=N
         directory=Path(storage.ensure_safe_runtime_dir(os.path.join(storage.RUNTIME_DIR,'host-output',sid,turn_id)))
         turn={'id':turn_id,'actor':by,'team':team,'scope':scope,'attempt_id':attempt,'state':'started',
               'contract_token':protocol['contract_token'],'allow_live':bool(allow_live),'protocol':protocol,
-              'adapter_kind':'injected' if adapter is not None else 'configured'}
+              'adapter_kind':'injected' if adapter is not None else 'configured',
+              'preflight':copy.deepcopy(getattr(selected,'identity',None))}
         state['turns'][turn_id]=turn;_save(sid,state)
     order={'handoff_id':'host-'+sid,'peer':by,'cwd':str(directory),
         'remaining_seconds':max(0,int(state['policy']['limits']['max_minutes']*60-elapsed)),
@@ -344,7 +347,7 @@ def step(sid,turn_id,by,team=None,adapter=None,allow_live=False,member_adapter=N
     observation={}
     try:
         result=selected.execute(order,attempt)
-        if isinstance(result,dict):observation={k:copy.deepcopy(result[k]) for k in ('status','exit_code','attempt_id','provider','timed_out','logs') if k in result}
+        if isinstance(result,dict):observation={k:copy.deepcopy(result[k]) for k in ('status','exit_code','attempt_id','provider','timed_out','logs','preflight') if k in result}
         if not isinstance(result,dict) or result.get('status')!='success' or type(result.get('exit_code')) is not int or result['exit_code']!=0 or result.get('attempt_id')!=attempt or result.get('artifacts')!=['decision.json']:
             raise ValueError('Host adapter returned no successful matching decision artifact')
         path=artifact_path(str(directory),'decision.json')

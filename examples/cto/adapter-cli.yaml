@@ -4,6 +4,10 @@ kind: cli
 enabled: false
 provider: codex
 timeout_seconds: 300
-# model: optional-available-model
+# binary: /absolute/operator-selected/codex
+# model: operator-selected-name-from-receipt
+# preflight_receipt: /absolute/new-catalog-receipt.json
+# preflight_max_age_minutes: 60
+# Codex requires all three fields above; PATH/model defaults are disabled.
 # Claude variant: provider: claude plus mandatory max_budget_usd: 1
 # Claude tool patterns may be supplied with allowed_tools; no permission bypass.

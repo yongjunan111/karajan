@@ -145,7 +145,8 @@ def test_planning_model_can_request_user_judgment(orch_state,tmp_path):
 def test_existing_cli_adapter_transports_host_schema_offline(orch_state,tmp_path,monkeypatch,provider):
     from lib import cli_worker
     r,p=setup(tmp_path)
-    cfg=dict(kind='cli',enabled=True,provider=provider,timeout_seconds=60)
+    monkeypatch.setattr('lib.cli_preflight.verify_receipt',lambda *a: {'cli':{'version':'mock'}})
+    cfg=dict(kind='cli',enabled=True,provider=provider,timeout_seconds=60,binary='/configured/'+provider,model='mock-model',preflight_receipt='/configured/receipt.json')
     if provider=='claude':cfg['max_budget_usd']=1
     p['actors'][0]['adapter']=cfg
     host.prepare(dict(request_id='demo',message='Build compatible API and design',cwd=str(tmp_path)),p,'dot')
@@ -204,7 +205,8 @@ def test_cto_dispatch_uses_configured_judgment_lead_adapter(orch_state,tmp_path,
     initial(tmp_path)
     root,o=org._root('goal-demo')
     actor=next(a for a in o['policy']['actors'] if a['peer']=='dev-lead')
-    actor['adapter']=dict(kind='cli',enabled=True,provider='codex',model='replaceable-judgment',timeout_seconds=60)
+    monkeypatch.setattr('lib.cli_preflight.verify_receipt',lambda *a: {'cli':{'version':'mock'}})
+    actor['adapter']=dict(kind='cli',enabled=True,provider='codex',model='replaceable-judgment',timeout_seconds=60,binary='/configured/codex',preflight_receipt='/configured/receipt.json')
     org._save('goal-demo',root)
     calls=[]
     class FakeProcess:
@@ -248,3 +250,13 @@ def test_shipped_host_seed_and_disabled_policy(orch_state,tmp_path):
     assert host.prepare(seed,policy,'dot')['status']=='ready'
     with pytest.raises(ValueError,match='disabled'):host.step('host-demo','first','dot')
     assert host._read('host-demo')['dispatches']==0
+
+
+def test_bad_catalog_stops_before_host_budget(orch_state,tmp_path,monkeypatch):
+    r,p=setup(tmp_path)
+    p['actors'][0]['adapter']=dict(kind='cli',enabled=True,binary='/configured/codex',model='unverified',preflight_receipt='/absent/receipt')
+    host.prepare(dict(request_id='demo',message='Plan only',cwd=str(tmp_path)),p,'dot')
+    before=host._read('demo')
+    with pytest.raises(ValueError,match='receipt'):host.step('demo','unverified','dot',allow_live=True)
+    assert host._read('demo')==before and before['dispatches']==0
+    assert host.contract('demo','dot')['resource_basis']['subscription_observation']=='not performed'

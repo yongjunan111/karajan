@@ -131,6 +131,9 @@ def execute(handoff_id, adapter=None, *, actor=None):
     # Disabled means no state change and no budget consumption.
     if isinstance(adapter, DisabledAdapter):
         raise ValueError('Worker adapter is disabled; no execution was attempted')
+    existing = _load(handoff_id)[2].get('runtime')
+    if existing:return {'status':'existing','runtime':existing}
+    if hasattr(adapter,'preflight'):adapter.preflight()
     with storage.transaction():
         state, room, cto = _load(handoff_id)
         previous = cto.get('runtime')
@@ -150,7 +153,7 @@ def execute(handoff_id, adapter=None, *, actor=None):
         check_budget(state)
         attempt_id = uuid.uuid4().hex
         cto['runtime'] = {'state': 'started', 'attempt_id': attempt_id,
-                          'started_at': storage.now_iso()}
+                          'started_at': storage.now_iso(), 'preflight':copy.deepcopy(getattr(adapter,'identity',None))}
         reserve_dispatch(state, adapter_reservation=True)
         from .handoffs import cmd_handoff_claim
         cmd_handoff_claim(SimpleNamespace(handoff_id=handoff_id, by=state['handoff']['to']))

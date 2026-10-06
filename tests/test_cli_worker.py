@@ -13,10 +13,15 @@ from tests.test_cto import orch_state, contract, policy, setup
 
 
 def config(provider='codex'):
-    result = {'kind': 'cli', 'enabled': True, 'provider': provider, 'timeout_seconds': 60}
+    result = {'kind': 'cli', 'enabled': True, 'provider': provider, 'timeout_seconds': 60, 'binary': '/configured/'+provider, 'model':'configured-model', 'preflight_receipt':'/configured/receipt.json'}
     if provider == 'claude':
         result['max_budget_usd'] = 1
     return result
+
+
+@pytest.fixture(autouse=True)
+def mock_metadata(monkeypatch):
+    monkeypatch.setattr('lib.cli_preflight.verify_receipt', lambda *a: {'cli': {'version':'mock'}, 'subscription_observation':'not performed'})
 
 
 def task(tmp_path):
@@ -86,14 +91,16 @@ def test_default_provider_and_opt_in(orch_state, tmp_path):
     h = task(tmp_path); before = storage.read_state(storage.handoff_path(h))
     with pytest.raises(ValueError, match='allow-live'):
         adapter_from_config({'kind': 'cli', 'enabled': True})
-    adapter = adapter_from_config({'kind': 'cli', 'enabled': True}, allow_live=True)
+    with pytest.raises(ValueError,match='binary'):
+        adapter_from_config({'kind': 'cli', 'enabled': True}, allow_live=True)
+    adapter = adapter_from_config(config(), allow_live=True)
     assert adapter.provider == 'codex'
     assert storage.read_state(storage.handoff_path(h)) == before
     for bad in [{'timeout_seconds': 0}, {'fallback': 'claude'}, {'max_budget_usd': 1}]:
         with pytest.raises(ValueError):
             adapter_from_config({**config(), **bad}, allow_live=True)
     with pytest.raises(ValueError, match='max_budget_usd'):
-        adapter_from_config({'kind': 'cli', 'enabled': True, 'provider': 'claude'}, allow_live=True)
+        adapter_from_config({**config('claude'), 'max_budget_usd':None}, allow_live=True)
 
 
 @pytest.mark.parametrize('options', [{'exit_code': 1}, {'malformed': True}, {'wrong_attempt': True}, {'failed_test': True}])
