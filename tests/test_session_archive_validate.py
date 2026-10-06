@@ -275,7 +275,7 @@ def test_symlink_escape_outside_repo_returns_unsafe_to_archive(
     )
     assert ctx is None
     assert result == sav.RESULT_UNSAFE_TO_ARCHIVE
-    assert "symlink" in msg.lower()
+    assert msg == f"path escapes state_root: {link!r}"
 
 
 # ---------------------------------------------------------------------------
