@@ -126,7 +126,7 @@ def _load(handoff_id):
     return state, room, state['execution']['cto']
 
 
-def execute(handoff_id, adapter=None):
+def execute(handoff_id, adapter=None, *, actor=None):
     adapter = adapter or DisabledAdapter()
     # Disabled means no state change and no budget consumption.
     if isinstance(adapter, DisabledAdapter):
@@ -142,6 +142,11 @@ def execute(handoff_id, adapter=None):
         lifecycle = room.get('lifecycle') or {}
         if lifecycle.get('blocker_summary') or lifecycle.get('blocked_by'):
             raise ValueError('Room is blocked; CTO/user decision required')
+        profile = None
+        if state['execution'].get('hierarchy'):
+            from .hierarchy import require_control, reserve_member
+            require_control(state)
+            profile = reserve_member(state, actor)
         check_budget(state)
         attempt_id = uuid.uuid4().hex
         cto['runtime'] = {'state': 'started', 'attempt_id': attempt_id,
@@ -151,6 +156,7 @@ def execute(handoff_id, adapter=None):
         cmd_handoff_claim(SimpleNamespace(handoff_id=handoff_id, by=state['handoff']['to']))
         order = {'handoff_id': handoff_id, 'cwd': room['context']['execution_cwd'],
                  'peer': state['handoff']['to'], 'task': copy.deepcopy(state['task']),
+                 'worker_profile': profile, 'execution': copy.deepcopy(state['execution']),
                  'remaining_seconds': max(0, int(cto['limits']['max_minutes'] * 60 -
                      (datetime.now(timezone.utc) - datetime.fromisoformat(cto['prepared_at'])).total_seconds()))}
     # A process death here leaves started; resume observes it and never re-executes.
@@ -171,6 +177,9 @@ def execute(handoff_id, adapter=None):
         cto['runtime'].update({'state': 'failed' if failure else 'returned',
                                'result': result, 'error': failure, 'returned_at': storage.now_iso()})
         storage.write_state(storage.handoff_path(handoff_id), state)
+        if state['execution'].get('hierarchy'):
+            from .hierarchy import observe_member
+            observe_member(state)
         return copy.deepcopy(cto['runtime'])
 
 

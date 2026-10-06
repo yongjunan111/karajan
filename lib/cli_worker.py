@@ -94,7 +94,7 @@ class CLIWorkerAdapter:
         (directory / 'schema.json').write_text(json.dumps(RESULT_SCHEMA), encoding='utf-8')
         prompt = ('You are a delegated Karajan worker. Execute only this work contract. '
                   'Preserve unrelated changes. Do not delete files, commit, push, deploy, change credentials, '
-                  'make purchases or start other billable workers. Stop and return blocked if needed. '
+                  'make purchases or start unmanaged billable workers. Authorized child work must use Karajan scoped delegation and shared budgets. Stop and return blocked if needed. '
                   'Run the requested checks when permitted. Return only the structured result matching '
                   'the supplied schema, with relative artifact paths, actual test commands/exit codes, '
                   'risks and this exact attempt_id. Success is a worker claim, not approval.\n' +

@@ -6,9 +6,9 @@ Karajan의 목적은 **CTO → 큰 판단 역량의 팀장 → 작은 실행 역
 
 1. [기획서](docs/기획서.md): 목적·설계 원칙·역할·room 의미와 제품 범위
 2. [요구사항 정의서](docs/요구사항정의서.md): 고정 요구사항 ID·수용 기준·현 구현 상태와 근거
-3. [현재 CTO 실행 하네스 안내](docs/cto-harness.md): 구현된 단일 작업 경로의 사용법
+3. [현재 CTO 실행 하네스 안내](docs/cto-harness.md): 단일 작업·계층 제어 경로의 사용법
 
-**전체 계층형 흐름은 아직 미완성이다.** 단일 워커 실행·CLI adapter 시험은 팀장 위임·두 단계 평가·여러 팀 통합·상하위 room trajectory의 완료 증거가 아니다. 구현을 바꾸기 전에 [AGENTS.md](AGENTS.md)와 위 기준을 읽는다. 사용자 정의가 최우선이며 모델 브랜드나 provider 기본값으로 이 기획을 축소하지 않는다.
+**계층 제어는 offline 통합 검증됐다.** 실제 child 위임·두 단계 평가·팀 재작업·상하위 room 이벤트를 연결했다. host agent의 목표 해석·판단과 실제 모델 품질 검증은 별도로 남는다. 구현을 바꾸기 전에 [AGENTS.md](AGENTS.md)와 위 기준을 읽는다. 사용자 정의가 최우선이며 모델 브랜드나 provider 기본값으로 이 기획을 축소하지 않는다.
 
 Karajan is a task-control and review layer for delegating work to AI workers.
 
@@ -309,3 +309,5 @@ These are out of scope for Revision 1.
 ## License
 
 MIT. See [LICENSE](LICENSE).
+
+Scoped hierarchy control is available through `orchctl org`: real child delegation, lead evaluation/rework, CTO integration/team rework, shared budgets and linked room events. See [execution guide](docs/cto-harness.md#hierarchical-control) and [requirement status](docs/요구사항정의서.md). Host agents provide judgments; offline control tests do not establish live model quality.

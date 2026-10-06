@@ -1370,6 +1370,11 @@ def _enforce_review_authority(handoff_state: dict, reviewer_id: str, action_name
     from .validators import validate_slug
     validate_slug(reviewer_id, "peer_id")
 
+    from .hierarchy import require_control
+    try:
+        require_control(handoff_state)
+    except ValueError as exc:
+        _reject(str(exc))
     cto = _execution_policy(handoff_state).get("cto")
     if cto is not None and cto.get("reviewer") != reviewer_id:
         _reject("CTO review must be performed by the designated independent reviewer")
@@ -1440,6 +1445,11 @@ def cmd_handoff_approve(args):
         )
         sys.exit(1)
 
+    from .hierarchy import require_team_approval
+    try:
+        require_team_approval(handoff_state, reviewer)
+    except ValueError as exc:
+        _reject(str(exc))
     _check_contract_evidence(handoff_state, room_state)
     if (handoff_state.get("execution") or {}).get("cto"):
         from .cto_runtime import require_verified
@@ -1656,6 +1666,11 @@ def cmd_handoff_rework(args):
     source_h = source_state.get("handoff", {})
     source_task = source_state.get("task", {})
     source_review = source_state.get("review", {})
+    from .hierarchy import require_control
+    try:
+        require_control(source_state)
+    except ValueError as exc:
+        _reject(str(exc))
     inherited_policy = _execution_policy(source_state)
     cto = inherited_policy.get("cto")
     if cto is not None:
@@ -1766,7 +1781,7 @@ def cmd_handoff_rework(args):
     }
 
     storage.write_state(storage.handoff_path(rework_id), new_state)
-    if cto is not None:
+    if cto is not None or source_state.get("execution", {}).get("hierarchy"):
         source_state["rework_children"] = [rework_id]
         storage.write_state(storage.handoff_path(source_id), source_state)
 
@@ -1833,6 +1848,12 @@ def _assert_assignee(state: dict, peer_id: str, handoff_id: str) -> None:
 
 
 def _write_transition(handoff_id: str, state: dict, updates: dict) -> None:
+    from .hierarchy import require_control
+    try:
+        require_control(state)
+    except ValueError as exc:
+        _reject(str(exc))
+
     """Merge updates into state and write atomically."""
     for dotkey, value in updates.items():
         parts = dotkey.split(".", 1)
@@ -2415,6 +2436,11 @@ def cmd_handoff_add_subtask(args):
         print(f"Error: handoff '{parent_id}' is malformed.", file=sys.stderr)
         sys.exit(1)
     _execution_policy(state)
+    from .hierarchy import require_control
+    try:
+        require_control(state)
+    except ValueError as exc:
+        _reject(str(exc))
 
     parent_status = state.get("handoff", {}).get("status", "")
     if parent_status in ("completed", "blocked"):

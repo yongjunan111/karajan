@@ -22,6 +22,7 @@ from lib.checkpoints import cmd_session_checkpoint
 from lib.bootstrap import cmd_session_bootstrap
 from lib.pipeline import cmd_task_run
 from lib.cto import cmd_task_prepare
+from lib.hierarchy import cmd_org
 from lib.cto_runtime import cmd_task_execute, cmd_task_verify, cmd_task_report, cmd_task_checks
 from lib.init import cmd_init
 from lib.doctor import cmd_doctor
@@ -438,6 +439,40 @@ def build_parser() -> argparse.ArgumentParser:
                             metavar="<absolute-path>",
                             help="V2 archive-report YAML produced by orchctl session archive-report <session-id>")
     sarchive_p.set_defaults(func=cmd_session_archive)
+
+    org_p = sub.add_parser("org", help="Hierarchical goal/team/member control")
+    org_sub = org_p.add_subparsers(dest="org_command", required=True)
+    op = org_sub.add_parser("prepare")
+    op.add_argument("--file", required=True, help="CTO team/goal contracts YAML")
+    op.add_argument("--policy", required=True)
+    op.add_argument("--by", required=True)
+    op.set_defaults(func=cmd_org)
+    for name in ("delegate", "submit", "rework-team"):
+        op = org_sub.add_parser(name)
+        op.add_argument("room"); op.add_argument("team"); op.add_argument("--by", required=True)
+        if name == "delegate": op.add_argument("--file", required=True, help="Team lead member contracts YAML")
+        if name == "submit": op.add_argument("--note", required=True)
+        op.set_defaults(func=cmd_org)
+    op = org_sub.add_parser("execute")
+    op.add_argument("handoff"); op.add_argument("--by", required=True)
+    op.add_argument("--allow-live", action="store_true")
+    op.set_defaults(func=cmd_org)
+    op = org_sub.add_parser("review")
+    op.add_argument("handoff"); op.add_argument("--by", required=True); op.add_argument("--note", required=True)
+    outcome = op.add_mutually_exclusive_group(required=True)
+    outcome.add_argument("--accept", action="store_true"); outcome.add_argument("--reject", action="store_true")
+    op.set_defaults(func=cmd_org)
+    op = org_sub.add_parser("evaluate")
+    op.add_argument("room"); op.add_argument("--by", required=True); op.add_argument("--note", required=True)
+    op.add_argument("--rework-team")
+    op.set_defaults(func=cmd_org)
+    op = org_sub.add_parser("brief")
+    op.add_argument("room"); op.add_argument("team"); op.add_argument("--by", required=True); op.set_defaults(func=cmd_org)
+    op = org_sub.add_parser("escalate")
+    op.add_argument("room"); op.add_argument("--team"); op.add_argument("--by", required=True); op.add_argument("--note", required=True); op.set_defaults(func=cmd_org)
+    op = org_sub.add_parser("resume")
+    op.add_argument("room"); op.add_argument("--by", required=True); op.add_argument("--note", required=True); op.set_defaults(func=cmd_org)
+    op = org_sub.add_parser("report"); op.add_argument("room"); op.set_defaults(func=cmd_org)
 
     # task subcommand
     task_p = sub.add_parser("task", help="Task automation commands")

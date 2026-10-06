@@ -1,8 +1,6 @@
-# Current CTO execution harness — single-work-order component
+# CTO execution harness — leaf and hierarchical control
 
-**Scope/status: this is an implemented single-work-order execution component, not the complete hierarchical Karajan harness.** Read the authoritative [기획서](기획서.md) and [요구사항 정의서](요구사항정의서.md) first. The product requires CTO team decomposition, strong-judgment team leads delegating to smaller workers, team-lead evaluation/rework, CTO multi-team integration/rework, and linked team/overall room trajectories. These are not implemented end-to-end by the commands below. This guide must not be used as evidence that KJ-001 through KJ-010 are all satisfied.
-
-The implemented contract, adapter, at-most-once invocation, file evidence checks and leaf rework/reporting can be reused. Missing connections include team/child work-order execution, hierarchical model/capability assignment, distinct internal team acceptance, multi-team integration and linked room event records. The CLI prompt currently prohibits other billable workers, and the new verifier refuses room-level acceptance: both need scoped integration before this path can represent the intended hierarchy. These are recorded gaps, not permission to silently bypass limits or alter code.
+Read [기획서](기획서.md) and [요구사항 정의서](요구사항정의서.md) first. `org` now connects scoped CTO → judgment team lead → small member control over existing rooms/handoffs. The leaf commands below remain appropriate for simple work. Host agents own goal interpretation, proposals and judgment; the control layer enforces contracts, authority, current artifacts and budgets. Offline mechanics do not prove real model quality.
 
 `dot` interprets the user request, decomposes it when necessary, selects capabilities,
 and decides whether design/review is warranted. A request YAML is dot's output,
@@ -83,7 +81,7 @@ Rework resets invocation/verification records and preserves limits/count lineage
 A source gets only one child; repeated requests stop and point to that child.
 `report` includes runtime result/failure, verification, evidence freshness, approval,
 limits, consumed executions, rework lineage, blockers and needs_decision.
-Dot can use this structured report to explain this leaf work order to the human. It does not aggregate team results or establish whole-goal acceptance (KJ-005/KJ-010).
+Dot can use this structured report to explain this leaf work order to the human. For multiple teams use `org report`, which aggregates current integration evidence (KJ-005/KJ-010).
 
 The harness reserves `started` under the existing state transaction before calling
 an adapter. Repeating execute returns the recorded invocation and never calls the
@@ -162,3 +160,41 @@ team/overall room trajectories. Raw CLI stdout/stderr are runtime diagnostics,
 not public minutes and not a request for private chain-of-thought. Future room
 events must select public instructions, observations, artifacts, checks and
 brief decision reasons, with references to related contracts/attempts/rooms.
+
+## Hierarchical control
+
+Dot writes a root goal YAML (`description`, `acceptance_criteria`, `validation`, `cwd`, `request_id`, `teams`, `integration_checks`). Each team includes `id`, its concrete contract, `covers_goal`, capability requirements and optional `depends_on` / `max_dispatches`. Every root criterion needs a current artifact assertion (`contains`, `sha256`, or cross-team `equals: {team, path}`). Dependencies must be acyclic.
+
+Policy has `actors` and `limits`. Each actor explicitly supplies `peer`, roles (`cto`, `lead`, `member`), `tier` (`judgment` or `small`), capabilities, availability, remaining_minutes and optional member adapter configuration. Existing registered peers must also be available. A lead must have `team-lead`; CTO must have official reviewer authority. Limits are positive `max_dispatches`, `max_minutes` and nonnegative `max_member_reworks`, `max_team_reworks`. Role selection is capability-based, not a model brand ranking. These allowance snapshots require operator refresh; they are not live subscription discovery.
+
+```sh
+python orchctl org prepare --file goal.yaml --policy organization.yaml --by dot
+python orchctl org brief goal-demo dev --by dev-lead
+python orchctl org delegate goal-demo dev --by dev-lead --file children.yaml
+python orchctl org execute CHILD --by dev-lead
+python orchctl org review CHILD --by dev-lead --reject --note 'Concrete defect'
+# A corrected child spec names rework_of: CHILD; same input resumes it.
+python orchctl org delegate goal-demo dev --by dev-lead --file corrected-children.yaml
+python orchctl org execute SUCCESSOR --by dev-lead
+python orchctl org review SUCCESSOR --by dev-lead --accept --note 'Actual assertions inspected'
+python orchctl org submit goal-demo dev --by dev-lead --note 'Current child proofs accepted'
+# After other teams submit, CTO can refuse a specific team even if local checks passed.
+python orchctl org evaluate goal-demo --by dot --rework-team design --note 'Interface mismatch'
+python orchctl org rework-team goal-demo design --by dot
+# Team lead delegates fresh children, evaluates and submits the new team handoff.
+python orchctl org evaluate goal-demo --by dot --note 'Current integration assertions and judgment accepted'
+python orchctl org report goal-demo
+python orchctl org escalate goal-demo --team dev --by dev-lead --note 'Need CTO judgment'
+python orchctl org resume goal-demo --by dot --note 'Recorded CTO decision'
+# CTO escalation without --team records needs_user; no automatic resume is provided.
+```
+
+Child specs are a YAML list with `id`, concrete contract, capabilities, `covers_team`, `covers_validation`, evidence_checks and optional rework_of. Root constraints/non-goals/invariants propagate to teams and children; team rework feedback is supplied to child work orders. Active file ownership must not overlap. Every actual child is separately persisted and dispatched through its configured member adapter. Preparation/delegation do not call a model. Disabled adapters consume no budget. CLI invocation requires existing explicit opt-in plus `--allow-live`; never create credentials or fallback automatically.
+
+Member review accepts actual artifacts only after a terminal successful attempt and current assertions. Internal acceptance is separate from formal CTO approval. Submitted teams must cover all team criteria/validation using real, currently accepted child IDs. Integration reads only those artifacts, checks cross-team assertions, and requires a CTO public judgment. Existing independent-review artifact gates still apply. Scoped commands block direct lifecycle/verification/dispatch bypass; local peer IDs are trusted operator identities, not a new security/authentication system.
+
+Root and team dispatch counters are reserved before invocation and persist through all rework. Failed or uncertain started attempts are never implicitly repeated. Dependency proof hashes are bound at execution; changed upstream evidence invalidates dependent acceptance. Team and root rooms share structured event IDs with actors, short public reasons, handoff/attempt/artifact references. Raw model reasoning and stdout are excluded from these events. Logs alone cannot authorize a transition.
+
+Run `tests/test_hierarchy.py` for the development/design offline scenario and guards. Four mock member executions demonstrate failure → lead rejection/rework → internal acceptance/submission → CTO integration rejection → design-only rework → final approval. Mock results and manual judgments are not agent performance evidence. Tests also cover forged/missing evidence, authority, dependency mutation, shared/root/team limits, deadline, uncertainty and idempotent resume.
+
+Remaining connections: host dot/lead agent integration must invoke these scoped commands using authorized identities and author contracts/judgments; no automatic CTO/team-lead model runner is implemented. No live model, authentication, billing, deployment or schedules were changed. Semantic validators, visual QA and real allowance observations need separate authorized implementation/validation. Budgets bound calls/time, not a monetary hard cap.

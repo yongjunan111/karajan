@@ -122,6 +122,9 @@ def check_budget(state, adapter_reservation=False):
     execution = state.get('execution') or {}
     if not isinstance(execution, dict):
         raise ValueError('Invalid execution policy; dispatch blocked')
+    if execution.get('hierarchy'):
+        from .hierarchy import require_control
+        require_control(state)
     cto = execution.get('cto')
     if cto is None:
         return
