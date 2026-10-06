@@ -54,12 +54,15 @@ class SessionUpsertTargetTestBase(unittest.TestCase):
 
         self._orig_runtime_dir = storage.RUNTIME_DIR
         self._orig_sessions_dir = storage.SESSIONS_DIR
+        self._orig_orchestrator_dir = storage.ORCHESTRATOR_DIR
         storage.RUNTIME_DIR = self.runtime_dir
         storage.SESSIONS_DIR = self.sessions_dir
+        storage.ORCHESTRATOR_DIR = self.tmpdir
 
     def tearDown(self):
         storage.RUNTIME_DIR = self._orig_runtime_dir
         storage.SESSIONS_DIR = self._orig_sessions_dir
+        storage.ORCHESTRATOR_DIR = self._orig_orchestrator_dir
         shutil.rmtree(self.tmpdir, ignore_errors=True)
 
     def _state_path(self, session_id):

@@ -3,7 +3,7 @@ import os
 import re
 import sys
 
-from . import storage
+from . import checkpoint_index, storage
 from .validators import require_session, is_slug_safe
 from .handoffs import _get_handoff_kind, _derive_review_state
 
@@ -18,7 +18,7 @@ def _validate_event(event: str) -> None:
     if not event:
         print("Error: --event cannot be empty.", file=sys.stderr)
         sys.exit(1)
-    if not _VALID_EVENT_RE.match(event):
+    if not _VALID_EVENT_RE.fullmatch(event):
         print(
             f"Error: invalid checkpoint event '{event}'; "
             f"use only letters, numbers, '-' or '_'.",
@@ -39,7 +39,7 @@ def _resolve_session_ref(raw_value, label, session_id, is_shell_exit):
     """
     if not raw_value:
         return None
-    if is_slug_safe(raw_value):
+    if isinstance(raw_value, str) and raw_value == raw_value.strip() and is_slug_safe(raw_value):
         return raw_value
     if is_shell_exit:
         print(
@@ -125,17 +125,16 @@ def cmd_session_checkpoint(args):
     # Render artifact
     now = storage.now_iso()
     content = _render_checkpoint(
-        session_id, event, note, s, room_state, handoff_state, now
+        session_id, event, note, {**s, "room_id": room_id, "handoff_id": handoff_id},
+        room_state, handoff_state, now
     )
 
     # Write to checkpoint file
     # Filename-safe timestamp
     ts_safe = now.replace(":", "-").replace(".", "-")
     filename = f"{session_id}-{event}-{ts_safe}.md"
-    artifact_path = os.path.join(CHECKPOINTS_DIR, filename)
-
     try:
-        storage.safe_write_text(CHECKPOINTS_DIR, artifact_path, content)
+        artifact_path = checkpoint_index.publish_checkpoint(CHECKPOINTS_DIR, filename, content)
     except SystemExit:
         raise
     except Exception as e:
@@ -152,6 +151,9 @@ def _render_checkpoint(session_id, event, note, s, room_state, handoff_state, no
         return str(v)
 
     lines = [
+        checkpoint_index.metadata_line(
+            session_id, event, s.get("handoff_id"), s.get("room_id"), now
+        ),
         f"# Session Checkpoint: {session_id}",
         "",
         f"- **Event:** {event}",

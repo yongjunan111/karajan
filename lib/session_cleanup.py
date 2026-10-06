@@ -132,26 +132,11 @@ def _compute_idle_minutes(session_dict, now_utc):
 # ---------------------------------------------------------------------------
 
 def _has_checkpoint(session_id):
-    """Return True iff a checkpoint file exists for ``session_id``.
+    """Return whether a readable checkpoint has exact session identity."""
+    from .checkpoint_index import latest_checkpoint
 
-    Read-only listing of ``.orchestrator/runtime/checkpoints/`` — we never
-    open, mutate, or re-write the directory. ``session_id`` is validated
-    slug-safe before any prefix match so a tampered session row cannot
-    influence path matching.
-    """
-    if not session_id or not is_slug_safe(session_id):
-        return False
     checkpoints_dir = os.path.join(storage.RUNTIME_DIR, "checkpoints")
-    if not os.path.isdir(checkpoints_dir):
-        return False
-    prefix = session_id + "-"
-    try:
-        for fname in os.listdir(checkpoints_dir):
-            if fname.endswith(".md") and fname.startswith(prefix):
-                return True
-    except OSError:
-        return False
-    return False
+    return latest_checkpoint(checkpoints_dir, session_id=session_id) is not None
 
 
 # ---------------------------------------------------------------------------

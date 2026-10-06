@@ -2,6 +2,7 @@
 
 from lib.bootstrap import _render_team_lead_protocol
 from lib.handoffs import _build_verification
+from lib.invocation import shell_command
 
 
 def test_bootstrap_requires_official_completion_handshake():
@@ -27,8 +28,8 @@ def test_dispatch_brief_verification_requires_state_transition():
 
     assert "Official completion steps required" in text
     assert "chat report" in text
-    assert ".venv/bin/python orchctl handoff claim handoff-1 --by worker-1" in text
-    assert ".venv/bin/python orchctl handoff complete handoff-1 --by worker-1" in text
+    assert shell_command("handoff", "claim", "handoff-1", "--by", "worker-1") in text
+    assert shell_command("handoff", "complete", "handoff-1", "--by", "worker-1") in text
     assert "--validation-cover" in text
     assert "--task-criterion-cover" in text
     assert "claude-peers" in text

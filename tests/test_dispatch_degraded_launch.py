@@ -141,17 +141,16 @@ class TestAggregateLaunchStatus(unittest.TestCase):
         self.assertEqual(parts["worker"], "skipped_disabled")
         self.assertEqual(reasons, [])
 
-    def test_worker_skipped_existing_maps_to_skipped(self):
-        # Duplicate-avoidance (pane already has a worker) is not a failure.
+    def test_existing_worker_refusal_is_degraded(self):
         status, parts, reasons = dispatch._aggregate_launch_status(
             artifact_ok=True, artifact_reason="",
             hooks_raw=(True, ""),
             bootstrap_path="/tmp/boot.md",
             worker_raw=("skipped_existing", "pane already has a worker process"),
         )
-        self.assertEqual(status, "skipped")
+        self.assertEqual(status, "degraded")
         self.assertEqual(parts["worker"], "skipped_existing")
-        self.assertEqual(reasons, [])
+        self.assertTrue(any("worker" in reason for reason in reasons))
 
     def test_multi_step_failure_lists_each_reason(self):
         status, parts, reasons = dispatch._aggregate_launch_status(
@@ -318,7 +317,8 @@ class TestFreshDispatchWorkerFailure(_FreshLaunchStatusBase):
         disk_path = storage.session_path(result["session_id"])
         self.assertTrue(os.path.isfile(disk_path))
         disk = storage.read_state(disk_path)["session"]
-        self.assertEqual(disk["status"], "busy")
+        self.assertEqual(disk["status"], "offline")
+        self.assertEqual(disk["launch_attempt"]["state"], "failed")
         self.assertEqual(disk["last_launch_status"], "degraded")
 
 
@@ -351,7 +351,7 @@ class TestFreshDispatchSkippedPaths(_FreshLaunchStatusBase):
         disk = storage.read_state(storage.session_path(result["session_id"]))["session"]
         self.assertEqual(disk["last_launch_status"], "skipped")
 
-    def test_worker_skipped_existing_maps_to_skipped(self):
+    def test_existing_worker_refusal_is_degraded(self):
         self.tmux_exists_return = False
         self.capture_pane_return = (True, "%77")
         self._patch_helpers(
@@ -360,7 +360,7 @@ class TestFreshDispatchSkippedPaths(_FreshLaunchStatusBase):
 
         result = self._call_fresh()
         self.assertTrue(result["ok"])
-        self.assertEqual(result["launch_status"], "skipped")
+        self.assertEqual(result["launch_status"], "degraded")
 
 
 class TestFreshDispatchYamlCompactness(_FreshLaunchStatusBase):
@@ -479,10 +479,10 @@ class TestReuseDispatchWorkerFailure(_ReuseLaunchStatusBase):
         self.assertEqual(result["launch_status"], "degraded")
         self.assertEqual(result["launch_parts"]["worker"], "failed")
 
-        # Session state reflects the busy claim; worker-stage failure does
-        # not un-claim the session or kill tmux.
+        # Failed launch is terminal; binding remains until explicit release.
         disk = self._read_disk_state("sess-test")["session"]
-        self.assertEqual(disk["status"], "busy")
+        self.assertEqual(disk["status"], "offline")
+        self.assertEqual(disk["launch_attempt"]["state"], "failed")
         self.assertEqual(disk["reuse_count"], 1)
         self.assertEqual(disk["last_launch_status"], "degraded")
         self.assertEqual(self.tmux_kill_calls, [])
@@ -563,6 +563,7 @@ class TestLaunchWorkerReturnContract(unittest.TestCase):
 
     def setUp(self):
         self._patches = [
+            mock.patch.object(dispatch, "prepare_worker_attempt", return_value="test-attempt"),
             mock.patch.object(dispatch, "_is_safe_tmux_target", return_value=True),
             mock.patch.object(dispatch, "_tmux_target_exists", return_value=True),
             mock.patch.object(dispatch, "_pane_has_worker", return_value=False),
@@ -589,11 +590,11 @@ class TestLaunchWorkerReturnContract(unittest.TestCase):
         except OSError:
             pass
 
-    def test_launch_success_returns_launched(self):
+    def test_send_success_returns_starting_until_child_ack(self):
         with mock.patch.object(dispatch, "_tmux_send_keys", return_value=True):
             status, reason = dispatch._launch_worker("%1", "sess-test", self.bootstrap_path)
-        self.assertEqual(status, "launched")
-        self.assertEqual(reason, "")
+        self.assertEqual(status, "starting")
+        self.assertIn("acknowledgement", reason)
 
     def test_send_keys_failure_returns_failed(self):
         with mock.patch.object(dispatch, "_tmux_send_keys", return_value=False):
@@ -607,11 +608,11 @@ class TestLaunchWorkerReturnContract(unittest.TestCase):
         self.assertEqual(status, "skipped_no_bootstrap")
         self.assertIn("bootstrap", reason)
 
-    def test_pane_has_worker_returns_skipped_existing(self):
+    def test_pane_has_worker_returns_failed(self):
         with mock.patch.object(dispatch, "_pane_has_worker", return_value=True), \
              mock.patch.object(dispatch, "_tmux_send_keys", return_value=True):
             status, reason = dispatch._launch_worker("%1", "sess-test", self.bootstrap_path)
-        self.assertEqual(status, "skipped_existing")
+        self.assertEqual(status, "failed")
         self.assertIn("worker", reason)
 
     def test_auto_launch_disabled_returns_skipped_disabled(self):

@@ -1,6 +1,8 @@
 """Session command logic — runtime/session authoritative state."""
 import os
 import sys
+import uuid
+from copy import deepcopy
 
 from . import storage
 from .validators import (
@@ -80,6 +82,10 @@ def cmd_session_show(args):
     print(f"  Tmux target:    {_fmt(s.get('tmux_target'))}")
     print(f"  Mode:           {_fmt(s.get('mode'))}")
     print(f"  Status:         {_fmt(s.get('status'))}")
+    attempt = s.get("launch_attempt") or {}
+    print(f"  Worker state:   {_fmt(attempt.get('state'))}")
+    print(f"  Attempt token:  {_fmt(attempt.get('token'))}")
+    print(f"  Worker PID:     {_fmt(attempt.get('worker_pid'))}")
     print(f"  Room ID:        {_fmt(s.get('room_id'))}")
     print(f"  Handoff ID:     {_fmt(s.get('handoff_id'))}")
     print(f"  CWD:            {_fmt(s.get('cwd'))}")
@@ -182,9 +188,19 @@ def cmd_session_upsert(args):
         print("Error: No fields specified. Use --help to see available options.", file=sys.stderr)
         sys.exit(1)
 
-    os.makedirs(storage.SESSIONS_DIR, exist_ok=True)
+    _upsert_fields(session_id, updates)
+    print(f"Session '{session_id}' upserted.")
+    for k, v in updates.items():
+        print(f"  {k}: {v}")
 
-    # Load existing or create new
+
+def _upsert_fields(session_id, updates):
+    with storage.transaction():
+        _upsert_fields_locked(session_id, updates)
+
+
+def _upsert_fields_locked(session_id, updates):
+    os.makedirs(storage.SESSIONS_DIR, exist_ok=True)
     path = storage.session_path(session_id)
     if os.path.isfile(path):
         try:
@@ -202,11 +218,154 @@ def cmd_session_upsert(args):
     else:
         state["session"]["id"] = session_id
 
+    # Managed allocation state changes only through dispatch/callback/release.
+    # A stale heartbeat process must not reset busy or replace a newer binding.
+    if state["session"].get("launch_attempt") and state["session"]["launch_attempt"].get("state") != "released":
+        allowed = {"heartbeat_at", "last_active_at", "lease_until"}
+        changed = {k for k, v in updates.items() if state["session"].get(k) != v}
+        if changed - allowed:
+            print("Error: managed session binding/status requires session release; upsert accepts heartbeats only.", file=sys.stderr)
+            sys.exit(1)
+
     for k, v in updates.items():
         state["session"][k] = v
 
     storage.write_state(path, state)
 
-    print(f"Session '{session_id}' upserted.")
-    for k, v in updates.items():
-        print(f"  {k}: {v}")
+def reserve_attempt(session, handoff_id):
+    """Mutate a freshly read session inside the caller's metadata transaction."""
+    previous = session.get("launch_attempt")
+    if previous and previous.get("state") != "released":
+        raise ValueError("previous attempt must be safely released before dispatch")
+    if previous:
+        session.setdefault("launch_attempts", []).append(deepcopy(previous))
+    attempt = {"token": str(uuid.uuid4()), "state": "reserved", "handoff_id": handoff_id,
+               "reserved_at": storage.now_iso()}
+    session["launch_attempt"] = attempt
+    session.setdefault("launch_attempts", [])
+    session["status"] = "busy"
+    return attempt["token"]
+
+
+def _attempt_state(session_id, token):
+    validate_slug(session_id, "session_id")
+    state = storage.read_state(storage.session_path(session_id))
+    session = state.get("session") or {}
+    attempt = session.get("launch_attempt") or {}
+    if attempt.get("token") != token or attempt.get("handoff_id") != session.get("handoff_id"):
+        return None, None, None
+    return state, session, attempt
+
+
+def prepare_worker_attempt(session_id, token):
+    with storage.transaction():
+        state, session, attempt = _attempt_state(session_id, token)
+        if not attempt or attempt.get("state") != "reserved":
+            raise ValueError("worker attempt is not reserved")
+        attempt.update(state="starting", queued_at=storage.now_iso())
+        storage.write_state(storage.session_path(session_id), state)
+        return attempt["token"]
+
+
+def claim_worker_attempt(session_id, token, launcher_pid):
+    with storage.transaction():
+        state, session, attempt = _attempt_state(session_id, token)
+        if not attempt or attempt.get("state") != "starting" or attempt.get("launcher_pid"):
+            return False
+        attempt.update(launcher_pid=launcher_pid, launcher_started_at=storage.now_iso())
+        storage.write_state(storage.session_path(session_id), state)
+        return True
+
+
+def acknowledge_worker(session_id, token, launcher_pid, worker_pid):
+    with storage.transaction():
+        state, session, attempt = _attempt_state(session_id, token)
+        if not attempt or attempt.get("state") != "starting" or attempt.get("launcher_pid") != launcher_pid:
+            return False
+        attempt.update(state="running", worker_pid=worker_pid, running_at=storage.now_iso())
+        storage.write_state(storage.session_path(session_id), state)
+        return True
+
+
+def finish_worker_attempt(session_id, token, launcher_pid, exit_code, reason=""):
+    with storage.transaction():
+        state, session, attempt = _attempt_state(session_id, token)
+        if not attempt or attempt.get("state") not in ("starting", "running") or attempt.get("launcher_pid") != launcher_pid:
+            return False
+        attempt.update(state="stopped" if exit_code == 0 else "failed", exit_code=exit_code,
+                       stopped_at=storage.now_iso(), reason=reason)
+        session["status"] = "offline"
+        storage.write_state(storage.session_path(session_id), state)
+        return True
+
+
+def fail_unstarted_attempt(session_id, token, reason):
+    """Fence a command not yet claimed; never declare a claimed worker stopped."""
+    with storage.transaction():
+        state, session, attempt = _attempt_state(session_id, token)
+        if not attempt:
+            return False
+        if attempt.get("state") in ("reserved", "starting") and not attempt.get("launcher_pid"):
+            attempt.update(state="failed", reason=reason, stopped_at=storage.now_iso())
+            session["status"] = "offline"
+        elif attempt.get("state") in ("starting", "running"):
+            attempt["dispatch_warning"] = reason
+        storage.write_state(storage.session_path(session_id), state)
+        return True
+
+
+def _pid_alive(pid):
+    if not isinstance(pid, int) or pid <= 0:
+        return False
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    return True
+
+
+def cmd_session_release(args):
+    """Fence old launch commands and return a verified idle shell to the pool."""
+    from . import dispatch
+
+    session_id = args.session_id
+    require_session(session_id)
+    ok, lock = dispatch._acquire_session_lock(session_id)
+    if not ok:
+        print(f"Error: {lock}", file=sys.stderr)
+        sys.exit(1)
+    try:
+        state = storage.read_state(storage.session_path(session_id))
+        snapshot = state.get("session") or {}
+        attempt = snapshot.get("launch_attempt") or {}
+        if any(_pid_alive(attempt.get(k)) for k in ("launcher_pid", "worker_pid")):
+            raise ValueError("worker or launcher is still running")
+        terminal = attempt.get("state") in ("failed", "stopped", "released")
+        if attempt.get("launcher_pid") and not attempt.get("worker_pid") and not terminal:
+            raise ValueError("launcher disappeared before worker ACK; worker state is unknown")
+        if attempt.get("state") == "running" and not attempt.get("worker_pid"):
+            raise ValueError("worker PID is unknown")
+        ready, reason = dispatch._idle_shell_ready(snapshot.get("tmux_target"), snapshot.get("cwd"))
+        if not ready:
+            presence = dispatch._pane_presence(snapshot.get("tmux_target"))
+            if presence != "missing" or not (terminal or attempt.get("worker_pid")):
+                raise ValueError(reason)
+        with storage.transaction():
+            current = storage.read_state(storage.session_path(session_id))
+            session = current.get("session") or {}
+            for key in ("launch_attempt", "tmux_target", "cwd", "handoff_id", "status"):
+                if session.get(key) != snapshot.get(key):
+                    raise ValueError("session changed while readiness was checked; retry release")
+            if session.get("launch_attempt"):
+                session["launch_attempt"].update(outcome=session["launch_attempt"].get("state"),
+                                                  state="released", released_at=storage.now_iso())
+            session.update(status="idle" if ready else "offline", handoff_id=None, released_at=storage.now_iso())
+            storage.write_state(storage.session_path(session_id), current)
+        print(f"Session '{session_id}' released ({'idle shell' if ready else 'stopped pane'}).")
+    except (ValueError, OSError) as e:
+        print(f"Error: cannot release session: {e}", file=sys.stderr)
+        sys.exit(1)
+    finally:
+        dispatch._release_session_lock(lock)

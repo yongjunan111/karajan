@@ -2,7 +2,7 @@
 
 Reads session/handoff/room YAML, computes sha256 snapshots, runs git plumbing,
 derives audit_verdict, and writes a V2-contract report YAML to:
-  .orchestrator/runtime/session-archive-reports/<session-id>/<UTC-iso-ts>.yaml
+  <state-root>/runtime/session-archive-reports/<session-id>/<UTC-iso-ts>.yaml
 
 Public entrypoint: cmd_session_archive_report(args)
 
@@ -21,7 +21,8 @@ from typing import Any, Dict, Optional, Tuple
 import yaml
 
 from .validators import is_slug_safe
-from . import storage  # noqa: F401 — kept for tests/other callers that import storage via this module
+from . import storage
+from .session_archive_validate import _git_read_env, _session_git_cwd, _state_path_error
 
 
 # ---------------------------------------------------------------------------
@@ -65,12 +66,14 @@ _GIT_TIMEOUT_SECONDS = 5
 
 
 def _read_git_state(repo_root: str) -> Tuple[Optional[Dict[str, Any]], Optional[str]]:
+    git_env = _git_read_env()
     try:
         head_proc = subprocess.run(
             ["git", "-C", repo_root, "rev-parse", "HEAD"],
             capture_output=True,
             text=True,
             timeout=_GIT_TIMEOUT_SECONDS,
+            env=git_env,
         )
     except (FileNotFoundError, subprocess.TimeoutExpired, OSError) as exc:
         return None, f"git rev-parse HEAD failed: {exc}"
@@ -87,6 +90,7 @@ def _read_git_state(repo_root: str) -> Tuple[Optional[Dict[str, Any]], Optional[
             capture_output=True,
             text=True,
             timeout=_GIT_TIMEOUT_SECONDS,
+            env=git_env,
         )
     except (FileNotFoundError, subprocess.TimeoutExpired, OSError) as exc:
         return None, f"git status --porcelain failed: {exc}"
@@ -171,13 +175,15 @@ def _write_archive_report_atomic(
     timestamp: str,
     content: str,
     max_attempts: int = 10000,
+    *,
+    state_root: Optional[str] = None,
 ) -> str:
     """Atomically create and write a V2 archive report under
-    .orchestrator/runtime/session-archive-reports/<sid>/<ts>[-N].yaml.
+    <state-root>/runtime/session-archive-reports/<sid>/<ts>[-N].yaml.
 
-    Uses dirfd-based traversal with O_NOFOLLOW from .orchestrator downward —
+    Uses dirfd-based traversal with O_NOFOLLOW from the state root downward —
     refusing any symlink at runtime/, session-archive-reports/, or <sid>/.
-    Symlinks ABOVE .orchestrator are out of scope (operator trust boundary).
+    Symlinks ABOVE the state root are out of scope (operator trust boundary).
 
     File creation uses O_CREAT|O_EXCL|O_WRONLY|O_NOFOLLOW with dir_fd, writing
     content directly (no placeholder + replace, no separate safe_write_text).
@@ -190,21 +196,18 @@ def _write_archive_report_atomic(
     Raises OSError on filesystem failure or refused symlink.
     """
     descend = ("runtime", "session-archive-reports", session_id)
-    # Step A: open repo_root WITHOUT O_NOFOLLOW — above-repo symlinks (e.g.,
-    # macOS /var -> /private/var) are operator-level and must continue to
-    # succeed (rework-4 invariant).
-    repo_fd = os.open(repo_root, os.O_DIRECTORY | os.O_CLOEXEC)
+    if state_root is None:
+        state_root = os.path.join(repo_root, ".orchestrator")
+    state_root = os.path.abspath(state_root)
+    # Above-root aliases (e.g. macOS /var) are operator-owned. The configured
+    # root itself is opened relative to its parent with O_NOFOLLOW.
+    repo_fd = os.open(os.path.dirname(state_root), os.O_DIRECTORY | os.O_CLOEXEC)
     try:
-        # Step B: open .orchestrator FROM repo_fd WITH O_NOFOLLOW. If
-        # .orchestrator itself is a symlink, openat fails atomically with
-        # ELOOP. .orchestrator is the trust boundary — it must point at a real
-        # directory inside the repo, not a symlink that redirects the entire
-        # write tree. This closes the rework-4 escape hole found by Codex.
-        fd = _open_or_create_dir_nofollow(repo_fd, ".orchestrator")
+        fd = _open_or_create_dir_nofollow(repo_fd, os.path.basename(state_root))
     finally:
         os.close(repo_fd)
     try:
-        # Step C: rework-4 dirfd descent for runtime/session-archive-reports/<sid>,
+        # Dirfd descent for runtime/session-archive-reports/<sid>,
         # with O_NOFOLLOW on each step.
         for part in descend:
             new_fd = _open_or_create_dir_nofollow(fd, part)
@@ -233,10 +236,10 @@ def _write_archive_report_atomic(
                 os.fsync(file_fd)
             finally:
                 os.close(file_fd)
-            return os.path.join(repo_root, ".orchestrator", *descend, name)
+            return os.path.join(state_root, *descend, name)
         raise OSError(
             f"could not reserve unique report filename under "
-            f"<.orchestrator>/{'/'.join(descend)} after {max_attempts} attempts"
+            f"<state-root>/{'/'.join(descend)} after {max_attempts} attempts"
         )
     finally:
         os.close(fd)
@@ -247,13 +250,22 @@ def _write_archive_report_atomic(
 # ---------------------------------------------------------------------------
 
 def cmd_session_archive_report(args: Any) -> None:
+    try:
+        return _archive_report_transaction(args)
+    except (OSError, ValueError, storage.state_transactions.TransactionError) as error:
+        print(f"archive report failed: {error}", file=sys.stderr)
+        sys.exit(1)
+
+
+@storage.mutation
+def _archive_report_transaction(args: Any) -> None:
     """orchctl session archive-report <session-id>.
 
     args.session_id: str
 
     Reads session/handoff/room YAML, computes sha256s, calls git rev-parse +
     status, derives audit_verdict, and writes a V2-contract report to
-    .orchestrator/runtime/session-archive-reports/<session-id>/<UTC-iso-ts>.yaml.
+    <state-root>/runtime/session-archive-reports/<session-id>/<UTC-iso-ts>.yaml.
     Prints the absolute path on stdout. Exits 0 on success, non-zero on failure
     via sys.exit (matches existing CLI pattern in this codebase for V1).
     """
@@ -269,11 +281,16 @@ def cmd_session_archive_report(args: Any) -> None:
         sys.exit(1)
 
     repo_root = _repo_root()
+    state_root = os.path.abspath(storage.ORCHESTRATOR_DIR)
 
     # ---- resolve session YAML ----------------------------------------------
     session_yaml_path = os.path.join(
-        repo_root, ".orchestrator", "runtime", "sessions", f"{session_id}.yaml"
+        state_root, "runtime", "sessions", f"{session_id}.yaml"
     )
+    err = _state_path_error(state_root, session_yaml_path)
+    if err:
+        print(f"Error: {err}", file=sys.stderr)
+        sys.exit(1)
     if not os.path.isfile(session_yaml_path):
         print(
             f"Error: session YAML not found: {session_yaml_path!r}",
@@ -330,11 +347,16 @@ def cmd_session_archive_report(args: Any) -> None:
 
     # ---- resolve handoff / room YAML paths ---------------------------------
     handoff_yaml_path = os.path.join(
-        repo_root, ".orchestrator", "handoffs", f"{handoff_id}.yaml"
+        state_root, "handoffs", f"{handoff_id}.yaml"
     )
     room_yaml_path = os.path.join(
-        repo_root, ".orchestrator", "rooms", room_id, "state.yaml"
+        state_root, "rooms", room_id, "state.yaml"
     )
+    for path in (handoff_yaml_path, room_yaml_path):
+        err = _state_path_error(state_root, path)
+        if err:
+            print(f"Error: {err}", file=sys.stderr)
+            sys.exit(1)
 
     if not os.path.isfile(handoff_yaml_path):
         print(
@@ -372,7 +394,11 @@ def cmd_session_archive_report(args: Any) -> None:
         sys.exit(1)
 
     # ---- git state ---------------------------------------------------------
-    git_state, err = _read_git_state(repo_root)
+    git_cwd, err = _session_git_cwd(s, repo_root, state_root)
+    if err:
+        print(f"Error: {err}", file=sys.stderr)
+        sys.exit(1)
+    git_state, err = _read_git_state(git_cwd)
     if err or git_state is None:
         print(f"Error: git state unavailable: {err}", file=sys.stderr)
         sys.exit(1)
@@ -386,6 +412,7 @@ def cmd_session_archive_report(args: Any) -> None:
         "audit_verdict": audit_verdict,
         "generated_at": timestamp,
         "git": {
+            "cwd": git_cwd,
             "head_sha": git_state["head_sha"],
             "worktree_dirty": git_state["worktree_dirty"],
         },
@@ -408,7 +435,7 @@ def cmd_session_archive_report(args: Any) -> None:
     # ---- write report atomically via dirfd+O_NOFOLLOW ----------------------
     try:
         target_path = _write_archive_report_atomic(
-            repo_root, session_id, timestamp, report_text
+            repo_root, session_id, timestamp, report_text, state_root=state_root
         )
     except (OSError, ValueError) as exc:
         print(f"Error: could not write report: {exc}", file=sys.stderr)

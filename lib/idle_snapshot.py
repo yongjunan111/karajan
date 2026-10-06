@@ -348,35 +348,12 @@ def _classify_session(s_state, handoffs_by_id, idle_threshold_seconds, now_utc):
 
 
 def _latest_checkpoint(session_id: str):
-    """Return path of newest checkpoint file for `session_id`, or None.
+    """Return the newest checkpoint with exact, validated session identity."""
+    from .checkpoint_index import latest_checkpoint
 
-    Checkpoint filenames are `<session_id>-<event>-<timestamp>.md`. We pick
-    the newest by mtime to avoid coupling to the timestamp encoding (which
-    has changed historically). Read-only — we never mutate the directory.
-    """
-    if not is_slug_safe(session_id):
-        return None
     checkpoints_dir = os.path.join(storage.RUNTIME_DIR, "checkpoints")
-    if not os.path.isdir(checkpoints_dir):
-        return None
-    prefix = session_id + "-"
-    matches = []
-    try:
-        for fname in os.listdir(checkpoints_dir):
-            if not fname.endswith(".md") or not fname.startswith(prefix):
-                continue
-            full = os.path.join(checkpoints_dir, fname)
-            try:
-                mt = os.path.getmtime(full)
-            except OSError:
-                continue
-            matches.append((mt, full))
-    except OSError:
-        return None
-    if not matches:
-        return None
-    matches.sort(reverse=True)
-    return matches[0][1]
+    record = latest_checkpoint(checkpoints_dir, session_id=session_id)
+    return record.path if record else None
 
 
 # Handoff summary ----------------------------------------------------------

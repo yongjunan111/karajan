@@ -77,7 +77,7 @@ def _make_repo(base: str) -> str:
     # Gitignore runtime dirs so produced reports/archives don't dirty the worktree
     gitignore = os.path.join(base, ".gitignore")
     with open(gitignore, "w") as f:
-        f.write(".orchestrator/runtime/\n")
+        f.write(".orchestrator/runtime/\n.orchestrator/.karajan-*\n")
     _git(base, "add", "README.md", ".gitignore")
     _git(base, "commit", "-q", "-m", "seed")
     return base

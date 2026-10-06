@@ -27,6 +27,7 @@ dist/
 .claude/skills/handoff-brief-writer/**
 !.claude/skills/handoff-brief-writer/SKILL.md
 .orchestrator/runtime/
+.orchestrator/.karajan-*
 .orchestrator/test-fixtures/
 .orchestrator/config.yaml
 .orchestrator/active_programs.yaml

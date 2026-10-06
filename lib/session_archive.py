@@ -18,7 +18,7 @@ import os
 import sys
 from typing import Any, Optional, Tuple
 
-from lib import session_archive_validate, session_archive_bundle
+from lib import session_archive_validate, session_archive_bundle, storage
 
 
 def _repo_root() -> str:
@@ -39,6 +39,16 @@ def _sha256_file(path: str) -> Tuple[Optional[str], Optional[str]]:
 
 
 def cmd_session_archive(args: Any) -> int:
+    """Preserve the CLI's return-code failure convention, including lock setup."""
+    try:
+        return _archive_transaction(args)
+    except (OSError, ValueError, storage.state_transactions.TransactionError) as error:
+        print(f"unsafe_to_archive: {error}", file=sys.stderr)
+        return 1
+
+
+@storage.mutation
+def _archive_transaction(args: Any) -> int:
     """Orchestrate the archive of a completed session.
 
     ``args`` must have:
@@ -48,6 +58,7 @@ def cmd_session_archive(args: Any) -> int:
     Returns 0 on full success, 1 on any failure.
     """
     repo_root = _repo_root()
+    state_root = os.path.abspath(storage.ORCHESTRATOR_DIR)
 
     # ---- (1) Validate -------------------------------------------------------
     validated_context, result_enum, error_message = (
@@ -55,6 +66,7 @@ def cmd_session_archive(args: Any) -> int:
             args.session_id,
             args.from_report,
             repo_root,
+            state_root=state_root,
         )
     )
 
@@ -78,28 +90,18 @@ def cmd_session_archive(args: Any) -> int:
     # Re-hash the same three YAMLs that the validator hashed. If any sha256
     # differs from the validated_context snapshots, a concurrent process has
     # modified the file between validation and bundle write. Fail-closed: do
-    # NOT stamp the marker. The already-written bundle stays on disk (derived
-    # artifact; next archive run will write a fresh one).
-    session_id = validated_context["session_id"]
-    handoff_id = validated_context["handoff_id"]
-    room_id = validated_context["room_id"]
-
-    session_yaml_path = os.path.join(
-        repo_root, ".orchestrator", "runtime", "sessions", f"{session_id}.yaml"
-    )
-    handoff_yaml_path = os.path.join(
-        repo_root, ".orchestrator", "handoffs", f"{handoff_id}.yaml"
-    )
-    room_yaml_path = os.path.join(
-        repo_root, ".orchestrator", "rooms", room_id, "state.yaml"
-    )
-
+    # NOT stamp the marker. The transaction also rolls back its bundle files.
+    # Cooperative writers wait for this entire operation; CAS still catches
+    # uncooperative changes made outside the storage API.
     cas_checks = [
-        ("session_yaml", session_yaml_path, validated_context["snapshots"]["session_yaml_sha256"]),
-        ("handoff_yaml", handoff_yaml_path, validated_context["snapshots"]["handoff_yaml_sha256"]),
-        ("room_yaml", room_yaml_path, validated_context["snapshots"]["room_yaml_sha256"]),
+        (label, path, validated_context["snapshots"][f"{label}_sha256"])
+        for label, path in validated_context["source_paths"].items()
     ]
     for label, path, expected_sha in cas_checks:
+        path_error = session_archive_validate._state_path_error(state_root, path)
+        if path_error:
+            print(f"stale_report: {path_error}", file=sys.stderr)
+            return 1
         current_sha, err = _sha256_file(path)
         if err is not None or current_sha != expected_sha:
             print(
@@ -111,7 +113,8 @@ def cmd_session_archive(args: Any) -> int:
     # ---- (3) Stamp session YAML marker -------------------------------------
     try:
         session_archive_bundle.stamp_session_archive_marker(
-            args.session_id, yaml_path, args.from_report
+            args.session_id, yaml_path, validated_context["report_path"],
+            state_root=state_root, repo_root=repo_root,
         )
     except Exception as exc:
         print(
@@ -119,7 +122,7 @@ def cmd_session_archive(args: Any) -> int:
             f"{type(exc).__name__}: {exc}",
             file=sys.stderr,
         )
-        print(f"bundle written to: {yaml_path}", file=sys.stderr)
+        print("Archive transaction will roll back its bundle and marker changes.", file=sys.stderr)
         return 1
 
     # ---- Success ------------------------------------------------------------

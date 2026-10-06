@@ -3,6 +3,7 @@ from . import storage
 from .validators import require_room
 
 
+@storage.mutation
 def cmd_log_append(args):
     room_id = args.room_id
     actor = args.actor

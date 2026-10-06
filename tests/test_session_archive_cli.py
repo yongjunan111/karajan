@@ -75,7 +75,7 @@ def _make_repo(base: str) -> str:
         f.write("seed\n")
     gitignore = os.path.join(base, ".gitignore")
     with open(gitignore, "w") as f:
-        f.write(".orchestrator/runtime/gc-audits/\n")
+        f.write(".orchestrator/runtime/gc-audits/\n.orchestrator/.karajan-*\n")
     _git(base, "add", "README.md", ".gitignore")
     _git(base, "commit", "-q", "-m", "seed")
     return base

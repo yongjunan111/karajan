@@ -1,6 +1,5 @@
 """Room command logic."""
 import os
-import shutil
 import sys
 
 from . import storage
@@ -8,6 +7,7 @@ from .validators import validate_slug, require_room
 from .handoffs import scan_room_handoffs, _derive_review_state
 
 
+@storage.mutation
 def cmd_room_memory(args):
     room_id = args.room_id
     require_room(room_id)
@@ -111,6 +111,7 @@ def cmd_room_memory(args):
         print(f"  - {change}")
 
 
+@storage.mutation
 def cmd_room_contract(args):
     room_id = args.room_id
     require_room(room_id)
@@ -160,6 +161,16 @@ def cmd_room_contract(args):
     state_file = storage.room_state_path(room_id)
     state = storage.read_state(state_file)
 
+    context = state.get("context") or {}
+    changed = any(context.get(key.split(".", 1)[1], []) != value
+                  for key, value in updates.items() if key.startswith("context."))
+    if changed:
+        revision = context.get("contract_revision", 0)
+        if type(revision) is not int or revision < 0:
+            print("Error: invalid room contract_revision.", file=sys.stderr)
+            sys.exit(1)
+        updates["context.contract_revision"] = revision + 1
+
     for dotkey, value in updates.items():
         parts = dotkey.split(".", 1)
         section, key = parts[0], parts[1]
@@ -180,6 +191,7 @@ def cmd_room_contract(args):
         print(f"  - {change}")
 
 
+@storage.mutation
 def cmd_room_discovery(args):
     room_id = args.room_id
     require_room(room_id)
@@ -285,6 +297,7 @@ def cmd_room_discovery(args):
         print(f"  - {change}")
 
 
+@storage.mutation
 def cmd_room_create(args):
     room_id = args.room_id
     name = args.name
@@ -293,12 +306,8 @@ def cmd_room_create(args):
     validate_slug(room_id, "room_id")
 
     dest = storage.room_dir(room_id)
-    if os.path.exists(dest):
-        print(f"Error: room '{room_id}' already exists.", file=sys.stderr)
-        sys.exit(1)
-
-    # Copy template
-    shutil.copytree(storage.TEMPLATE_DIR, dest)
+    from .room_template import create_from_template
+    create_from_template(dest)
 
     # Update state.yaml
     now = storage.now_iso()

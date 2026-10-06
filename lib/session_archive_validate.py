@@ -113,6 +113,39 @@ def _parent_chain_has_symlink(repo_real: str, target_path: str) -> bool:
         current = parent
 
 
+def _state_path_error(state_root: str, path: str) -> Optional[str]:
+    """Refuse symlinks at/below the state boundary, including source files.
+
+    Ancestors above the configured root remain operator-owned (for example
+    macOS /var). Do not resolve the root before checking the root itself.
+    """
+    root_real = os.path.realpath(state_root)
+    if os.path.islink(state_root):
+        return f"state_root is a symlink: {state_root!r}"
+    if not _is_contained(os.path.realpath(path), root_real):
+        return f"path escapes state_root: {path!r}"
+    if _parent_chain_has_symlink(root_real, path):
+        return f"state path contains a symlink: {path!r}"
+    return None
+
+
+def _session_git_cwd(
+    session: Dict[str, Any], repo_root: str, state_root: str,
+) -> Tuple[Optional[str], Optional[str]]:
+    """Use recorded execution cwd; only old repo-local sessions may omit it."""
+    cwd = session.get("cwd")
+    legacy_local = os.path.realpath(state_root) == os.path.realpath(
+        os.path.join(repo_root, ".orchestrator")
+    )
+    if "cwd" not in session and legacy_local:
+        cwd = repo_root
+    if not isinstance(cwd, str) or not cwd or not os.path.isabs(cwd):
+        return None, "session.cwd must be an explicit absolute directory"
+    if not os.path.isdir(cwd):
+        return None, f"session.cwd is not a directory: {cwd!r}"
+    return os.path.realpath(cwd), None
+
+
 # YAML / hash helpers -------------------------------------------------------
 
 def _safe_load_yaml(path: str) -> Tuple[Optional[Any], Optional[str]]:
@@ -141,6 +174,15 @@ def _sha256_of_file(path: str) -> Tuple[Optional[str], Optional[str]]:
 
 # Git revalidation ----------------------------------------------------------
 
+def _git_read_env() -> Dict[str, str]:
+    """Keep process essentials while making git -C the repository selector.
+
+    A parent Git command may export GIT_DIR, GIT_WORK_TREE, GIT_INDEX_FILE,
+    or configuration overrides. None may redirect or alter this task audit.
+    """
+    return {key: value for key, value in os.environ.items() if not key.startswith("GIT_")}
+
+
 def _read_git_state(repo_root: str) -> Tuple[Optional[Dict[str, Any]], Optional[str]]:
     """Re-read ``git rev-parse HEAD`` and ``git status --porcelain``.
 
@@ -148,12 +190,14 @@ def _read_git_state(repo_root: str) -> Tuple[Optional[Dict[str, Any]], Optional[
     non-zero exit) returns (None, error_message). State dict is
     ``{"head_sha": str, "worktree_dirty": bool}``.
     """
+    git_env = _git_read_env()
     try:
         head_proc = subprocess.run(
             ["git", "-C", repo_root, "rev-parse", "HEAD"],
             capture_output=True,
             text=True,
             timeout=_GIT_TIMEOUT_SECONDS,
+            env=git_env,
         )
     except (FileNotFoundError, subprocess.TimeoutExpired, OSError) as exc:
         return None, f"git rev-parse HEAD failed: {exc}"
@@ -170,6 +214,7 @@ def _read_git_state(repo_root: str) -> Tuple[Optional[Dict[str, Any]], Optional[
             capture_output=True,
             text=True,
             timeout=_GIT_TIMEOUT_SECONDS,
+            env=git_env,
         )
     except (FileNotFoundError, subprocess.TimeoutExpired, OSError) as exc:
         return None, f"git status --porcelain failed: {exc}"
@@ -189,6 +234,8 @@ def validate_archive_request(
     session_id: str,
     report_path: str,
     repo_root: str,
+    *,
+    state_root: Optional[str] = None,
 ) -> Tuple[Optional[Dict[str, Any]], str, Optional[str]]:
     """Validate and revalidate a V2 session archive request.
 
@@ -202,6 +249,12 @@ def validate_archive_request(
 
     if not isinstance(repo_root, str) or not repo_root:
         return _fail(RESULT_PARSE_ERROR, "repo_root must be a non-empty string")
+    # Explicit root pins a command's entire operation. The omitted argument is
+    # compatibility for callers that supplied a repo-local layout directly.
+    if state_root is None:
+        state_root = os.path.join(repo_root, ".orchestrator")
+    if not isinstance(state_root, str) or not state_root or not os.path.isabs(state_root):
+        return _fail(RESULT_PARSE_ERROR, "state_root must be an absolute directory")
 
     # ---- (2) containment + symlink escape -------------------------------
     try:
@@ -210,6 +263,11 @@ def validate_archive_request(
         return _fail(RESULT_UNSAFE_TO_ARCHIVE, f"repo_root realpath failed: {exc}")
     if not os.path.isdir(repo_real):
         return _fail(RESULT_UNSAFE_TO_ARCHIVE, f"repo_root is not a directory: {repo_root!r}")
+    state_root = os.path.abspath(state_root)
+    state_error = _state_path_error(state_root, report_path)
+    if state_error:
+        return _fail(RESULT_UNSAFE_TO_ARCHIVE, state_error)
+    state_real = os.path.realpath(state_root)
 
     # If report_path is itself a symlink we refuse before realpath resolves it.
     if os.path.islink(report_path):
@@ -221,13 +279,13 @@ def validate_archive_request(
         report_real = os.path.realpath(report_path)
     except OSError as exc:
         return _fail(RESULT_UNSAFE_TO_ARCHIVE, f"report_path realpath failed: {exc}")
-    if not _is_contained(report_real, repo_real):
+    if not _is_contained(report_real, state_real):
         return _fail(
             RESULT_UNSAFE_TO_ARCHIVE,
-            f"report_path escapes repo_root: {report_path!r} -> {report_real!r}",
+            f"report_path escapes state_root: {report_path!r} -> {report_real!r}",
         )
-    # Reject any symlink in the parent chain inside the repo.
-    if _parent_chain_has_symlink(repo_real, report_path):
+    # Reject any symlink in the parent chain inside the state root.
+    if _parent_chain_has_symlink(state_real, report_path):
         return _fail(
             RESULT_UNSAFE_TO_ARCHIVE,
             f"report_path parent chain contains a symlink: {report_path!r}",
@@ -285,10 +343,13 @@ def validate_archive_request(
     if not is_slug_safe(session_id):
         return _fail(RESULT_PARSE_ERROR, f"session_id is not slug-safe: {session_id!r}")
 
-    # session YAML must be inside repo at the canonical location.
+    # Session YAML comes from the same root as the report and archive.
     session_yaml_path = os.path.join(
-        repo_real, ".orchestrator", "runtime", "sessions", f"{session_id}.yaml",
+        state_root, "runtime", "sessions", f"{session_id}.yaml",
     )
+    err = _state_path_error(state_root, session_yaml_path)
+    if err:
+        return _fail(RESULT_UNSAFE_TO_ARCHIVE, err)
     if not os.path.isfile(session_yaml_path):
         return _fail(
             RESULT_PARSE_ERROR,
@@ -341,11 +402,15 @@ def validate_archive_request(
 
     # ---- (7) re-hash session/handoff/room YAML --------------------------
     handoff_yaml_path = os.path.join(
-        repo_real, ".orchestrator", "handoffs", f"{handoff_id}.yaml",
+        state_root, "handoffs", f"{handoff_id}.yaml",
     )
     room_yaml_path = os.path.join(
-        repo_real, ".orchestrator", "rooms", room_id, "state.yaml",
+        state_root, "rooms", room_id, "state.yaml",
     )
+    for path in (handoff_yaml_path, room_yaml_path):
+        err = _state_path_error(state_root, path)
+        if err:
+            return _fail(RESULT_UNSAFE_TO_ARCHIVE, err)
     if not os.path.isfile(handoff_yaml_path):
         return _fail(
             RESULT_STALE_REPORT,
@@ -394,7 +459,21 @@ def validate_archive_request(
         return _fail(RESULT_STALE_REPORT, "room yaml could not be parsed")
 
     # ---- (8) git revalidation ------------------------------------------
-    git_state, err = _read_git_state(repo_real)
+    git_cwd, err = _session_git_cwd(s, repo_root, state_root)
+    if err:
+        return _fail(RESULT_PARSE_ERROR, err)
+    expected_cwd = git_info.get("cwd")
+    if expected_cwd is None:
+        # Old reports did not record cwd and checked the product repository.
+        # Accept only the old repo-local layout with that same git target.
+        legacy_state = os.path.realpath(os.path.join(repo_root, ".orchestrator"))
+        if state_real != legacy_state or git_cwd != repo_real:
+            return _fail(RESULT_PARSE_ERROR, "report.git.cwd is required for this session")
+    elif not isinstance(expected_cwd, str) or not os.path.isabs(expected_cwd):
+        return _fail(RESULT_PARSE_ERROR, "report.git.cwd must be an absolute directory")
+    elif os.path.realpath(expected_cwd) != git_cwd:
+        return _fail(RESULT_STALE_REPORT, "session cwd differs from report.git.cwd")
+    git_state, err = _read_git_state(git_cwd)
     if err is not None or git_state is None:
         return _fail(RESULT_STALE_REPORT, err or "git state unavailable")
     expected_head_sha = git_info.get("head_sha")
@@ -421,6 +500,12 @@ def validate_archive_request(
     validated_context: Dict[str, Any] = {
         "report": report,
         "report_path": report_real,
+        "state_root": state_root,
+        "source_paths": {
+            "session_yaml": session_yaml_path,
+            "handoff_yaml": handoff_yaml_path,
+            "room_yaml": room_yaml_path,
+        },
         "session_id": session_id,
         "handoff_id": handoff_id,
         "room_id": room_id,
@@ -433,6 +518,7 @@ def validate_archive_request(
             "room_yaml_sha256": current_room_sha,
         },
         "git": {
+            "cwd": git_cwd,
             "head_sha": git_state["head_sha"],
             "worktree_dirty": git_state["worktree_dirty"],
         },

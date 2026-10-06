@@ -70,7 +70,9 @@ history remain the product source of truth. Live wiki pages are ignored by
 default and should not be committed as product files.
 
 ### Programs
-Active work items tracked in `.orchestrator/active_programs.yaml`. A program is a named unit of work that spans one or more rooms and has an owner, priority, and status. The `rooms` list within a program entry is a derived convenience — the true room-to-program link lives in each room's `state.yaml` via `program_id`.
+Programs are a reserved schema concept for work spanning rooms. `init` creates
+an empty `active_programs.yaml`, but there is no program-management CLI yet.
+Do not treat programs as an implemented scheduling or ownership feature.
 
 ### Peer Registry
 Known worker sessions listed in `.orchestrator/peer_registry.yaml`. The orchestrator consults this as a static capability directory when selecting peers for dispatch. Availability status is informational only, not enforced at runtime.
@@ -253,6 +255,9 @@ Run `orchctl` through the project venv:
 | `handoff wiki-suggest <id>` | Suggest wiki updates from a completed handoff cycle (read-only; does not modify wiki files) |
 | `handoff dispatch-plan <id>` | Derived dispatch allocation recommendation (fresh_session / reuse_existing_session / wait_for_existing_assignment / cannot_allocate) |
 | `handoff dispatch <id>` | Execute dispatch — create fresh tmux session or reuse eligible session |
+| `handoff unblock <id> --by <assignee> --note "..."` | Resume a blocked assignment without erasing its blocker history |
+| `handoff supplement-evidence <id> --by <completer> --note "..." [coverage options]` | Add evidence before review; `--refresh-contract` requires renewed coverage after contract changes |
+| `task run --request-id <key> --message "..." --cwd <path>` | Atomically prepare a task, then dispatch once; repeating the key does not launch another worker |
 | `room memory <id> [options]` | Update room operational memory fields; use `--phase <phase>` to set lifecycle phase manually |
 | `room contract <id> [options]` | Set room-level constraints and acceptance criteria (positive spec); use `--constraint`, `--acceptance-criterion`, `--clear-constraints`, `--clear-acceptance-criteria` |
 | `room discovery <id> [options]` | Update room discovery/planning artifacts |
@@ -266,7 +271,8 @@ Run `orchctl` through the project venv:
 | `peer update <id> [options]` | Update peer fields |
 | `session list` | List runtime sessions |
 | `session show <id>` | Show session state |
-| `session upsert <id> [options]` | Create or update session state |
+| `session upsert <id> [options]` | Create/update manual records; managed attempts permit heartbeat updates, not binding/status reset |
+| `session release <id>` | Clear an assignment only after worker-stop and runtime checks; managed sessions cannot be reset through generic upsert |
 | `session checkpoint <id> --event <event> [--note "..."]` | Create derived session checkpoint artifact |
 | `session bootstrap <id>` | Create derived session bootstrap artifact |
 

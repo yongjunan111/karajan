@@ -1,6 +1,7 @@
 """Task pipeline — single-command room+handoff+dispatch automation."""
 import os
 import sys
+import uuid
 from datetime import datetime, timezone
 
 from . import storage
@@ -8,9 +9,9 @@ from .validators import validate_slug, is_slug_safe
 
 
 def _generate_task_id() -> str:
-    """Generate a timestamped task id like 'task-20260411-183045'."""
+    """Generate a timestamped task id with a collision-resistant suffix."""
     now = datetime.now(timezone.utc)
-    return now.strftime("task-%Y%m%d-%H%M%S")
+    return now.strftime("task-%Y%m%d-%H%M%S-") + uuid.uuid4().hex[:10]
 
 
 def cmd_task_run(args):
@@ -28,15 +29,18 @@ def cmd_task_run(args):
         print("Error: --cwd is required (worker execution directory).", file=sys.stderr)
         sys.exit(1)
 
-    if not os.path.isdir(execution_cwd):
-        print(f"Error: --cwd '{execution_cwd}' does not exist.", file=sys.stderr)
+    if not os.path.isabs(execution_cwd) or not os.path.isdir(execution_cwd):
+        print(f"Error: --cwd '{execution_cwd}' must be an existing absolute directory.", file=sys.stderr)
         sys.exit(1)
 
     if not is_slug_safe(peer_id):
         print(f"Error: peer id '{peer_id}' is not slug-safe.", file=sys.stderr)
         sys.exit(1)
 
-    task_id = _generate_task_id()
+    request_id = getattr(args, "request_id", None)
+    if request_id:
+        validate_slug(request_id, "request_id")
+    task_id = f"task-{request_id}" if request_id else _generate_task_id()
     room_id = task_id
     handoff_id = f"{task_id}-impl"
 
@@ -51,31 +55,29 @@ def cmd_task_run(args):
     print(f"  priority: {priority}")
     print()
 
-    # Step 1: Create room
-    print("[1/4] Creating room...")
+    # Commit preparation as one unit, before crossing the runtime boundary.
+    request = {"message": message, "cwd": os.path.realpath(execution_cwd),
+               "peer": peer_id, "priority": priority}
     try:
-        _step_create_room(room_id, message, execution_cwd)
-        print(f"  room '{room_id}' created.")
+        with storage.transaction():
+            state_path = storage.room_state_path(room_id)
+            if os.path.isfile(state_path):
+                previous = storage.read_state(state_path)
+                if (not request_id or previous.get("context", {}).get("pipeline_request") != request
+                        or not os.path.isfile(storage.handoff_path(handoff_id))):
+                    raise ValueError("Request ID already exists with different or incomplete task data")
+                print(f"Existing request: {task_id}; no second worker was launched.")
+                print(f"Inspect handoff '{handoff_id}' and use handoff dispatch for explicit recovery.")
+                return
+            print("[1/4] Creating room...")
+            _step_create_room(room_id, message, execution_cwd)
+            print("[2/4] Setting room memory...")
+            _step_set_room_memory(room_id, message, execution_cwd)
+            print("[3/4] Creating handoff...")
+            _step_create_handoff(handoff_id, room_id, peer_id, message, priority)
+            storage.update_state(state_path, {"context.pipeline_request": request})
     except Exception as e:
-        print(f"Error at step 1 (room create): {e}", file=sys.stderr)
-        sys.exit(1)
-
-    # Step 2: Set room memory
-    print("[2/4] Setting room memory...")
-    try:
-        _step_set_room_memory(room_id, message, execution_cwd)
-        print(f"  room memory set.")
-    except Exception as e:
-        print(f"Error at step 2 (room memory): {e}", file=sys.stderr)
-        sys.exit(1)
-
-    # Step 3: Create handoff
-    print("[3/4] Creating handoff...")
-    try:
-        _step_create_handoff(handoff_id, room_id, peer_id, message, priority)
-        print(f"  handoff '{handoff_id}' created.")
-    except Exception as e:
-        print(f"Error at step 3 (handoff create): {e}", file=sys.stderr)
+        print(f"Error preparing task '{task_id}': {e}; inspect this request before retrying.", file=sys.stderr)
         sys.exit(1)
 
     # Step 4: Dispatch
@@ -84,7 +86,9 @@ def cmd_task_run(args):
         from .dispatch import cmd_handoff_dispatch
         # Build a minimal args namespace for dispatch
         dispatch_args = _SimpleNamespace(handoff_id=handoff_id)
-        cmd_handoff_dispatch(dispatch_args)
+        result = cmd_handoff_dispatch(dispatch_args)
+        if type(result) is int and result != 0:
+            raise RuntimeError(f"dispatch returned {result}")
     except SystemExit as e:
         if e.code and e.code != 0:
             print(f"Error at step 4 (dispatch): dispatch exited with code {e.code}", file=sys.stderr)
@@ -94,7 +98,8 @@ def cmd_task_run(args):
         sys.exit(1)
 
     print()
-    print(f"Pipeline complete: {task_id}")
+    print(f"Task prepared; dispatch command returned: {task_id}")
+    print("Worker startup and task completion must be checked separately.")
     print(f"  room:     {room_id}")
     print(f"  handoff:  {handoff_id}")
 
@@ -106,13 +111,9 @@ class _SimpleNamespace:
 
 
 def _step_create_room(room_id, message, execution_cwd):
-    import shutil
-
+    from .room_template import create_from_template
     dest = storage.room_dir(room_id)
-    if os.path.exists(dest):
-        raise RuntimeError(f"room '{room_id}' already exists")
-
-    shutil.copytree(storage.TEMPLATE_DIR, dest)
+    create_from_template(dest)
 
     now = storage.now_iso()
     state_file = storage.room_state_path(room_id)

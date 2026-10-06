@@ -9,13 +9,14 @@ from lib.readiness import cmd_room_readiness
 from lib.handoffs import (
     cmd_handoff_create, cmd_handoff_list, cmd_handoff_show,
     cmd_handoff_claim, cmd_handoff_block, cmd_handoff_complete,
+    cmd_handoff_unblock, cmd_handoff_supplement_evidence,
     cmd_handoff_brief, cmd_handoff_room_memory, cmd_handoff_review,
     cmd_handoff_approve, cmd_handoff_request_changes,
     cmd_handoff_rework, cmd_handoff_add_subtask,
     cmd_handoff_add_adversarial_review,
 )
 from lib.log import cmd_log_append
-from lib.sessions import cmd_session_list, cmd_session_show, cmd_session_upsert
+from lib.sessions import cmd_session_list, cmd_session_show, cmd_session_upsert, cmd_session_release
 from lib.dispatch import cmd_handoff_dispatch_plan, cmd_handoff_dispatch
 from lib.checkpoints import cmd_session_checkpoint
 from lib.bootstrap import cmd_session_bootstrap
@@ -232,6 +233,12 @@ def build_parser() -> argparse.ArgumentParser:
     hblock_p.add_argument("--reason", required=True, help="Reason for blocking")
     hblock_p.set_defaults(func=cmd_handoff_block)
 
+    hunblock_p = handoff_sub.add_parser("unblock", help="Resume the owner's blocked handoff")
+    hunblock_p.add_argument("handoff_id", metavar="<handoff-id>")
+    hunblock_p.add_argument("--by", required=True, help="Assignee resuming the handoff")
+    hunblock_p.add_argument("--note", required=True, help="What resolved the blocker")
+    hunblock_p.set_defaults(func=cmd_handoff_unblock)
+
     # handoff complete
     hcomplete_p = handoff_sub.add_parser("complete", help="Complete a claimed handoff")
     hcomplete_p.add_argument("handoff_id", metavar="<handoff-id>")
@@ -249,7 +256,25 @@ def build_parser() -> argparse.ArgumentParser:
                              help="Cover task acceptance criterion: '<index>:<evidence>' (1-based, repeatable)")
     hcomplete_p.add_argument("--room-criterion-cover", action="append", default=None, dest="room_criterion_covers",
                              help="Cover room acceptance criterion: '<index>:<evidence>' (1-based, repeatable)")
+    hcomplete_p.add_argument("--must-address-cover", action="append", default=None, dest="must_address_covers",
+                             help="Cover rework must-address item: '<index>:<evidence>' (1-based, repeatable)")
     hcomplete_p.set_defaults(func=cmd_handoff_complete)
+
+    hsupplement_p = handoff_sub.add_parser("supplement-evidence", help="Amend unreviewed completion evidence with an audit trail")
+    hsupplement_p.add_argument("handoff_id", metavar="<handoff-id>")
+    hsupplement_p.add_argument("--by", required=True, help="Original completer")
+    hsupplement_p.add_argument("--note", required=True, help="Reason for the evidence update")
+    hsupplement_p.add_argument("--refresh-contract", action="store_true",
+                              help="Replace stale coverage; resubmit evidence for every current contract item")
+    for flag, destination in (("validation-cover", "validation_covers"),
+                              ("task-criterion-cover", "task_criterion_covers"),
+                              ("room-criterion-cover", "room_criterion_covers"),
+                              ("must-address-cover", "must_address_covers")):
+        hsupplement_p.add_argument(f"--{flag}", action="append", default=None, dest=destination,
+                                  help="Current contract '<index>:<evidence>' (1-based, repeatable)")
+    for flag, destination in (("file", "files"), ("verification", "verifications"), ("risk", "risks")):
+        hsupplement_p.add_argument(f"--{flag}", action="append", default=None, dest=destination)
+    hsupplement_p.set_defaults(func=cmd_handoff_supplement_evidence)
 
     # handoff brief
     hbrief_p = handoff_sub.add_parser("brief", help="Generate worker execution brief")
@@ -382,6 +407,10 @@ def build_parser() -> argparse.ArgumentParser:
     supsert_p.add_argument("--last-active-at", default=None, dest="last_active_at")
     supsert_p.set_defaults(func=cmd_session_upsert)
 
+    srelease_p = session_sub.add_parser("release", help="Release a stopped worker binding after verifying an idle shell")
+    srelease_p.add_argument("session_id", metavar="<session-id>")
+    srelease_p.set_defaults(func=cmd_session_release)
+
     # session checkpoint
     scheck_p = session_sub.add_parser("checkpoint", help="Create derived session checkpoint artifact")
     scheck_p.add_argument("session_id", metavar="<session-id>")
@@ -416,6 +445,7 @@ def build_parser() -> argparse.ArgumentParser:
     # task run
     trun_p = task_sub.add_parser("run", help="Create room + handoff + dispatch in one step")
     trun_p.add_argument("--message", required=True, help="Task description / message")
+    trun_p.add_argument("--request-id", help="Stable client request key; repeats never launch a second worker")
     trun_p.add_argument("--cwd", required=True, help="Worker execution directory")
     trun_p.add_argument("--peer", default=None, help="Target peer ID (default: worker-1)")
     trun_p.add_argument("--priority", default="medium",

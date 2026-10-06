@@ -13,17 +13,14 @@ is kept outside the product repo.
 """
 import os
 import sys
+import argparse
+import subprocess
 
 STATE_ROOT_ENV = "KARAJAN_STATE_ROOT"
 
 
 def _load_config_standalone():
     """Load config.yaml from the active state root."""
-    try:
-        import yaml
-    except ImportError:
-        return {}
-
     # Repo root is two levels up from lib/worker_launch.py
     repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     state_root = os.environ.get(STATE_ROOT_ENV)
@@ -33,17 +30,16 @@ def _load_config_standalone():
         state_root = os.path.join(repo_root, ".orchestrator")
     config_path = os.path.join(state_root, "config.yaml")
 
-    if not os.path.isfile(config_path):
-        return {}
-    try:
-        with open(config_path, "r") as f:
-            return yaml.safe_load(f) or {}
-    except Exception:
-        return {}
+    if repo_root not in sys.path:
+        sys.path.insert(0, repo_root)
+    from lib.config import load_config
+    return load_config(path=config_path)
 
 
 def build_cmd(bootstrap_path: str, config: dict) -> list:
     """Build the claude CLI command from config. Separated for testability."""
+    from lib.config import validate_config
+    validate_config(config)
     claude_bin = config.get("worker", {}).get("claude_bin", "claude") or "claude"
     mode = config.get("worker", {}).get("permissions_mode", "normal")
 
@@ -67,22 +63,36 @@ def build_cmd(bootstrap_path: str, config: dict) -> list:
 
 
 def main():
-    if len(sys.argv) < 2:
-        print("Usage: worker_launch.py <bootstrap-path>", file=sys.stderr)
-        sys.exit(1)
+    parser = argparse.ArgumentParser(description="Supervise one fenced worker launch attempt")
+    parser.add_argument("bootstrap_path")
+    parser.add_argument("--session-id", required=True)
+    parser.add_argument("--attempt-token", required=True)
+    args = parser.parse_args()
+    sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    from lib.sessions import claim_worker_attempt, acknowledge_worker, finish_worker_attempt
+    from lib.config import load_config
 
-    bootstrap_path = sys.argv[1]
+    owner = os.getpid()
+    if not claim_worker_attempt(args.session_id, args.attempt_token, owner):
+        print("Error: stale or already claimed worker attempt; worker not started.", file=sys.stderr)
+        return 1
+    try:
+        if not os.path.isfile(args.bootstrap_path):
+            raise FileNotFoundError(f"bootstrap file not found: {args.bootstrap_path}")
+        cmd = build_cmd(args.bootstrap_path, load_config())
+        # Popen returns only after exec succeeded (or raises its exec error).
+        # No metadata transaction is held across spawning or waiting.
+        child = subprocess.Popen(cmd)
+    except Exception as e:
+        finish_worker_attempt(args.session_id, args.attempt_token, owner, 127, str(e))
+        print(f"Error: worker startup failed: {e}", file=sys.stderr)
+        return 127
 
-    if not os.path.isfile(bootstrap_path):
-        print(f"Error: bootstrap file not found: {bootstrap_path}", file=sys.stderr)
-        sys.exit(1)
-
-    config = _load_config_standalone()
-    cmd = build_cmd(bootstrap_path, config)
-    claude_bin = cmd[0]
-
-    os.execvp(claude_bin, cmd)
+    acknowledge_worker(args.session_id, args.attempt_token, owner, child.pid)
+    returncode = child.wait()
+    finish_worker_attempt(args.session_id, args.attempt_token, owner, returncode)
+    return returncode if returncode >= 0 else 128 - returncode
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

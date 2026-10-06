@@ -30,7 +30,16 @@ source .venv/bin/activate
 # .venv/bin/python orchctl <command>
 ```
 
-The rest of this guide assumes the venv is active and you can run `orchctl` directly. If not, replace `orchctl` with `.venv/bin/python orchctl`.
+Activating the venv does not put the repository script on PATH. For the short
+commands below, define a shell function while in the checkout:
+
+```bash
+export KARAJAN_PYTHON="$PWD/.venv/bin/python"
+export KARAJAN_SCRIPT="$PWD/orchctl"
+orchctl() { "$KARAJAN_PYTHON" "$KARAJAN_SCRIPT" "$@"; }
+```
+
+Or replace `orchctl` with `.venv/bin/python orchctl` while in the checkout.
 
 ---
 

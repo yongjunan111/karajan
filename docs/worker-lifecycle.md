@@ -1,6 +1,34 @@
 # Worker Lifecycle
 
-## Purpose
+## Implemented control loop (September 2026 hardening)
+
+The execution-mode promotion and TTL policy later in this document describes
+operator policy, not an automatic scheduler. The implemented reference runtime
+is tmux plus a supervised worker process:
+
+`reserved → starting → running → stopped/failed → explicit release`
+
+- Sending a terminal command records `starting`, not successful startup.
+- The launcher claims a per-attempt token, starts the process, and records its
+  PID and startup acknowledgement. Duplicate/stale launch commands are refused.
+- Worker exit records `stopped` or `failed` and retains the task binding.
+  Finishing a handoff does not mean the interactive worker has exited.
+- `session release` verifies process/runtime safety before clearing the task.
+  A live AI process is never reused by sending shell commands into its input.
+- Generic upsert cannot reset a managed attempt to idle or replace its binding;
+  heartbeat updates remain possible. No background heartbeat daemon is implied.
+- Startup failures retain a reason and attempt history. Recovery is explicit;
+  unknown runtime state is not proof that a worker has stopped.
+- Metadata changes are serialized under one state-root lock with a recoverable
+  undo journal. No such journal can undo terminal commands already sent or an
+  external worker's filesystem edits.
+
+Run `python scripts/smoke_isolated_runtime.py --tmux /absolute/path/to/tmux`
+for an opt-in real tmux test using a copied product, a separate socket and a
+fake worker. It does not call a model API. Unit tests block unmocked direct
+tmux/Claude/Codex subprocesses.
+
+## Intended operator policy
 
 The orchestrator should not treat every delegated task the same way. Some tasks are short-lived and should be handled by an ephemeral subagent. Others benefit from a persistent tmux-backed worker with deeper project context. This document defines the lifecycle rules for worker execution so the orchestrator can make that decision consistently.
 
@@ -133,4 +161,8 @@ The following fields should eventually exist in authoritative worker state such 
 
 This document defines the lifecycle policy. The exact schema can evolve in later versions of the toolkit.
 
-Runtime/session state is now stored under `.orchestrator/runtime/sessions/` as authoritative state, managed via `orchctl session upsert`. The current tmux-backed dispatch path exists; generic runtime adapter extraction remains future work.
+Runtime/session state lives under `<state-root>/runtime/sessions/`.
+`session upsert` supports initial/manual records and managed-session heartbeat
+updates; managed bindings and attempt states are owned by dispatch, launcher
+callbacks and explicit release. Generic runtime adapter extraction remains future
+work.

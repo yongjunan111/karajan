@@ -6,11 +6,12 @@ mutation outside the locked archive path.
 """
 import os
 from datetime import datetime, timezone
-from typing import Any, Dict, Tuple
+from typing import Any, Dict, Optional, Tuple
 
 import yaml
 
 from . import storage
+from .validators import is_slug_safe
 
 
 SESSION_ARCHIVES_RELATIVE = os.path.join("runtime", "session-archives")
@@ -166,7 +167,7 @@ def _enrich_validated_context(ctx: Dict) -> Dict:
         if git and isinstance(git, dict):
             result["git_info"] = {
                 k: git[k]
-                for k in ("head_sha", "worktree_dirty")
+                for k in ("cwd", "head_sha", "worktree_dirty")
                 if k in git
             }
         else:
@@ -299,12 +300,19 @@ def write_archive_bundle(
         raise ValueError("repo_root must not be empty")
 
     session_id = _extract_session_id(validated_context)
+    if not is_slug_safe(session_id):
+        raise ValueError("session_id must be slug-safe")
     timestamp = _utc_now_iso()
     enriched = _enrich_validated_context(validated_context)
     payload = _build_bundle_payload(enriched)
 
-    base_dir = _archives_root(repo_root)
-    session_dir = os.path.join(base_dir, session_id)
+    state_root = validated_context.get("state_root")
+    if state_root is None:
+        state_root = os.path.join(repo_root, ".orchestrator")
+    # The state root is the safety anchor, so runtime/ and archives/ cannot
+    # redirect writes via symlinks above the per-session archive directory.
+    base_dir = state_root
+    session_dir = os.path.join(base_dir, SESSION_ARCHIVES_RELATIVE, session_id)
     yaml_basename, md_basename = _resolve_collision_basenames(session_dir, timestamp)
     yaml_target = os.path.join(session_dir, yaml_basename)
     md_target = os.path.join(session_dir, md_basename)
@@ -331,32 +339,44 @@ def stamp_session_archive_marker(
     session_id: str,
     archive_yaml_path: str,
     from_report_path: str,
+    *,
+    state_root: Optional[str] = None,
+    repo_root: Optional[str] = None,
 ) -> None:
-    """Append archive marker to .orchestrator/runtime/sessions/<session-id>.yaml.
+    """Append archive marker to state-root/runtime/sessions/<session-id>.yaml.
 
-    Touches session YAML only. Atomic via storage.write_state's tempfile +
-    os.replace path. Does not mutate room or handoff YAML.
+    Touches session YAML only. Atomic through the state-root guarded writer.
+    Does not mutate room or handoff YAML.
     """
-    if not session_id:
-        raise ValueError("session_id must not be empty")
+    if not is_slug_safe(session_id):
+        raise ValueError("session_id must be slug-safe")
     if not archive_yaml_path:
         raise ValueError("archive_yaml_path must not be empty")
     if not from_report_path:
         raise ValueError("from_report_path must not be empty")
 
-    sess_path = storage.session_path(session_id)
+    state_root = os.path.abspath(state_root or storage.ORCHESTRATOR_DIR)
+    sess_path = os.path.join(state_root, "runtime", "sessions", f"{session_id}.yaml")
+    # Keep this module file-only: storage's guard checks the root, all child
+    # directories and the final file before reading/writing the marker.
+    if os.path.islink(state_root) or os.path.islink(sess_path):
+        raise ValueError("session state path is a symlink")
+    storage._check_parent_chain_no_symlinks(state_root, os.path.dirname(sess_path))
     state = storage.read_state(sess_path)
     if not isinstance(state, dict):
         raise ValueError(f"session '{session_id}' state is not a mapping")
     if "session" not in state or not isinstance(state["session"], dict):
         raise ValueError(f"session '{session_id}' state missing 'session' section")
 
-    repo_root = os.path.dirname(storage.ORCHESTRATOR_DIR)
     abs_archive = os.path.abspath(archive_yaml_path)
-    try:
-        rel_archive = os.path.relpath(abs_archive, repo_root)
-    except ValueError:
-        rel_archive = abs_archive
+    # Preserve historical repo-relative markers only for repo-local state.
+    # External-state references are absolute, with no implied product parent.
+    if repo_root is None and os.path.basename(state_root) == ".orchestrator":
+        repo_root = os.path.dirname(state_root)
+    legacy_local = repo_root is not None and os.path.realpath(state_root) == os.path.realpath(
+        os.path.join(repo_root, ".orchestrator")
+    )
+    rel_archive = os.path.relpath(abs_archive, repo_root) if legacy_local else abs_archive
 
     state["session"]["archive"] = {
         "status": "archived",
@@ -365,4 +385,7 @@ def stamp_session_archive_marker(
         "from_report": os.path.realpath(from_report_path),
     }
 
-    storage.write_state(sess_path, state)
+    storage.safe_write_text(
+        state_root, sess_path,
+        yaml.safe_dump(state, default_flow_style=False, allow_unicode=True, sort_keys=False),
+    )

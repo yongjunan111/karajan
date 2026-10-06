@@ -1,9 +1,8 @@
 """Session bootstrap — derived startup packet."""
 import os
-import re
 import sys
 
-from . import storage
+from . import checkpoint_index, storage
 from .validators import require_session, validate_slug
 from .handoffs import _get_handoff_kind, _derive_review_state
 
@@ -94,80 +93,9 @@ def cmd_session_bootstrap(args):
 
 
 def _find_latest_checkpoint(session_id: str, handoff_id: str, room_id: str):
-    """Return (path, brief_content) of latest relevant checkpoint, or (None, None).
-
-    Priority:
-      1. Same session_id (filename startswith session_id + '-')
-      2. Same handoff_id (checkpoint metadata contains handoff ID)
-      3. Same room_id (checkpoint metadata contains room ID)
-      4. None
-
-    Within each priority tier, pick newest by file mtime.
-    """
-    if not os.path.isdir(CHECKPOINTS_DIR):
-        return None, None
-
-    try:
-        all_files = [
-            f for f in os.listdir(CHECKPOINTS_DIR)
-            if f.endswith(".md")
-        ]
-    except Exception:
-        return None, None
-
-    # Priority 1: same session_id
-    matches_p1 = [f for f in all_files if f.startswith(session_id + "-")]
-    if matches_p1:
-        matches_p1.sort(
-            key=lambda f: (os.path.getmtime(os.path.join(CHECKPOINTS_DIR, f)), f),
-            reverse=True,
-        )
-        chosen = matches_p1[0]
-        return _load_checkpoint_snippet(chosen)
-
-    # Priority 2: same handoff_id (scan content)
-    # Priority 3: same room_id (scan content)
-    candidates_p2 = []
-    candidates_p3 = []
-
-    ho_pattern = re.compile(r'\*\*ID:\*\*\s*' + re.escape(handoff_id or "__NONE__"))
-    room_pattern = re.compile(r'\*\*(?:Room|ID):\*\*\s*' + re.escape(room_id or "__NONE__"))
-
-    for f in all_files:
-        path = os.path.join(CHECKPOINTS_DIR, f)
-        try:
-            with open(path, "r") as fp:
-                head = fp.read(4096)
-        except Exception:
-            continue
-
-        if handoff_id and ho_pattern.search(head):
-            candidates_p2.append((f, path))
-        elif room_id and room_pattern.search(head):
-            candidates_p3.append((f, path))
-
-    if candidates_p2:
-        candidates_p2.sort(key=lambda t: (os.path.getmtime(t[1]), t[0]), reverse=True)
-        return _load_checkpoint_snippet(candidates_p2[0][0])
-
-    if candidates_p3:
-        candidates_p3.sort(key=lambda t: (os.path.getmtime(t[1]), t[0]), reverse=True)
-        return _load_checkpoint_snippet(candidates_p3[0][0])
-
-    return None, None
-
-
-def _load_checkpoint_snippet(filename: str):
-    """Return (absolute_path, first ~30 lines snippet)."""
-    path = os.path.join(CHECKPOINTS_DIR, filename)
-    try:
-        with open(path, "r") as f:
-            lines = f.readlines()
-        snippet_lines = lines[:30]
-        snippet = "".join(snippet_lines).rstrip()
-        return path, snippet
-    except Exception:
-        return path, None
+    """Use exact session, handoff, then room identity; newest mtime per tier."""
+    record = checkpoint_index.latest_checkpoint(CHECKPOINTS_DIR, session_id, handoff_id, room_id)
+    return (record.path, record.snippet) if record else (None, None)
 
 
 def _extract_execution_mode(handoff_state) -> str:
@@ -226,7 +154,12 @@ After `orchctl handoff complete` succeeds, wind down without ending your own ses
 
 
 def _render_team_lead_protocol(peer_id: str = "<your-peer-id>",
-                               execution_mode: str = "") -> str:
+                               execution_mode: str = "",
+                               handoff_id: str = "<handoff-id>") -> str:
+    from .invocation import shell_command
+
+    claim_command = shell_command("handoff", "claim", handoff_id, "--by", peer_id)
+    complete_command = shell_command("handoff", "complete", handoff_id, "--by", peer_id)
     # Compute absolute path to sub-handoff format spec
     repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     spec_path = os.path.join(repo_root, "docs", "sub-handoff-format.md")
@@ -325,10 +258,10 @@ The curated report above is not official state. Before you stop, make the
 handoff reviewable in YAML and notify the CTO:
 
 1. If the handoff is still `open`, run:
-   `"$ORCHCTL_PYTHON" "$ORCHCTL_SCRIPT" handoff claim "$ORCH_HANDOFF_ID" --by {peer_id}`
+   `{claim_command}`
    If it is already claimed by you, skip this step.
 2. Run:
-   `"$ORCHCTL_PYTHON" "$ORCHCTL_SCRIPT" handoff complete "$ORCH_HANDOFF_ID" --by {peer_id} --summary "..."`
+   `{complete_command} --summary "..."`
    Include every required `--validation-cover`, `--task-criterion-cover`, and
    `--room-criterion-cover` flag with concrete evidence.
 3. Notify the CTO/reviewer that the handoff is ready for review. Prefer the
@@ -439,6 +372,7 @@ def _render_bootstrap(session_id, s, room_state, handoff_state,
     lines.append(_render_team_lead_protocol(
         _fmt(s.get("peer_id")),
         execution_mode=_extract_execution_mode(handoff_state),
+        handoff_id=_fmt((handoff_state or {}).get("handoff", {}).get("id") or s.get("handoff_id")),
     ))
 
     # Dispatch artifact pointer

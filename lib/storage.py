@@ -1,7 +1,11 @@
 """Atomic YAML storage layer."""
 import os
 import tempfile
+from contextlib import contextmanager
+from functools import wraps
 import yaml
+
+from . import state_transactions
 
 STATE_ROOT_ENV = "KARAJAN_STATE_ROOT"
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -28,6 +32,57 @@ RUNTIME_DIR = os.path.join(ORCHESTRATOR_DIR, "runtime")
 SESSIONS_DIR = os.path.join(RUNTIME_DIR, "sessions")
 
 
+def transaction(root=None):
+    """Group cooperative state changes; rollback on failure or process crash.
+
+    The root is pinned for the entire operation. This does not roll back
+    runtime side effects, manual edits, or writers bypassing this API.
+    """
+    active = state_transactions.current()
+    if root is None:
+        root = active.root if active is not None else ORCHESTRATOR_DIR
+    return state_transactions.transaction(root)
+
+
+def after_commit(callback):
+    """Schedule optional work after successful commit and lock release."""
+    state_transactions.after_commit(callback)
+
+
+class _MutationFailed(Exception):
+    def __init__(self, result):
+        self.result = result
+
+
+def mutation(function):
+    """Make a command atomic, preserving nonzero integer return conventions."""
+    @wraps(function)
+    def wrapped(*args, **kwargs):
+        try:
+            with transaction():
+                result = function(*args, **kwargs)
+                if type(result) is int and result != 0:
+                    raise _MutationFailed(result)
+                return result
+        except _MutationFailed as failure:
+            return failure.result
+    return wrapped
+
+
+@contextmanager
+def _access(path):
+    active = state_transactions.current()
+    if active is not None:
+        yield active
+    elif state_transactions.contains(ORCHESTRATOR_DIR, path):
+        with transaction() as active:
+            yield active
+    else:
+        # Compatibility for callers using storage as a standalone YAML helper.
+        # Decorated core commands never take this branch: their root is pinned.
+        yield None
+
+
 def session_path(session_id: str) -> str:
     return os.path.join(SESSIONS_DIR, f"{session_id}.yaml")
 
@@ -38,13 +93,25 @@ def now_iso() -> str:
 
 
 def read_state(path: str) -> dict:
-    """Load YAML file. Returns empty dict if file is empty or missing."""
-    with open(path, "r") as f:
-        return yaml.safe_load(f) or {}
+    """Read after cooperative writers finish and any crash journal recovers."""
+    with _access(path) as active:
+        if active is not None:
+            return yaml.safe_load(active.read_bytes(path)) or {}
+        with open(path, "r") as f:
+            return yaml.safe_load(f) or {}
 
 
 def write_state(path: str, state: dict) -> None:
-    """Atomic write: temp file -> fsync -> rename."""
+    """Journal changes inside the configured root; retain standalone YAML IO."""
+    with _access(path) as active:
+        if active is not None:
+            content = yaml.dump(state, default_flow_style=False, allow_unicode=True, sort_keys=False)
+            active.write_bytes(path, content.encode("utf-8"))
+            return
+        _write_state_standalone(path, state)
+
+
+def _write_state_standalone(path, state):
     dir_path = os.path.dirname(path)
     fd, tmp_path = tempfile.mkstemp(dir=dir_path, suffix=".yaml.tmp")
     try:
@@ -61,21 +128,26 @@ def write_state(path: str, state: dict) -> None:
 
 def update_state(path: str, updates: dict) -> None:
     """Read, apply dot-path updates, atomic write back."""
-    state = read_state(path)
-    for dotkey, value in updates.items():
-        parts = dotkey.split(".", 1)
-        if len(parts) == 2:
-            section, key = parts
-            if section not in state:
-                state[section] = {}
-            state[section][key] = value
-    write_state(path, state)
+    with _access(path):
+        state = read_state(path)
+        for dotkey, value in updates.items():
+            parts = dotkey.split(".", 1)
+            if len(parts) == 2:
+                section, key = parts
+                if section not in state:
+                    state[section] = {}
+                state[section][key] = value
+        write_state(path, state)
 
 
 def append_log(path: str, entry: str) -> None:
     """Append text to a log file."""
-    with open(path, "a") as f:
-        f.write(entry)
+    with _access(path) as active:
+        if active is not None:
+            active.append_bytes(path, entry.encode("utf-8"))
+            return
+        with open(path, "a") as f:
+            f.write(entry)
 
 
 def ensure_safe_runtime_dir(base_dir: str) -> str:
@@ -123,6 +195,15 @@ def safe_write_text(base_dir: str, target_path: str, content: str) -> None:
         raise ValueError("base_dir must not be empty")
     if not target_path:
         raise ValueError("target_path must not be empty")
+
+    active = state_transactions.current()
+    if active is not None:
+        # Refuse an out-of-root derived target before mkdir or other effects.
+        try:
+            active._relative(target_path)
+        except BaseException:
+            active.rollback_only = True
+            raise
 
     # Reject base_dir if it exists and is a symlink
     if os.path.islink(base_dir):
@@ -177,6 +258,10 @@ def safe_write_text(base_dir: str, target_path: str, content: str) -> None:
     # Defense-in-depth: if the file already exists, ensure it is a regular file.
     if os.path.exists(final_path) and not os.path.isfile(final_path):
         raise ValueError(f"target '{final_path}' exists and is not a regular file")
+
+    if active is not None:
+        active.write_bytes(final_path, content.encode("utf-8"))
+        return
 
     # Write to a temp file in the same parent directory, then atomic rename.
     tmp_fd, tmp_path = tempfile.mkstemp(

@@ -98,6 +98,7 @@ def test_runtime_mode_fails_when_required_runtime_is_missing(doctor_state, monke
 
 def test_core_failure_is_hard_failure(doctor_state, monkeypatch, capsys):
     monkeypatch.setattr(doctor, "_check_python", lambda: ("fail", "bad python"))
+    monkeypatch.setattr(doctor.shutil, "which", lambda name: None)
 
     with pytest.raises(SystemExit) as exc:
         doctor.cmd_doctor(types.SimpleNamespace(core=False, runtime=None))

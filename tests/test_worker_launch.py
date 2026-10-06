@@ -85,7 +85,9 @@ class TestFreshDispatchWorkerLaunch(FreshDispatchTestBase):
         args, _ = self.launch_worker_calls[0]
         # Third arg is bootstrap_path (whatever _run_bootstrap_and_display returned)
         # Parent patches it to return None via side_effect, so it's falsy
-        self.assertEqual(len(args), 3)
+        self.assertEqual(len(args), 4)
+        current = self._read_disk_state(result["session_id"])["session"]
+        self.assertEqual(args[3], current["launch_attempt"]["token"])
 
 
 class TestReuseDispatchWorkerLaunch(ReuseRaceTestBase):
@@ -138,6 +140,7 @@ class TestLaunchWorkerDirect(unittest.TestCase):
         self.target_exists_return = True
 
         self._patches = [
+            mock.patch.object(dispatch, "prepare_worker_attempt", return_value="test-attempt"),
             mock.patch.object(
                 dispatch,
                 "_tmux_send_keys",
@@ -205,16 +208,11 @@ class TestLaunchWorkerDirect(unittest.TestCase):
 
     def test_launch_skips_when_no_bootstrap(self):
         dispatch._launch_worker("%42", "sess-test", "")
-        # Should send an error message, not a launch command
-        self.assertEqual(len(self.send_keys_calls), 1)
-        _, cmd = self.send_keys_calls[0]
-        self.assertIn("not available", cmd)
+        self.assertEqual(len(self.send_keys_calls), 0)
 
     def test_launch_skips_when_bootstrap_file_missing(self):
         dispatch._launch_worker("%42", "sess-test", "/nonexistent/file.md")
-        self.assertEqual(len(self.send_keys_calls), 1)
-        _, cmd = self.send_keys_calls[0]
-        self.assertIn("not available", cmd)
+        self.assertEqual(len(self.send_keys_calls), 0)
 
     def test_launch_skips_when_target_dead(self):
         self.target_exists_return = False

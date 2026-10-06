@@ -1,12 +1,12 @@
 """orchctl init — bootstrap the orchestrator directory structure."""
 import os
-import shutil
 import sys
 
 from . import storage
 from .config import CONFIG_PATH, CONFIG_EXAMPLE_PATH
 
 
+@storage.mutation
 def cmd_init(args):
     """Initialize the orchestrator directory structure.
 
@@ -28,7 +28,7 @@ def cmd_init(args):
     template_state = os.path.join(storage.TEMPLATE_DIR, "state.yaml")
     if not os.path.isfile(template_state):
         # Template should come from the repo — if missing, we create a minimal one
-        os.makedirs(storage.TEMPLATE_DIR, exist_ok=True)
+        _ensure_safe_dir(storage.TEMPLATE_DIR)
         _write_template_state(template_state)
         _write_template_log(os.path.join(storage.TEMPLATE_DIR, "log.md"))
         print(f"  [CREATED] rooms/TEMPLATE/")
@@ -41,8 +41,7 @@ def cmd_init(args):
     created, skipped = _ensure_dir(storage.HANDOFFS_DIR, "handoffs/", created, skipped)
     gitkeep = os.path.join(storage.HANDOFFS_DIR, ".gitkeep")
     if not os.path.isfile(gitkeep):
-        with open(gitkeep, "w") as f:
-            pass
+        storage.safe_write_text(storage.ORCHESTRATOR_DIR, gitkeep, "")
 
     # 4. runtime/ and runtime/sessions/
     created, skipped = _ensure_dir(storage.RUNTIME_DIR, "runtime/", created, skipped)
@@ -75,14 +74,15 @@ def cmd_init(args):
     # 7. Config file
     if not os.path.isfile(CONFIG_PATH):
         if os.path.isfile(CONFIG_EXAMPLE_PATH):
-            shutil.copy2(CONFIG_EXAMPLE_PATH, CONFIG_PATH)
+            with open(CONFIG_EXAMPLE_PATH) as stream:
+                content = stream.read()
+            storage.safe_write_text(storage.ORCHESTRATOR_DIR, CONFIG_PATH, content)
             print(f"  [CREATED] config.yaml (from config.example.yaml)")
         else:
             # Write a minimal config
-            with open(CONFIG_PATH, "w") as f:
-                f.write("# orchctl configuration — see config.example.yaml for all options\n")
-                f.write("worker:\n")
-                f.write("  permissions_mode: normal\n")
+            storage.safe_write_text(storage.ORCHESTRATOR_DIR, CONFIG_PATH,
+                "# orchctl configuration — see config.example.yaml for all options\n"
+                "worker:\n  permissions_mode: normal\n")
             print(f"  [CREATED] config.yaml")
         created += 1
     else:
@@ -102,12 +102,20 @@ def cmd_init(args):
 
 
 def _ensure_dir(path, label, created, skipped):
-    if not os.path.isdir(path):
-        os.makedirs(path, exist_ok=True)
+    existed = os.path.isdir(path)
+    _ensure_safe_dir(path)
+    if not existed:
         print(f"  [CREATED] {label}")
         return created + 1, skipped
     print(f"  [  OK   ] {label}")
     return created, skipped + 1
+
+
+def _ensure_safe_dir(path):
+    # Directory creation is not journalled. Validate before mkdir so init never
+    # follows a runtime/template symlink and creates folders outside its root.
+    storage._check_parent_chain_no_symlinks(storage.ORCHESTRATOR_DIR, path)
+    return storage.ensure_safe_runtime_dir(path)
 
 
 def _write_template_state(path):
@@ -150,10 +158,8 @@ discovery:
   chosen_direction: ""
   readiness_notes: ""
 """
-    with open(path, "w") as f:
-        f.write(content)
+    storage.safe_write_text(storage.ORCHESTRATOR_DIR, path, content)
 
 
 def _write_template_log(path):
-    with open(path, "w") as f:
-        f.write("# Room Log\n")
+    storage.safe_write_text(storage.ORCHESTRATOR_DIR, path, "# Room Log\n")

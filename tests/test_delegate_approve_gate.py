@@ -27,7 +27,7 @@ from lib.handoffs import (  # noqa: E402
 # ---------------------------------------------------------------------------
 
 @pytest.fixture()
-def tmp_root(tmp_path):
+def tmp_root(tmp_path, monkeypatch):
     """Set up a full .orchestrator skeleton and monkeypatch storage paths."""
     orc = tmp_path / ".orchestrator"
     rooms_dir = orc / "rooms" / "test-room"
@@ -60,12 +60,12 @@ def tmp_root(tmp_path):
         yaml.dump(peer_registry, f)
 
     # Monkeypatch storage paths
-    storage.ORCHESTRATOR_DIR = str(orc)
-    storage.ROOMS_DIR = str(orc / "rooms")
-    storage.HANDOFFS_DIR = str(handoffs_dir)
-    storage.PEER_REGISTRY_PATH = str(orc / "peer_registry.yaml")
-    storage.RUNTIME_DIR = str(runtime_dir)
-    storage.SESSIONS_DIR = str(sessions_dir)
+    monkeypatch.setattr(storage, "ORCHESTRATOR_DIR", str(orc))
+    monkeypatch.setattr(storage, "ROOMS_DIR", str(orc / "rooms"))
+    monkeypatch.setattr(storage, "HANDOFFS_DIR", str(handoffs_dir))
+    monkeypatch.setattr(storage, "PEER_REGISTRY_PATH", str(orc / "peer_registry.yaml"))
+    monkeypatch.setattr(storage, "RUNTIME_DIR", str(runtime_dir))
+    monkeypatch.setattr(storage, "SESSIONS_DIR", str(sessions_dir))
 
     return tmp_path
 

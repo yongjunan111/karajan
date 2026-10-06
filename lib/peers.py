@@ -8,6 +8,7 @@ from . import storage
 from .validators import validate_slug
 
 
+@storage.mutation
 def cmd_peer_add(args):
     """Register a new peer in peer_registry.yaml."""
     peer_id = args.peer_id
@@ -86,6 +87,7 @@ def cmd_peer_show(args):
     sys.exit(1)
 
 
+@storage.mutation
 def cmd_peer_remove(args):
     """Remove a peer from the registry."""
     peer_id = args.peer_id
@@ -105,6 +107,7 @@ def cmd_peer_remove(args):
     print(f"Peer '{peer_id}' removed.")
 
 
+@storage.mutation
 def cmd_peer_update(args):
     """Update an existing peer's fields."""
     peer_id = args.peer_id

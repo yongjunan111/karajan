@@ -84,8 +84,10 @@ class ReuseRaceTestBase(unittest.TestCase):
 
         # Patch storage paths so we never touch real .orchestrator/
         self._orig_runtime_dir = storage.RUNTIME_DIR
+        self._orig_orchestrator_dir = storage.ORCHESTRATOR_DIR
         self._orig_sessions_dir = storage.SESSIONS_DIR
         storage.RUNTIME_DIR = self.runtime_dir
+        storage.ORCHESTRATOR_DIR = self.tmpdir
         storage.SESSIONS_DIR = self.sessions_dir
 
         # Patch dispatch's LOCKS_DIR (computed at module import time)
@@ -100,8 +102,18 @@ class ReuseRaceTestBase(unittest.TestCase):
         self.inject_calls = []
         self.bootstrap_calls = []
         self.write_artifact_calls = []
+        self.pane_cwd_calls = []
+        self.unexpected_subprocess = mock.Mock(side_effect=AssertionError("unexpected real subprocess"))
 
         self._patches = [
+            mock.patch.object(dispatch, "_validate_reservation_contract", return_value=None),
+            mock.patch.object(dispatch, "_idle_shell_ready", return_value=(True, "")),
+            mock.patch.object(dispatch, "_launch_worker", return_value=("starting", "awaiting ACK")),
+            mock.patch.object(dispatch.subprocess, "run", self.unexpected_subprocess),
+            mock.patch.object(
+                dispatch, "_tmux_pane_cwd",
+                side_effect=lambda target: self.pane_cwd_calls.append(target) or (True, "/tmp"),
+            ),
             mock.patch.object(
                 dispatch,
                 "_tmux_session_exists",
@@ -148,9 +160,11 @@ class ReuseRaceTestBase(unittest.TestCase):
         for p in self._patches:
             p.stop()
         storage.RUNTIME_DIR = self._orig_runtime_dir
+        storage.ORCHESTRATOR_DIR = self._orig_orchestrator_dir
         storage.SESSIONS_DIR = self._orig_sessions_dir
         dispatch.LOCKS_DIR = self._orig_locks_dir
         shutil.rmtree(self.tmpdir, ignore_errors=True)
+        self.unexpected_subprocess.assert_not_called()
 
     def _write_disk_state(self, sess_state):
         sid = sess_state["session"]["id"]

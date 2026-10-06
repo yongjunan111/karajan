@@ -109,7 +109,7 @@ class TestEnsurePeerAutoCreate(PeerAutoRegisterTestBase):
         self.assertIsNone(peer)
         self.assertIn("does not exist", err)
 
-    def test_existing_peer_not_overwritten(self):
+    def test_existing_peer_cwd_conflict_is_rejected_without_overwrite(self):
         # Pre-register peer with specific capabilities
         existing = {
             "id": "worker-1",
@@ -120,14 +120,28 @@ class TestEnsurePeerAutoCreate(PeerAutoRegisterTestBase):
             "status": "available",
         }
         storage.write_state(self.peer_registry, {"peers": [existing]})
+        with open(self.peer_registry, "rb") as stream:
+            before = stream.read()
 
         room_state = self._room_state(execution_cwd=self.worker_cwd)
         peer, err = dispatch._ensure_peer("worker-1", room_state)
 
+        self.assertIsNone(peer)
+        self.assertIn("execution cwd conflict", err)
+        self.assertEqual(storage.read_state(self.peer_registry), {"peers": [existing]})
+        with open(self.peer_registry, "rb") as stream:
+            self.assertEqual(stream.read(), before)
+
+    def test_existing_peer_with_matching_cwd_keeps_capabilities(self):
+        existing = {
+            "id": "worker-1", "name": "Custom Worker", "type": "specialist",
+            "cwd": self.worker_cwd, "capabilities": ["python", "rust"],
+        }
+        storage.write_state(self.peer_registry, {"peers": [existing]})
+        peer, err = dispatch._ensure_peer("worker-1", self._room_state(self.worker_cwd))
         self.assertIsNone(err)
-        self.assertEqual(peer["name"], "Custom Worker")
-        self.assertEqual(peer["type"], "specialist")
-        self.assertEqual(peer["cwd"], "/some/other/path")
+        self.assertEqual(peer, existing)
+        self.assertEqual(storage.read_state(self.peer_registry), {"peers": [existing]})
 
     def test_no_getcwd_fallback(self):
         """Ensure _ensure_peer never uses os.getcwd() as fallback."""

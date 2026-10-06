@@ -104,7 +104,14 @@ def _write_checkpoint(base_dir, session_id, suffix="manual"):
         f"{session_id}-{suffix}-2026-04-25T00-00-00Z.md",
     )
     with open(path, "w") as f:
-        f.write("# checkpoint\n")
+        f.write(
+            f"# Session Checkpoint: {session_id}\n\n"
+            f"- **Event:** {suffix}\n"
+            "- **Generated at:** 2026-04-25T00:00:00Z\n\n"
+            "## Session\n- **Peer ID:** test-worker\n\n"
+            "## Handoff\n- **ID:** (none)\n\n"
+            "## Room\n- **ID:** r1\n"
+        )
 
 
 def _hash_orch_yaml_tree(base_dir):
