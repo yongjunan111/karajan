@@ -70,6 +70,7 @@ def test_hooks_pin_state_even_with_conflicting_tmux_environment(tmp_path, monkey
 
 
 def test_worker_launch_pins_state_without_successful_hook_injection(tmp_path, monkeypatch):
+    monkeypatch.setattr("lib.cli_latest.preflight_cli", lambda *args: {"cli": {"version": "9.8.7"}})
     state = str(tmp_path / "resolved state")
     packet = tmp_path / "bootstrap.md"
     packet.write_text("assignment")

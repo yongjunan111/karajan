@@ -13,13 +13,14 @@ def test_direct_launcher_gate_before_claim_and_inference(monkeypatch,failure):
     monkeypatch.setattr(worker_launch.os.path,'isfile',lambda *a:True)
     monkeypatch.setattr(config,'load_config',lambda:{'worker':{'claude_bin':'/explicit/claude'}})
     monkeypatch.setattr(worker_launch,'build_cmd',lambda *a:['/explicit/claude','prompt'])
-    gate=[];claims=[];processes=[];finished=[]
+    gate=[];claims=[];processes=[];finished=[];unstarted=[]
     def preflight(*a):
         gate.append(a)
         if failure:blocked()
         return {'cli':{'version':'9.8.7'},'official_latest':{'version':'9.8.7'}}
     monkeypatch.setattr(cli_latest,'preflight_cli',preflight)
     monkeypatch.setattr(sessions,'claim_worker_attempt',lambda *a:claims.append(a) or True)
+    monkeypatch.setattr(sessions,'fail_unstarted_attempt',lambda *a:unstarted.append(a) or True)
     monkeypatch.setattr(sessions,'acknowledge_worker',lambda *a:None)
     monkeypatch.setattr(sessions,'finish_worker_attempt',lambda *a:finished.append(a))
     class FakeProcess:
@@ -30,6 +31,7 @@ def test_direct_launcher_gate_before_claim_and_inference(monkeypatch,failure):
         def wait(self):return 0
     monkeypatch.setattr(worker_launch.subprocess,'Popen',FakeProcess)
     assert worker_launch.main()==(127 if failure else 0)
+    assert len(unstarted)==(1 if failure else 0)
     assert len(gate)==(1 if failure else 2)
     assert len(claims)==len(processes)==len(finished)==(0 if failure else 1)
 

@@ -99,19 +99,23 @@ def test_release_fences_queued_command_and_clears_binding(runtime, monkeypatch):
 def test_real_launcher_reports_child_start_and_exit(runtime, tmp_path, executable, exit_code, state):
     fake = tmp_path / "fake-worker"
     if executable != "missing":
-        fake.write_text(f"#!{sys.executable}\nimport sys\nsys.exit({exit_code})\n")
+        fake.write_text(f"#!{sys.executable}\nimport sys\nif '--version' in sys.argv:\n print('9.8.7 (Claude Code)'); sys.exit(0)\nsys.exit({exit_code})\n")
         fake.chmod(0o755)
     storage.write_state(str(Path(storage.ORCHESTRATOR_DIR) / "config.yaml"), {"worker": {"claude_bin": str(fake)}})
     packet = tmp_path / "packet.md"
     packet.write_text("fake assignment")
-    result = subprocess.run([sys.executable, str(Path(storage.REPO_ROOT) / "lib" / "worker_launch.py"),
+    result = subprocess.run([sys.executable, str(Path(storage.REPO_ROOT) / "tests" / "helpers" / "offline_worker_launcher.py"),
                              str(packet), "--session-id", runtime["id"], "--attempt-token", runtime["launch_attempt"]["token"]],
                             capture_output=True, text=True, env=os.environ.copy(), cwd=tmp_path, timeout=10)
     assert result.returncode == exit_code, result.stderr
     current = storage.read_state(storage.session_path(runtime["id"]))["session"]
     assert current["launch_attempt"]["state"] == state
     assert current["status"] == "offline"
-    assert current["launch_attempt"]["exit_code"] == exit_code
+    if executable == "missing":
+        assert current["launch_attempt"]["reason"]
+        assert "worker_pid" not in current["launch_attempt"]
+    else:
+        assert current["launch_attempt"]["exit_code"] == exit_code
     if executable != "missing":
         assert current["launch_attempt"]["worker_pid"] > 0
         assert current["launch_attempt"]["running_at"]
@@ -120,12 +124,12 @@ def test_real_launcher_reports_child_start_and_exit(runtime, tmp_path, executabl
 def test_stale_real_launcher_never_executes_child(runtime, tmp_path):
     fake = tmp_path / "fake-worker"
     marker = tmp_path / "unexpected-worker-start"
-    fake.write_text(f"#!{sys.executable}\nfrom pathlib import Path\nPath({str(marker)!r}).touch()\n")
+    fake.write_text(f"#!{sys.executable}\nimport sys\nfrom pathlib import Path\nif '--version' in sys.argv:\n print('9.8.7 (Claude Code)'); sys.exit(0)\nPath({str(marker)!r}).touch()\n")
     fake.chmod(0o755)
     storage.write_state(str(Path(storage.ORCHESTRATOR_DIR) / "config.yaml"), {"worker": {"claude_bin": str(fake)}})
     packet = tmp_path / "packet.md"
     packet.write_text("fake assignment")
-    result = subprocess.run([sys.executable, str(Path(storage.REPO_ROOT) / "lib" / "worker_launch.py"),
+    result = subprocess.run([sys.executable, str(Path(storage.REPO_ROOT) / "tests" / "helpers" / "offline_worker_launcher.py"),
                              str(packet), "--session-id", runtime["id"], "--attempt-token", "wrong-token"],
                             capture_output=True, text=True, env=os.environ.copy(), cwd=tmp_path, timeout=10)
     assert result.returncode != 0
@@ -319,3 +323,73 @@ def test_reservation_rechecks_current_peer(runtime, monkeypatch):
     monkeypatch.setattr(dispatch, "_load_peer_entry", lambda _: {**original, "cwd": "/changed"})
     with pytest.raises(ValueError, match="peer changed"):
         dispatch._validate_reservation_contract(h, room, original)
+
+
+@pytest.mark.parametrize("owned_state", ["starting", "running"])
+def test_preflight_failure_preserves_same_token_concurrent_owner(runtime, monkeypatch, owned_state):
+    import threading
+    from concurrent.futures import ThreadPoolExecutor
+    from lib import worker_launch, cli_latest, config
+    entered = threading.Event()
+    owned = threading.Event()
+    token = runtime["launch_attempt"]["token"]
+    def other_launcher():
+        assert entered.wait(5)
+        assert sessions.claim_worker_attempt(runtime["id"], token, 987654)
+        if owned_state == "running":
+            assert sessions.acknowledge_worker(runtime["id"], token, 987654, 876543)
+        before = storage.read_state(storage.session_path(runtime["id"]))
+        owned.set()
+        return before
+    def fail_preflight(*args):
+        entered.set()
+        assert owned.wait(5)
+        raise ValueError("offline latest rejected")
+    monkeypatch.setattr(sys, "argv", ["worker_launch.py", "/fake-packet", "--session-id", runtime["id"], "--attempt-token", token])
+    monkeypatch.setattr(worker_launch.os.path, "isfile", lambda *args: True)
+    monkeypatch.setattr(config, "load_config", lambda: {"worker": {"claude_bin": "/explicit/fake"}})
+    monkeypatch.setattr(cli_latest, "preflight_cli", fail_preflight)
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        future = pool.submit(other_launcher)
+        assert worker_launch.main() == 127
+        before = future.result(timeout=5)
+    after = storage.read_state(storage.session_path(runtime["id"]))
+    assert after["session"]["launch_attempt"].pop("dispatch_warning") == "offline latest rejected"
+    assert after == before
+    # True means a warning was written, not that a claimed attempt failed.
+    assert sessions.fail_unstarted_attempt(runtime["id"], token, "same warning") is True
+    current = storage.read_state(storage.session_path(runtime["id"]))["session"]
+    assert current["launch_attempt"]["state"] == owned_state
+    assert current["status"] == "busy"
+
+
+def test_unclaimed_failure_precedes_claim_and_stale_tuple_is_not_authority(runtime):
+    token = runtime["launch_attempt"]["token"]
+    assert sessions._attempt_state(runtime["id"], "stale") == (None, None, None)
+    assert sessions.fail_unstarted_attempt(runtime["id"], "stale", "ignored") is False
+    assert sessions.fail_unstarted_attempt(runtime["id"], token, "preflight failed") is True
+    assert not sessions.claim_worker_attempt(runtime["id"], token, 987654)
+    current = storage.read_state(storage.session_path(runtime["id"]))["session"]
+    assert current["status"] == "offline"
+    assert current["launch_attempt"]["state"] == "failed"
+
+
+@pytest.mark.parametrize("failure_stage", [1, 2])
+def test_preflight_rejection_records_failure_without_spawning(runtime, monkeypatch, failure_stage):
+    from lib import worker_launch, cli_latest, config
+    calls = []
+    def gate(*args):
+        calls.append(args)
+        if len(calls) == failure_stage:
+            raise ValueError("offline identity/latest rejection")
+        return {"cli": {"version": "9.8.7"}}
+    monkeypatch.setattr(sys, "argv", ["worker_launch.py", "/fake-packet", "--session-id", runtime["id"], "--attempt-token", runtime["launch_attempt"]["token"]])
+    monkeypatch.setattr(worker_launch.os.path, "isfile", lambda *args: True)
+    monkeypatch.setattr(config, "load_config", lambda: {"worker": {"claude_bin": "/explicit/fake"}})
+    monkeypatch.setattr(cli_latest, "preflight_cli", gate)
+    monkeypatch.setattr(worker_launch.subprocess, "Popen", lambda *a, **k: pytest.fail("must not spawn assignment"))
+    assert worker_launch.main() == 127
+    current = storage.read_state(storage.session_path(runtime["id"]))["session"]
+    assert current["status"] == "offline"
+    assert current["launch_attempt"]["state"] == "failed"
+    assert current["launch_attempt"]["reason"] == "offline identity/latest rejection"

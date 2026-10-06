@@ -70,7 +70,7 @@ def main():
     parser.add_argument("--attempt-token", required=True)
     args = parser.parse_args()
     sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-    from lib.sessions import claim_worker_attempt, acknowledge_worker, finish_worker_attempt
+    from lib.sessions import claim_worker_attempt, acknowledge_worker, finish_worker_attempt, fail_unstarted_attempt
     from lib.config import load_config
 
     from lib.cli_latest import preflight_cli
@@ -82,6 +82,9 @@ def main():
         provenance=preflight_cli(cmd[0],'claude')
     except Exception as exc:
         print(f'Error: official latest CLI preflight blocked: {exc}',file=sys.stderr)
+        # Atomically fail only an unclaimed matching attempt; a concurrent
+        # owner is preserved and receives only the existing warning.
+        fail_unstarted_attempt(args.session_id, args.attempt_token, str(exc))
         return 127
 
     owner = os.getpid()

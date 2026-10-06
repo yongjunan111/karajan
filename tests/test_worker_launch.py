@@ -140,6 +140,7 @@ class TestLaunchWorkerDirect(unittest.TestCase):
         self.target_exists_return = True
 
         self._patches = [
+            mock.patch("lib.cli_latest.preflight_cli", return_value={"cli": {"version": "9.8.7"}}),
             mock.patch.object(dispatch, "prepare_worker_attempt", return_value="test-attempt"),
             mock.patch.object(
                 dispatch,
