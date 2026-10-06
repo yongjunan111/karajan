@@ -29,4 +29,11 @@ dist/
 .orchestrator/runtime/
 .orchestrator/test-fixtures/
 .orchestrator/config.yaml
+.orchestrator/active_programs.yaml
+.orchestrator/peer_registry.yaml
+.orchestrator/handoffs/*.yaml
+!.orchestrator/handoffs/.gitkeep
+.orchestrator/rooms/*
+!.orchestrator/rooms/TEMPLATE/
+!.orchestrator/rooms/TEMPLATE/**
 CLAUDE.local.md
