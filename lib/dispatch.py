@@ -1621,13 +1621,6 @@ def _launch_worker(tmux_target: str, session_id: str, bootstrap_path: str, attem
     if not config.get("dispatch", {}).get("auto_launch_worker", True):
         return "skipped_disabled", "auto_launch_worker disabled in config"
 
-    # Gate before worker reservation/send-keys; standalone child rechecks.
-    try:
-        from .cli_latest import preflight_cli
-        preflight_cli(config.get('worker',{}).get('claude_bin'),'claude')
-    except Exception as exc:
-        return 'failed', f'official latest CLI preflight blocked: {exc}'
-
     if not bootstrap_path or not os.path.isfile(bootstrap_path):
         return "skipped_no_bootstrap", "bootstrap artifact not available"
 
@@ -1635,6 +1628,13 @@ def _launch_worker(tmux_target: str, session_id: str, bootstrap_path: str, attem
     if _pane_has_worker(tmux_target):
         print(f"Warning: pane {tmux_target} already has a worker process — skipping launch.", file=sys.stderr)
         return "failed", "pane already has a worker process; release requires an idle shell"
+
+    # Gate before worker reservation/send-keys; standalone child rechecks.
+    try:
+        from .cli_latest import preflight_cli
+        preflight_cli(config.get('worker',{}).get('claude_bin'),'claude')
+    except Exception as exc:
+        return 'failed', f'official latest CLI preflight blocked: {exc}'
 
     launch_script = _get_worker_launch_script()
     venv_python, _ = _get_orchctl_invocation()

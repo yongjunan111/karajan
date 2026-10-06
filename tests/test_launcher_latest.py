@@ -35,6 +35,8 @@ def test_direct_launcher_gate_before_claim_and_inference(monkeypatch,failure):
 
 
 def test_dispatch_gate_before_worker_reservation_or_send(monkeypatch):
+    monkeypatch.setattr(dispatch.os.path,'isfile',lambda *a:True)
+    monkeypatch.setattr(dispatch,'_pane_has_worker',lambda *a:False)
     monkeypatch.setattr(dispatch,'_is_safe_tmux_target',lambda *a:True)
     monkeypatch.setattr(dispatch,'_tmux_target_exists',lambda *a:True)
     monkeypatch.setattr(dispatch,'load_config',lambda:{'worker':{'claude_bin':'/explicit/claude'}})

@@ -563,6 +563,7 @@ class TestLaunchWorkerReturnContract(unittest.TestCase):
 
     def setUp(self):
         self._patches = [
+            mock.patch('lib.cli_latest.preflight_cli',return_value={'cli':{'version':'mock'},'official_latest':{'version':'mock'}}),
             mock.patch.object(dispatch, "prepare_worker_attempt", return_value="test-attempt"),
             mock.patch.object(dispatch, "_is_safe_tmux_target", return_value=True),
             mock.patch.object(dispatch, "_tmux_target_exists", return_value=True),
