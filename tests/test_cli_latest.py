@@ -55,6 +55,7 @@ def test_redirect_handler_refuses_all_redirects():
 
 
 def test_adapter_never_launches_when_latest_differs(monkeypatch):
+    monkeypatch.setattr('lib.cli_preflight.inspect_cli',lambda *a:{'version':'9.8.7'})
     monkeypatch.setattr('lib.cli_preflight.verify_receipt',lambda *a:{'cli':{'version':'9.8.7'},'requested_model':'chosen-luna'})
     response(monkeypatch,version='9.8.8')
     monkeypatch.setattr('lib.cli_worker.subprocess.Popen',lambda *a,**k:pytest.fail('must not launch'))
@@ -65,13 +66,15 @@ def test_adapter_never_launches_when_latest_differs(monkeypatch):
 
 def test_path_changes_during_latest_check_fail_closed(monkeypatch):
     monkeypatch.setattr('lib.cli_preflight.verify_receipt',lambda *a:{'cli':{'version':'9.8.7','resolved_entrypoint':'/original'},'requested_model':'chosen-luna'})
-    monkeypatch.setattr('lib.cli_preflight.inspect_cli',lambda *a:{'version':'9.8.7','resolved_entrypoint':'/changed'})
+    identities=iter([{'version':'9.8.7','resolved_entrypoint':'/original'},{'version':'9.8.7','resolved_entrypoint':'/changed'}])
+    monkeypatch.setattr('lib.cli_preflight.inspect_cli',lambda *a:next(identities))
     response(monkeypatch)
     adapter=CLIWorkerAdapter(dict(enabled=True,binary='/explicit/codex',model='chosen-luna',preflight_receipt='/explicit/catalog'),allow_live=True)
     with pytest.raises(ValueError,match='changed during latest check'):adapter.preflight()
 
 
 def test_official_mismatch_preserves_task_budget(monkeypatch):
+    monkeypatch.setattr('lib.cli_preflight.inspect_cli',lambda *a:{'version':'9.8.7'})
     from lib import cto_runtime as runtime
     monkeypatch.setattr(runtime,'_load',lambda *a:({}, {}, {}))
     monkeypatch.setattr('lib.cli_preflight.verify_receipt',lambda *a:{'cli':{'version':'9.8.7'}})

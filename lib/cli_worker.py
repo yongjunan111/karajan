@@ -67,11 +67,8 @@ class CLIWorkerAdapter:
             from .cli_preflight import inspect_cli
             self.identity={'cli':inspect_cli(self.binary,'claude'),'requested_model':self.model,
                 'model_catalog':'not verified by Codex-specific preflight','subscription_observation':'not performed'}
-        from .cli_latest import require_latest
-        self.identity['official_latest']=require_latest(self.identity['cli'],self.provider)
-        from .cli_preflight import inspect_cli
-        if inspect_cli(self.binary,self.provider)!=self.identity['cli']:
-            raise ValueError('CLI path/version/fingerprint changed during latest check; execution blocked')
+        from .cli_latest import preflight_cli
+        self.identity.update(preflight_cli(self.binary,self.provider,self.identity['cli']))
         return self.identity
 
     def _command(self, order, directory):
@@ -128,7 +125,8 @@ class CLIWorkerAdapter:
         with open(paths['stdout'], 'w', encoding='utf-8') as out, open(paths['stderr'], 'w', encoding='utf-8') as err:
             try:
                 process = subprocess.Popen(command, cwd=work_order['cwd'], stdin=subprocess.PIPE,
-                                           stdout=out, stderr=err, text=True, start_new_session=True)
+                                           stdout=out, stderr=err, text=True, start_new_session=True,
+                                           env={**os.environ,'DISABLE_AUTOUPDATER':'1'} if self.provider=='claude' else None)
             except OSError as exc:
                 result['summary'] = f'CLI startup failed: {exc}'
                 return result

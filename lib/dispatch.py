@@ -1621,6 +1621,13 @@ def _launch_worker(tmux_target: str, session_id: str, bootstrap_path: str, attem
     if not config.get("dispatch", {}).get("auto_launch_worker", True):
         return "skipped_disabled", "auto_launch_worker disabled in config"
 
+    # Gate before worker reservation/send-keys; standalone child rechecks.
+    try:
+        from .cli_latest import preflight_cli
+        preflight_cli(config.get('worker',{}).get('claude_bin'),'claude')
+    except Exception as exc:
+        return 'failed', f'official latest CLI preflight blocked: {exc}'
+
     if not bootstrap_path or not os.path.isfile(bootstrap_path):
         return "skipped_no_bootstrap", "bootstrap artifact not available"
 

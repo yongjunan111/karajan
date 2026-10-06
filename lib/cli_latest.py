@@ -46,3 +46,15 @@ def require_latest(identity,provider='codex'):
                     'update_action':'not performed by harness'}
     except ValueError:raise
     except Exception as exc:raise ValueError('Official latest verification unavailable; offline execution blocked') from exc
+
+
+def preflight_cli(binary,provider='codex',expected_identity=None):
+    """Shared gate for one-shot adapters, dispatch and standalone launchers."""
+    from .cli_preflight import inspect_cli
+    identity=inspect_cli(binary,provider)
+    if expected_identity is not None and identity!=expected_identity:
+        raise ValueError('CLI path/version/fingerprint does not match catalog identity')
+    official=require_latest(identity,provider)
+    if inspect_cli(binary,provider)!=identity:
+        raise ValueError('CLI path/version/fingerprint changed during latest check; execution blocked')
+    return {'cli':identity,'official_latest':official}

@@ -15,6 +15,7 @@ import os
 import sys
 import argparse
 import subprocess
+import json
 
 STATE_ROOT_ENV = "KARAJAN_STATE_ROOT"
 
@@ -72,6 +73,17 @@ def main():
     from lib.sessions import claim_worker_attempt, acknowledge_worker, finish_worker_attempt
     from lib.config import load_config
 
+    from lib.cli_latest import preflight_cli
+    # Direct invocation must not bypass the dispatch-side gate.
+    try:
+        if not os.path.isfile(args.bootstrap_path):
+            raise FileNotFoundError(f'bootstrap file not found: {args.bootstrap_path}')
+        cmd=build_cmd(args.bootstrap_path,load_config())
+        provenance=preflight_cli(cmd[0],'claude')
+    except Exception as exc:
+        print(f'Error: official latest CLI preflight blocked: {exc}',file=sys.stderr)
+        return 127
+
     owner = os.getpid()
     if not claim_worker_attempt(args.session_id, args.attempt_token, owner):
         print("Error: stale or already claimed worker attempt; worker not started.", file=sys.stderr)
@@ -79,10 +91,11 @@ def main():
     try:
         if not os.path.isfile(args.bootstrap_path):
             raise FileNotFoundError(f"bootstrap file not found: {args.bootstrap_path}")
-        cmd = build_cmd(args.bootstrap_path, load_config())
+        provenance=preflight_cli(cmd[0],'claude',provenance['cli'])
+        print(json.dumps({'cli_preflight':provenance},ensure_ascii=False),flush=True)
         # Popen returns only after exec succeeded (or raises its exec error).
         # No metadata transaction is held across spawning or waiting.
-        child = subprocess.Popen(cmd)
+        child = subprocess.Popen(cmd,env={**os.environ,'DISABLE_AUTOUPDATER':'1'})
     except Exception as e:
         finish_worker_attempt(args.session_id, args.attempt_token, owner, 127, str(e))
         print(f"Error: worker startup failed: {e}", file=sys.stderr)
