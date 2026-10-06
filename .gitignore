@@ -31,6 +31,7 @@ dist/
 .orchestrator/config.yaml
 .orchestrator/active_programs.yaml
 .orchestrator/peer_registry.yaml
+.orchestrator/wiki/*.md
 .orchestrator/handoffs/*.yaml
 !.orchestrator/handoffs/.gitkeep
 .orchestrator/rooms/*

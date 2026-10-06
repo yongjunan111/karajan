@@ -60,15 +60,14 @@ Isolated workspaces for tasks or conversations. Each room lives in `.orchestrato
 Room state includes operational memory fields (request summary, current summary, open questions, blocker summary) that give the orchestrator broad context for triage and delegation.
 
 ### Session Wiki
-The repo keeps a non-authoritative compiled wiki under `.orchestrator/wiki/`. Use it to preserve current state, design decisions, deferred work, recurring patterns, and lessons across session compression and runtime/model changes.
+An operator can keep a non-authoritative compiled wiki under
+`<state-root>/wiki/`. Use it to preserve current state, design decisions,
+deferred work, recurring patterns, and lessons across session compression and
+runtime/model changes.
 
-- `.orchestrator/wiki/current-state.md`
-- `.orchestrator/wiki/decisions.md`
-- `.orchestrator/wiki/deferred.md`
-- `.orchestrator/wiki/patterns.md`
-- `.orchestrator/wiki/lessons.md`
-
-The wiki is an operating knowledge layer only. Code, YAML state, and git history remain the source of truth.
+The wiki is an operating knowledge layer only. Code, YAML state, tests, and git
+history remain the product source of truth. Live wiki pages are ignored by
+default and should not be committed as product files.
 
 ### Programs
 Active work items tracked in `.orchestrator/active_programs.yaml`. A program is a named unit of work that spans one or more rooms and has an owner, priority, and status. The `rooms` list within a program entry is a derived convenience — the true room-to-program link lives in each room's `state.yaml` via `program_id`.
@@ -109,6 +108,7 @@ pyproject.toml             # Project metadata and dependencies
   active_programs.yaml     # Created by init; ignored in product commits
   peer_registry.yaml       # Created by init; ignored in product commits
   handoffs/                # YAML state objects for task delegation
+  wiki/                    # Optional operator notes; ignored in product commits
   rooms/
     TEMPLATE/              # Copy this to create a new room
       state.yaml           # Room state (authoritative)
