@@ -1,9 +1,10 @@
 """Configuration loading for orchctl.
 
-Config file: .orchestrator/config.yaml (repo-local)
-Example:     .orchestrator/config.example.yaml
+Config file: <state-root>/config.yaml
+Example:     <state-root>/config.example.yaml
 
 Missing config file is not an error — all values have sensible defaults.
+Set KARAJAN_STATE_ROOT to keep live state outside the product repo.
 """
 import os
 import yaml
@@ -36,7 +37,7 @@ _DEFAULTS = {
 
 
 def load_config() -> dict:
-    """Load config from .orchestrator/config.yaml, merged with defaults.
+    """Load config from the active state root, merged with defaults.
 
     Returns defaults if the file does not exist or is empty.
     Raises ConfigError if the file exists but is malformed or not a mapping.
@@ -69,5 +70,4 @@ def _deep_merge(base: dict, override: dict) -> None:
             _deep_merge(base[key], value)
         else:
             base[key] = value
-
 

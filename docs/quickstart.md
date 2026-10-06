@@ -34,16 +34,31 @@ The rest of this guide assumes the venv is active and you can run `orchctl` dire
 
 ---
 
-## 2. Initialize
+## 2. Choose A State Root
+
+By default, Karajan writes live state to `.orchestrator/` in the checkout. For a
+clean operator setup, put live state outside the repo:
+
+```bash
+export KARAJAN_STATE_ROOT="$HOME/.karajan/state"
+```
+
+Skip this if you only want a quick local demo inside the checkout.
+
+---
+
+## 3. Initialize
 
 ```bash
 orchctl init
 ```
 
-This creates the `.orchestrator/` directory structure:
+This creates the active state root structure. By default the state root is
+`.orchestrator/` in the checkout; if `KARAJAN_STATE_ROOT` is set, the same
+structure is created there instead:
 
 ```
-.orchestrator/
+<state-root>/
   config.yaml          # Runtime config (permissions mode, etc.)
   peer_registry.yaml   # Known worker sessions
   active_programs.yaml # Active programs
@@ -52,11 +67,11 @@ This creates the `.orchestrator/` directory structure:
   runtime/             # Derived runtime artifacts (sessions, dispatches, etc.)
 ```
 
-If `.orchestrator/` already exists, `init` is a no-op for existing files.
+If the state root already exists, `init` is a no-op for existing files.
 
 ---
 
-## 3. Health Check
+## 4. Health Check
 
 ```bash
 orchctl doctor
@@ -68,7 +83,7 @@ Checks that the directory structure is intact, config is valid, and the environm
 
 ---
 
-## 4. Register a Worker Peer
+## 5. Register a Worker Peer
 
 A peer is a named worker session the orchestrator can dispatch work to.
 
@@ -86,7 +101,7 @@ orchctl peer list
 
 ---
 
-## 5. Create the Demo Project Directory
+## 6. Create the Demo Project Directory
 
 ```bash
 mkdir -p /tmp/demo-project
@@ -96,7 +111,7 @@ This is where the dispatched worker session will run.
 
 ---
 
-## 6. Create a Room
+## 7. Create a Room
 
 A room is an isolated workspace for a task or conversation thread.
 
@@ -115,7 +130,7 @@ orchctl room show demo-task
 
 ---
 
-## 7. Set Room Memory
+## 8. Set Room Memory
 
 Room memory gives the orchestrator (and dispatched workers) operational context.
 
@@ -127,7 +142,7 @@ orchctl room memory demo-task \
 
 ---
 
-## 8. Create a Handoff
+## 9. Create a Handoff
 
 A handoff is the structured delegation contract sent to a worker.
 
@@ -147,7 +162,7 @@ orchctl handoff show demo-impl
 
 ---
 
-## 9. Check the Dispatch Plan
+## 10. Check the Dispatch Plan
 
 Before dispatching, preview the allocation recommendation. This is still a core read-only operation; it does not start tmux and does not launch a worker:
 
@@ -165,7 +180,7 @@ For a clean run, you should see `fresh_session`.
 
 ---
 
-## 10. Optional: Dispatch Through The Reference Runtime
+## 11. Optional: Dispatch Through The Reference Runtime
 
 The current working reference deployment uses tmux as the runtime and Claude Code as the worker. This step is optional for the core CLI loop. Run it when you want to exercise the reference runtime path:
 
@@ -186,7 +201,7 @@ worker:
 
 ---
 
-## 11. Verify The Reference Runtime Session
+## 12. Verify The Reference Runtime Session
 
 List active tmux sessions:
 
@@ -204,7 +219,7 @@ Detach with `Ctrl-b d`.
 
 ---
 
-## 12. Claim the Handoff
+## 13. Claim the Handoff
 
 Before completing a handoff, the worker must claim it (transition from `open` to `claimed`):
 
@@ -222,7 +237,7 @@ The status should now be `claimed`.
 
 ---
 
-## 13. Complete the Handoff
+## 14. Complete the Handoff
 
 Once the work is done (manually or by the worker), mark the handoff complete:
 
@@ -241,7 +256,7 @@ orchctl room show demo-task
 
 ---
 
-## 14. Clean Up
+## 15. Clean Up
 
 Kill the tmux session:
 

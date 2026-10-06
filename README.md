@@ -34,6 +34,20 @@ In the current deployment, the Telegram connection is handled by an external bri
 The package metadata now uses the `karajan` name. Historical private repo names
 should only appear in migration notes, not in the product identity.
 
+## State Root
+
+By default, Karajan stores live operating state in `.orchestrator/` inside the
+checkout. For real use, especially before sharing the repo, point Karajan at an
+external state root:
+
+```bash
+export KARAJAN_STATE_ROOT="$HOME/.karajan/state"
+orchctl init
+```
+
+That keeps rooms, handoffs, peer registry, runtime sessions, config, and
+generated runtime files out of the product repository.
+
 ---
 
 ## Key Concepts
@@ -91,9 +105,9 @@ Structured delegation units stored as individual YAML files at `.orchestrator/ha
 ```
 orchctl                    # CLI entry point (Python)
 pyproject.toml             # Project metadata and dependencies
-.orchestrator/
-  active_programs.yaml     # Active programs (rooms list is derived; room.program_id is authoritative)
-  peer_registry.yaml       # Known peer sessions and their capabilities
+<state-root>/              # .orchestrator/ by default, or KARAJAN_STATE_ROOT
+  active_programs.yaml     # Created by init; ignored in product commits
+  peer_registry.yaml       # Created by init; ignored in product commits
   handoffs/                # YAML state objects for task delegation
   rooms/
     TEMPLATE/              # Copy this to create a new room

@@ -3,7 +3,23 @@ import os
 import tempfile
 import yaml
 
-ORCHESTRATOR_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), ".orchestrator")
+STATE_ROOT_ENV = "KARAJAN_STATE_ROOT"
+REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+
+def _resolve_state_root() -> str:
+    """Return the active Karajan state root.
+
+    Defaults to the historical repo-local `.orchestrator` directory. Set
+    KARAJAN_STATE_ROOT to keep live operating state outside the product repo.
+    """
+    raw = os.environ.get(STATE_ROOT_ENV)
+    if raw:
+        return os.path.abspath(os.path.expanduser(raw))
+    return os.path.join(REPO_ROOT, ".orchestrator")
+
+
+ORCHESTRATOR_DIR = _resolve_state_root()
 ROOMS_DIR = os.path.join(ORCHESTRATOR_DIR, "rooms")
 TEMPLATE_DIR = os.path.join(ROOMS_DIR, "TEMPLATE")
 HANDOFFS_DIR = os.path.join(ORCHESTRATOR_DIR, "handoffs")

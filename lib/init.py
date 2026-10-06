@@ -14,78 +14,79 @@ def cmd_init(args):
     """
     print("orchctl init")
     print("=" * 50)
+    print(f"State root: {storage.ORCHESTRATOR_DIR}")
     print()
 
     created = 0
     skipped = 0
 
-    # 1. .orchestrator/ root
-    created, skipped = _ensure_dir(storage.ORCHESTRATOR_DIR, ".orchestrator/", created, skipped)
+    # 1. State root
+    created, skipped = _ensure_dir(storage.ORCHESTRATOR_DIR, "state root", created, skipped)
 
     # 2. rooms/ and TEMPLATE
-    created, skipped = _ensure_dir(storage.ROOMS_DIR, ".orchestrator/rooms/", created, skipped)
+    created, skipped = _ensure_dir(storage.ROOMS_DIR, "rooms/", created, skipped)
     template_state = os.path.join(storage.TEMPLATE_DIR, "state.yaml")
     if not os.path.isfile(template_state):
         # Template should come from the repo — if missing, we create a minimal one
         os.makedirs(storage.TEMPLATE_DIR, exist_ok=True)
         _write_template_state(template_state)
         _write_template_log(os.path.join(storage.TEMPLATE_DIR, "log.md"))
-        print(f"  [CREATED] .orchestrator/rooms/TEMPLATE/")
+        print(f"  [CREATED] rooms/TEMPLATE/")
         created += 1
     else:
-        print(f"  [  OK   ] .orchestrator/rooms/TEMPLATE/")
+        print(f"  [  OK   ] rooms/TEMPLATE/")
         skipped += 1
 
     # 3. handoffs/
-    created, skipped = _ensure_dir(storage.HANDOFFS_DIR, ".orchestrator/handoffs/", created, skipped)
+    created, skipped = _ensure_dir(storage.HANDOFFS_DIR, "handoffs/", created, skipped)
     gitkeep = os.path.join(storage.HANDOFFS_DIR, ".gitkeep")
     if not os.path.isfile(gitkeep):
         with open(gitkeep, "w") as f:
             pass
 
     # 4. runtime/ and runtime/sessions/
-    created, skipped = _ensure_dir(storage.RUNTIME_DIR, ".orchestrator/runtime/", created, skipped)
-    created, skipped = _ensure_dir(storage.SESSIONS_DIR, ".orchestrator/runtime/sessions/", created, skipped)
+    created, skipped = _ensure_dir(storage.RUNTIME_DIR, "runtime/", created, skipped)
+    created, skipped = _ensure_dir(storage.SESSIONS_DIR, "runtime/sessions/", created, skipped)
 
     # Also create dispatches/, checkpoints/, bootstrap/ under runtime
     for subdir in ("dispatches", "checkpoints", "bootstrap"):
         path = os.path.join(storage.RUNTIME_DIR, subdir)
-        created, skipped = _ensure_dir(path, f".orchestrator/runtime/{subdir}/", created, skipped)
+        created, skipped = _ensure_dir(path, f"runtime/{subdir}/", created, skipped)
 
     # 5. peer_registry.yaml
     if not os.path.isfile(storage.PEER_REGISTRY_PATH):
         storage.write_state(storage.PEER_REGISTRY_PATH, {"peers": []})
-        print(f"  [CREATED] .orchestrator/peer_registry.yaml")
+        print(f"  [CREATED] peer_registry.yaml")
         created += 1
     else:
-        print(f"  [  OK   ] .orchestrator/peer_registry.yaml")
+        print(f"  [  OK   ] peer_registry.yaml")
         skipped += 1
 
     # 6. active_programs.yaml
     programs_path = os.path.join(storage.ORCHESTRATOR_DIR, "active_programs.yaml")
     if not os.path.isfile(programs_path):
         storage.write_state(programs_path, {"programs": []})
-        print(f"  [CREATED] .orchestrator/active_programs.yaml")
+        print(f"  [CREATED] active_programs.yaml")
         created += 1
     else:
-        print(f"  [  OK   ] .orchestrator/active_programs.yaml")
+        print(f"  [  OK   ] active_programs.yaml")
         skipped += 1
 
     # 7. Config file
     if not os.path.isfile(CONFIG_PATH):
         if os.path.isfile(CONFIG_EXAMPLE_PATH):
             shutil.copy2(CONFIG_EXAMPLE_PATH, CONFIG_PATH)
-            print(f"  [CREATED] .orchestrator/config.yaml (from config.example.yaml)")
+            print(f"  [CREATED] config.yaml (from config.example.yaml)")
         else:
             # Write a minimal config
             with open(CONFIG_PATH, "w") as f:
                 f.write("# orchctl configuration — see config.example.yaml for all options\n")
                 f.write("worker:\n")
                 f.write("  permissions_mode: normal\n")
-            print(f"  [CREATED] .orchestrator/config.yaml")
+            print(f"  [CREATED] config.yaml")
         created += 1
     else:
-        print(f"  [  OK   ] .orchestrator/config.yaml")
+        print(f"  [  OK   ] config.yaml")
         skipped += 1
 
     print()
@@ -94,7 +95,7 @@ def cmd_init(args):
     if created > 0:
         print()
         print("Next steps:")
-        print("  1. Edit .orchestrator/config.yaml if needed")
+        print("  1. Edit config.yaml in the state root if needed")
         print("  2. Register a peer:  orchctl peer add my-worker --type worker --cwd /path/to/project")
         print("  3. Run health check: orchctl doctor")
         print("  4. Try the demo:     See docs/quickstart.md")

@@ -10,7 +10,15 @@ conclusions to the user.
 
 This document covers the core concepts, state model, authority model, transport layer design, runtime boundary, and decision flow.
 
-The current working deployment uses Telegram as the operator channel, tmux as the runtime substrate, and Claude Code as the worker process on an always-on host. That deployment is the first reference setup. It is supported, but it is not the definition of the core.
+The current working deployment uses Telegram as the operator channel, tmux as the
+runtime substrate, and Claude Code as the worker process on an always-on host.
+That deployment is the first reference setup. It is supported, but it is not the
+definition of the core.
+
+Live operating state belongs in a Karajan state root. By default this is the
+repo-local `.orchestrator/` directory for compatibility, but operators can set
+`KARAJAN_STATE_ROOT` to keep rooms, handoffs, peer registry, sessions, config,
+and runtime artifacts outside the product checkout.
 
 ---
 

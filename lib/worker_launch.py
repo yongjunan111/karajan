@@ -7,16 +7,18 @@ avoids quoting issues by reading the bootstrap path as a CLI argument.
 Uses positional prompt (NOT -p) so Claude starts an interactive session that
 stays alive after the initial response. -p is one-shot mode.
 
-This script runs as a standalone process (not as a package import), so it
-reads config directly from .orchestrator/config.yaml rather than using
-relative imports.
+This script runs as a standalone process (not as a package import), so it keeps
+its config lookup self-contained. It honors KARAJAN_STATE_ROOT when live state
+is kept outside the product repo.
 """
 import os
 import sys
 
+STATE_ROOT_ENV = "KARAJAN_STATE_ROOT"
+
 
 def _load_config_standalone():
-    """Load config.yaml from the .orchestrator dir relative to this script's repo root."""
+    """Load config.yaml from the active state root."""
     try:
         import yaml
     except ImportError:
@@ -24,7 +26,12 @@ def _load_config_standalone():
 
     # Repo root is two levels up from lib/worker_launch.py
     repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    config_path = os.path.join(repo_root, ".orchestrator", "config.yaml")
+    state_root = os.environ.get(STATE_ROOT_ENV)
+    if state_root:
+        state_root = os.path.abspath(os.path.expanduser(state_root))
+    else:
+        state_root = os.path.join(repo_root, ".orchestrator")
+    config_path = os.path.join(state_root, "config.yaml")
 
     if not os.path.isfile(config_path):
         return {}

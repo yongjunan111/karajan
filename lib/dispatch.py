@@ -872,8 +872,7 @@ def _install_session_hook_file() -> tuple:
 
 def _get_orchctl_invocation() -> tuple:
     """Return (python_path, orchctl_path) as absolute paths."""
-    # ORCHESTRATOR_DIR is .orchestrator/; repo root is its parent
-    repo_root = os.path.dirname(os.path.abspath(storage.ORCHESTRATOR_DIR))
+    repo_root = storage.REPO_ROOT
     venv_python = os.path.join(repo_root, ".venv", "bin", "python")
     orchctl_script = os.path.join(repo_root, "orchctl")
     return venv_python, orchctl_script
