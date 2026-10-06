@@ -1,0 +1,16 @@
+request_id: sample
+message: Update fixture and verify its content
+cwd: /absolute/existing/work-directory
+risk: low
+judgment: false
+capabilities: [implement, test]
+acceptance_criteria: [Fixture contains expected content]
+validation: [Read fixture and assert expected content]
+constraints: [Offline execution only]
+non_goals: [Deployment]
+open_questions: []
+evidence_checks:
+  - path: fixture.txt
+    contains: expected content
+    criterion: 1
+    validation: 1

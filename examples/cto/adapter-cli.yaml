@@ -1,0 +1,9 @@
+# Codex is the default CLI provider. Disabled until deliberately enabled.
+# Even enabled: true requires task execute --allow-live for this invocation.
+kind: cli
+enabled: false
+provider: codex
+timeout_seconds: 300
+# model: optional-available-model
+# Claude variant: provider: claude plus mandatory max_budget_usd: 1
+# Claude tool patterns may be supplied with allowed_tools; no permission bypass.

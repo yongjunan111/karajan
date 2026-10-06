@@ -1,0 +1,5 @@
+# Explicit fake worker for local end-to-end testing only.
+kind: offline-fixture
+enabled: true
+files:
+  fixture.txt: expected content

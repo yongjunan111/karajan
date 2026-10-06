@@ -21,6 +21,8 @@ from lib.dispatch import cmd_handoff_dispatch_plan, cmd_handoff_dispatch
 from lib.checkpoints import cmd_session_checkpoint
 from lib.bootstrap import cmd_session_bootstrap
 from lib.pipeline import cmd_task_run
+from lib.cto import cmd_task_prepare
+from lib.cto_runtime import cmd_task_execute, cmd_task_verify, cmd_task_report, cmd_task_checks
 from lib.init import cmd_init
 from lib.doctor import cmd_doctor
 from lib.peers import cmd_peer_add, cmd_peer_list, cmd_peer_show, cmd_peer_remove, cmd_peer_update
@@ -441,6 +443,29 @@ def build_parser() -> argparse.ArgumentParser:
     task_p = sub.add_parser("task", help="Task automation commands")
     task_sub = task_p.add_subparsers(dest="task_command", metavar="<subcommand>")
     task_sub.required = True
+
+    tprepare_p = task_sub.add_parser("prepare", help="Prepare a CTO contract without runtime calls")
+    tprepare_p.add_argument("--request", required=True, help="Task contract YAML")
+    tprepare_p.add_argument("--policy", required=True, help="Available workers and limits YAML")
+    tprepare_p.set_defaults(func=cmd_task_prepare)
+
+    texec_p = task_sub.add_parser("execute", help="Collect worker result through a disabled-by-default adapter")
+    texec_p.add_argument("handoff_id")
+    texec_p.add_argument("--adapter", help="Adapter config (offline or explicitly authorized CLI); default disabled")
+    texec_p.add_argument("--allow-live", action="store_true", help="Explicitly permit one configured CLI/model invocation")
+    texec_p.set_defaults(func=cmd_task_execute)
+    tverify_p = task_sub.add_parser("verify", help="Independently inspect artifact assertions before completion")
+    tverify_p.add_argument("handoff_id")
+    tverify_p.add_argument("--by", required=True, help="Designated independent reviewer")
+    tverify_p.set_defaults(func=cmd_task_verify)
+    treport_p = task_sub.add_parser("report", help="Report execution, evidence freshness, review and blockers")
+    treport_p.add_argument("handoff_id")
+    treport_p.set_defaults(func=cmd_task_report)
+    tchecks_p = task_sub.add_parser("checks", help="Supply checks for open rework feedback before execution")
+    tchecks_p.add_argument("handoff_id")
+    tchecks_p.add_argument("--by", required=True)
+    tchecks_p.add_argument("--checks", required=True, help="YAML list of indexed file assertions")
+    tchecks_p.set_defaults(func=cmd_task_checks)
 
     # task run
     trun_p = task_sub.add_parser("run", help="Create room + handoff + dispatch in one step")

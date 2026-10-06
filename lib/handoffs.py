@@ -1370,6 +1370,10 @@ def _enforce_review_authority(handoff_state: dict, reviewer_id: str, action_name
     from .validators import validate_slug
     validate_slug(reviewer_id, "peer_id")
 
+    cto = _execution_policy(handoff_state).get("cto")
+    if cto is not None and cto.get("reviewer") != reviewer_id:
+        _reject("CTO review must be performed by the designated independent reviewer")
+
     peer = _load_peer(reviewer_id)
 
     peer_type = peer.get("type", "")
@@ -1437,6 +1441,13 @@ def cmd_handoff_approve(args):
         sys.exit(1)
 
     _check_contract_evidence(handoff_state, room_state)
+    if (handoff_state.get("execution") or {}).get("cto"):
+        from .cto_runtime import require_verified
+        try:
+            require_verified(handoff_state, room_state)
+        except ValueError as exc:
+            _reject(str(exc))
+
 
 
     # ---------------------------------------------------------------------------
@@ -1646,6 +1657,17 @@ def cmd_handoff_rework(args):
     source_task = source_state.get("task", {})
     source_review = source_state.get("review", {})
     inherited_policy = _execution_policy(source_state)
+    cto = inherited_policy.get("cto")
+    if cto is not None:
+        if cto["rework_depth"] >= cto["limits"]["max_reworks"]:
+            _reject("CTO rework budget exhausted; user decision required")
+        if source_state.get("rework_children"):
+            _reject("CTO rework already exists; resume the recorded child")
+        cto["rework_depth"] += 1
+        cto.pop("runtime", None)
+        cto.pop("verification", None)
+
+
     _preflight_handoff_room(source_state)
 
     # Must be completed
@@ -1744,6 +1766,10 @@ def cmd_handoff_rework(args):
     }
 
     storage.write_state(storage.handoff_path(rework_id), new_state)
+    if cto is not None:
+        source_state["rework_children"] = [rework_id]
+        storage.write_state(storage.handoff_path(source_id), source_state)
+
 
     # Room log
     log_entry = (

@@ -1,0 +1,17 @@
+# Supplied by CTO/runtime; registry is a directory, not live presence.
+# Model labels are metadata, never capability or quality rankings.
+limits:
+  max_reworks: 1
+  max_dispatches: 2
+  max_minutes: 30
+workers:
+  - peer: implementer
+    capabilities: [implement, test]
+    available: true
+    remaining_minutes: 60
+    model: replaceable-implementation-model
+  - peer: dot-reviewer
+    capabilities: [review, design]
+    available: true
+    remaining_minutes: 60
+    model: replaceable-review-model

@@ -94,6 +94,11 @@ def cmd_handoff_dispatch_plan(args):
         peer_sessions, session_evaluations, session_parse_errors,
         room_blocker_summary, room_blocked_by,
     )
+    try:
+        from .cto import check_budget
+        check_budget(handoff_state)
+    except ValueError as exc:
+        decision = {"outcome": "cannot_allocate", "reasons": [str(exc)], "chosen_session": None}
     outcome = decision["outcome"]
     reasons = decision["reasons"]
 
@@ -154,6 +159,11 @@ def cmd_handoff_dispatch(args):
         peer_sessions, session_evaluations, session_parse_errors,
         room_blocker_summary, room_blocked_by,
     )
+    try:
+        from .cto import check_budget
+        check_budget(handoff_state)
+    except ValueError as exc:
+        decision = {"outcome": "cannot_allocate", "reasons": [str(exc)], "chosen_session": None}
     outcome = decision["outcome"]
     reasons = decision["reasons"]
     chosen_session = decision.get("chosen_session")
@@ -1190,6 +1200,8 @@ def _validate_reservation_contract(handoff_state, room_state, expected_peer=None
         latest_room = storage.read_state(storage.room_state_path(h["room_id"]))
     except (KeyError, OSError) as e:
         raise ValueError(f"allocation contract is unavailable: {e}") from e
+    from .cto import check_budget
+    check_budget(latest_handoff)
     if latest_handoff != handoff_state or latest_room != room_state:
         raise ValueError("handoff or room changed since dispatch decision; rerun dispatch")
     if h.get("status") not in ("open", "claimed"):
@@ -1249,6 +1261,11 @@ def _execute_fresh_dispatch_locked(
         (room_state.get("context") or {}).get("execution_cwd") or "", cwd, "dispatch cwd")
     if cwd_error:
         return {"ok": False, "error": cwd_error}
+
+    try:
+        _validate_reservation_contract(handoff_state, room_state, expected_peer)
+    except ValueError as exc:
+        return {"ok": False, "error": str(exc)}
 
     # Check tmux name collision
     if _tmux_session_exists(tmux_name):
@@ -1313,6 +1330,8 @@ def _execute_fresh_dispatch_locked(
                 prior = current.get("session") or {}
                 sess_state["session"]["launch_attempt"] = prior.get("launch_attempt")
                 sess_state["session"]["launch_attempts"] = prior.get("launch_attempts") or []
+            from .cto import reserve_dispatch
+            reserve_dispatch(handoff_state)
             _reject_other_attempts(handoff_id, session_id)
             attempt_token = reserve_attempt(sess_state["session"], handoff_id)
             storage.write_state(storage.session_path(session_id), sess_state)
@@ -1483,6 +1502,8 @@ def _execute_reuse_dispatch(
                 sess = current.get("session", {})
                 if sess != fresh_state.get("session", {}):
                     raise ValueError("session changed after runtime readiness check")
+                from .cto import reserve_dispatch
+                reserve_dispatch(handoff_state)
                 _reject_other_attempts(handoff_id, session_id)
                 attempt_token = reserve_attempt(sess, handoff_id)
                 sess["room_id"] = handoff_room

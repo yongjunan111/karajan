@@ -1,0 +1,174 @@
+"""Opt-in one-shot Codex/Claude CLI workers. No auth access or provider fallback."""
+import json
+import os
+import signal
+import subprocess
+import tempfile
+from pathlib import Path
+
+from . import storage
+from .validators import validate_slug
+
+RESULT_SCHEMA = {
+    'type': 'object', 'additionalProperties': False,
+    'properties': {
+        'attempt_id': {'type': 'string'},
+        'status': {'type': 'string', 'enum': ['success', 'blocked', 'failed']},
+        'summary': {'type': 'string'},
+        'artifacts': {'type': 'array', 'items': {'type': 'string'}},
+        'tests': {'type': 'array', 'items': {
+            'type': 'object', 'additionalProperties': False,
+            'properties': {'command': {'type': 'string'}, 'exit_code': {'type': 'integer'},
+                           'output_summary': {'type': 'string'}},
+            'required': ['command', 'exit_code', 'output_summary']}},
+        'risks': {'type': 'array', 'items': {'type': 'string'}},
+    },
+    'required': ['attempt_id', 'status', 'summary', 'artifacts', 'tests', 'risks'],
+}
+
+
+class CLIWorkerAdapter:
+    def __init__(self, config, *, allow_live=False):
+        if config.get('enabled') is not True or allow_live is not True:
+            raise ValueError('CLI execution requires enabled: true and explicit --allow-live')
+        self.provider = config.get('provider', 'codex')
+        if self.provider not in ('codex', 'claude'):
+            raise ValueError('CLI provider must be codex or claude; no fallback provider')
+        self.timeout = config.get('timeout_seconds', 300)
+        if type(self.timeout) is not int or not 1 <= self.timeout <= 3600:
+            raise ValueError('CLI timeout_seconds must be 1..3600')
+        self.binary = config.get('binary', self.provider)
+        if not isinstance(self.binary, str) or not self.binary or self.binary.startswith('-'):
+            raise ValueError('CLI binary must be a single executable path/name')
+        self.model = config.get('model')
+        if self.model is not None and (not isinstance(self.model, str) or not self.model or self.model.startswith('-')):
+            raise ValueError('model must be a non-empty name')
+        self.budget = config.get('max_budget_usd')
+        if self.provider == 'claude':
+            if type(self.budget) not in (int, float) or not 0 < self.budget <= 100:
+                raise ValueError('Claude requires explicit max_budget_usd in (0,100]')
+        elif self.budget is not None:
+            raise ValueError('Codex CLI has no confirmed dollar-cap flag; use time/allocation limits')
+        self.tools = config.get('allowed_tools', [])
+        if not isinstance(self.tools, list) or any(not isinstance(x, str) or not x or x.startswith('-') for x in self.tools):
+            raise ValueError('allowed_tools must be text tool patterns')
+        if set(config) - {'kind', 'enabled', 'provider', 'binary', 'model', 'timeout_seconds',
+                          'max_budget_usd', 'allowed_tools'}:
+            raise ValueError('Unknown CLI option; arbitrary args/fallback/permission bypass are not supported')
+
+    def _command(self, order, directory):
+        if self.provider == 'codex':
+            command = [self.binary, 'exec', '--ephemeral', '--ignore-user-config',
+                       '--sandbox', 'workspace-write', '--json', '--color', 'never',
+                       '--output-schema', str(directory / 'schema.json'),
+                       '--output-last-message', str(directory / 'final.json'),
+                       '--cd', order['cwd'], '-']
+            if self.model:
+                command[2:2] = ['--model', self.model]
+        else:
+            # One-shot instead of existing interactive worker_launch. No bypass flags,
+            # persisted permission edits, browser/MCP configuration or fallback model.
+            command = [self.binary, '--print', '--output-format', 'json',
+                       '--json-schema', json.dumps(RESULT_SCHEMA, separators=(',', ':')),
+                       '--no-session-persistence', '--permission-mode', 'acceptEdits',
+                       '--permission-prompts', 'none', '--no-chrome',
+                       '--max-budget-usd', str(self.budget)]
+            if self.model:
+                command += ['--model', self.model]
+            if self.tools:
+                command += ['--allowedTools', ','.join(self.tools)]
+        return command
+
+    def execute(self, work_order, attempt_id):
+        from .cto_runtime import artifact_path
+        validate_slug(attempt_id, 'attempt_id')
+        timeout = min(self.timeout, work_order.get('remaining_seconds', self.timeout))
+        if timeout <= 0:
+            raise ValueError('CTO execution deadline has expired')
+        # Check cwd without reading credentials or invoking the provider.
+        artifact_path(work_order['cwd'], '.karajan-cwd-check')
+        base_path = os.path.join(storage.RUNTIME_DIR, 'cto-invocations')
+        storage._check_parent_chain_no_symlinks(storage.ORCHESTRATOR_DIR, base_path)
+        base = storage.ensure_safe_runtime_dir(base_path)
+        directory = Path(tempfile.mkdtemp(prefix=attempt_id + '-', dir=base))
+        (directory / 'schema.json').write_text(json.dumps(RESULT_SCHEMA), encoding='utf-8')
+        prompt = ('You are a delegated Karajan worker. Execute only this work contract. '
+                  'Preserve unrelated changes. Do not delete files, commit, push, deploy, change credentials, '
+                  'make purchases or start other billable workers. Stop and return blocked if needed. '
+                  'Run the requested checks when permitted. Return only the structured result matching '
+                  'the supplied schema, with relative artifact paths, actual test commands/exit codes, '
+                  'risks and this exact attempt_id. Success is a worker claim, not approval.\n' +
+                  json.dumps({'attempt_id': attempt_id, 'work_order': work_order}, ensure_ascii=False))
+        (directory / 'work-order.json').write_text(json.dumps(work_order, ensure_ascii=False), encoding='utf-8')
+        command = self._command(work_order, directory)
+        paths = {'stdout': str(directory / 'stdout.log'), 'stderr': str(directory / 'stderr.log'),
+                 'work_order': str(directory / 'work-order.json')}
+        result = {'status': 'failed', 'exit_code': 127, 'attempt_id': attempt_id,
+                  'artifacts': [], 'summary': '', 'provider': self.provider, 'logs': paths,
+                  'timeout_seconds': timeout, 'tests': [], 'risks': []}
+        with open(paths['stdout'], 'w', encoding='utf-8') as out, open(paths['stderr'], 'w', encoding='utf-8') as err:
+            try:
+                process = subprocess.Popen(command, cwd=work_order['cwd'], stdin=subprocess.PIPE,
+                                           stdout=out, stderr=err, text=True, start_new_session=True)
+            except OSError as exc:
+                result['summary'] = f'CLI startup failed: {exc}'
+                return result
+            try:
+                process.communicate(input=prompt, timeout=timeout)
+            except subprocess.TimeoutExpired:
+                # Stop the process group and never start a fallback/retry.
+                try:
+                    os.killpg(process.pid, signal.SIGTERM)
+                except ProcessLookupError:
+                    pass
+                try:
+                    process.communicate(timeout=5)
+                except subprocess.TimeoutExpired:
+                    try:
+                        os.killpg(process.pid, signal.SIGKILL)
+                    except ProcessLookupError:
+                        pass
+                    process.communicate(timeout=5)
+                # Parent exit alone does not prove that child tools stopped.
+                try:
+                    os.killpg(process.pid, signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
+                result.update(exit_code=124, summary='CLI timeout; process group stopped; no automatic retry', timed_out=True)
+                return result
+            result['exit_code'] = process.returncode
+        if process.returncode != 0:
+            result['summary'] = 'CLI exited unsuccessfully; inspect local logs; no fallback'
+            return result
+        try:
+            source = directory / ('final.json' if self.provider == 'codex' else 'stdout.log')
+            if source.is_symlink() or source.stat().st_size > 5 * 1024 * 1024:
+                raise ValueError('Structured result is symlinked or exceeds 5 MiB')
+            envelope = json.loads(source.read_text(encoding='utf-8'))
+            if self.provider == 'claude':
+                if not isinstance(envelope, dict) or envelope.get('is_error') is True:
+                    raise ValueError('Claude returned an error envelope')
+                payload = envelope.get('structured_output')
+                result['reported_cost_usd'] = envelope.get('total_cost_usd')
+            else:
+                payload = envelope
+            if not isinstance(payload, dict) or payload.get('attempt_id') != attempt_id:
+                raise ValueError('Malformed/mismatched structured result')
+            if payload.get('status') not in ('success', 'blocked', 'failed') or not isinstance(payload.get('summary'), str):
+                raise ValueError('Invalid worker status/summary')
+            artifacts, tests, risks = payload.get('artifacts'), payload.get('tests'), payload.get('risks')
+            if not isinstance(artifacts, list) or any(not isinstance(x, str) for x in artifacts):
+                raise ValueError('Artifact list is missing/invalid')
+            for path in artifacts:
+                artifact_path(work_order['cwd'], path)
+            if not isinstance(tests, list) or any(not isinstance(t, dict) or type(t.get('exit_code')) is not int
+                 or not isinstance(t.get('command'), str) or not isinstance(t.get('output_summary'), str) for t in tests):
+                raise ValueError('Test evidence is missing/invalid')
+            if not isinstance(risks, list) or any(not isinstance(x, str) for x in risks):
+                raise ValueError('Risk list is missing/invalid')
+            result.update(status=payload['status'], summary=payload['summary'], artifacts=artifacts, tests=tests, risks=risks)
+            if any(t['exit_code'] != 0 for t in tests) and result['status'] == 'success':
+                result.update(status='failed', summary='Worker claimed success despite failing test evidence')
+        except (ValueError, OSError, TypeError) as exc:
+            result.update(status='failed', summary=f'Invalid structured worker result: {exc}')
+        return result

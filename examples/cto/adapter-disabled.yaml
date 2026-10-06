@@ -1,0 +1,2 @@
+# Safe default. No subprocess, network or model execution.
+kind: disabled
