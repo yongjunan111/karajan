@@ -16,7 +16,7 @@ This guide walks through the core CLI/YAML loop first, then shows the current re
 ## 1. Install
 
 ```bash
-git clone https://github.com/yongjunan111/telegram-cto-orchestrator.git && cd telegram-cto-orchestrator
+git clone https://github.com/yongjunan111/karajan.git && cd karajan
 uv sync
 ```
 

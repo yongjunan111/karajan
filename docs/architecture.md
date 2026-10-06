@@ -1,8 +1,12 @@
-# Architecture: AI Worker Orchestrator Core
+# Architecture: Karajan
 
 ## Overview
 
-The AI worker orchestrator pattern describes a control plane that **triages, delegates, reviews, and reports** rather than implementing every task directly. It acts as the judgment layer above a set of worker peers — receiving requests, decomposing them, dispatching to capable peers, validating results, and surfacing conclusions to the user.
+Karajan is a task-control and review layer that **triages, delegates, reviews,
+and reports** rather than implementing every task directly. It acts as the
+judgment layer around a set of worker peers: receiving requests, decomposing
+them, dispatching to capable peers, validating results, and surfacing
+conclusions to the user.
 
 This document covers the core concepts, state model, authority model, transport layer design, runtime boundary, and decision flow.
 
@@ -238,7 +242,7 @@ Every request the orchestrator receives passes through this flow:
 
 ---
 
-## Scope: Revision 1
+## Scope: Current Revision
 
 ### In Scope
 - Directory structure and file conventions
@@ -254,7 +258,7 @@ Every request the orchestrator receives passes through this flow:
 - Plugin packaging
 - Multi-orchestrator coordination
 - Runtime/worker adapter framework extraction
-- Package metadata rename from the historical `telegram-cto-orchestrator` name
+- Full public package publishing
 
 ---
 

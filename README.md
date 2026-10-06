@@ -1,6 +1,9 @@
-# AI Worker Orchestrator Core
+# Karajan
 
-A headless orchestration core for assigning, reviewing, checkpointing, and resuming long-running AI worker tasks across transports and runtimes.
+Karajan is a task-control and review layer for delegating work to AI workers.
+
+It turns ambiguous human requests into structured work orders, assigns them to
+AI workers, requires evidence, and gates acceptance through independent review.
 
 ---
 
@@ -8,7 +11,10 @@ A headless orchestration core for assigning, reviewing, checkpointing, and resum
 
 This repo provides the structural scaffolding for an orchestrator that **triages, delegates, reviews, and reports** rather than implementing everything directly. Rooms hold durable work context, handoffs carry task contracts, review gates decide whether completed work is accepted, and session state makes long-running worker work resumable.
 
-The core is transport-agnostic and runtime-agnostic. It can be driven from CLI today, and it is meant to support message transports such as Telegram, Discord, Slack, KakaoTalk, or a web UI without making any one of them the product identity.
+The core is transport-agnostic and runtime-agnostic. It can be driven from CLI
+today, and it is meant to support message transports such as Telegram, Discord,
+Slack, KakaoTalk, or a web UI without making any one of them the product
+identity.
 
 ## Current Reference Deployment
 
@@ -25,7 +31,8 @@ That setup is not being removed or hidden. It is the current reference deploymen
 
 In the current deployment, the Telegram connection is handled by an external bridge: the operator's Claude Code session with a Telegram channel plugin. The core itself contains no transport code.
 
-The `pyproject.toml` package name still uses the historical `telegram-cto-orchestrator` name for now. Renaming package metadata is intentionally deferred until the core/runtime/transport boundary is stable.
+The package metadata now uses the `karajan` name. Historical private repo names
+should only appear in migration notes, not in the product identity.
 
 ---
 
@@ -106,7 +113,7 @@ LICENSE
 Requires Python 3.10+ and [uv](https://docs.astral.sh/uv/).
 
 ```bash
-git clone https://github.com/yongjunan111/telegram-cto-orchestrator.git && cd telegram-cto-orchestrator
+git clone https://github.com/yongjunan111/karajan.git && cd karajan
 
 # Install dependencies (if uv is not on PATH, prefix with its full path)
 uv sync                    # or: ~/.local/bin/uv sync
