@@ -4,7 +4,7 @@ import json
 from pathlib import Path
 import pytest
 from lib import host_protocol as host, hierarchy as org, storage
-from tests.test_hierarchy import setup,spec,EditFixture
+from tests.test_hierarchy import setup,spec,EditFixture,allocation_receipt,authored_member_inspection
 from tests.test_revision1_core_smoke import orch_state
 
 class AuthoredMockModel:
@@ -16,7 +16,22 @@ class AuthoredMockModel:
         protocol=order['host_protocol']
         assert protocol['role'] in ('planning','cto','lead') and protocol['root_room'] is None or protocol['root_room'].startswith('goal-')
         if self.change:self.change()
-        payload=dict(attempt_id=attempt,action=self.action,arguments=self.args,note=self.note)
+        arguments=copy.deepcopy(self.args)
+        if self.action=='review' and 'inspection' not in arguments:
+            context=protocol.get('member_inspection_contexts',{}).get(arguments.get('handoff'))
+            if context is not None:
+                arguments['inspection']=authored_member_inspection(context,arguments.get('accept') is True,self.note)
+            else:
+                arguments['inspection']=dict(version=1,scope='member',handoff_id=arguments.get('handoff','unknown'),context_sha256='0'*64,conclusion='rework',
+                    checks=[dict(requirement='worker-report',sources=['worker-report'],observation='Authored invalid-scope/type fixture',passed=False)],findings=[])
+        if self.action=='submit' and 'inspection' not in arguments:
+            context=protocol.get('team_inspection_context')
+            if context and not context.get('unavailable'):
+                arguments['inspection']=authored_member_inspection(context,True,self.note)
+        if self.action=='evaluate' and 'inspection' not in arguments and protocol.get('goal_inspection_context'):
+            from tests.test_hierarchy import authored_goal_inspection
+            arguments['inspection']=authored_goal_inspection(protocol['goal_inspection_context'],arguments.get('rework_team'),self.note)
+        payload=dict(attempt_id=attempt,action=self.action,arguments=arguments,note=self.note)
         (Path(order['cwd'])/'decision.json').write_text(json.dumps(payload))
         return dict(status='success',exit_code=0,attempt_id=attempt,artifacts=['decision.json'])
 
@@ -28,6 +43,8 @@ def initial(tmp):
     model=AuthoredMockModel('prepare',{'goal':r})
     assert host.step('demo','plan','dot',adapter=model)['state']=='applied'
     assert host.step('demo','plan','dot',adapter=model)['status']=='existing' and model.calls==1
+    for tid in ('dev','design'):
+        turn('allocation-'+tid,tid+'-lead','allocation-review',{'receipt':allocation_receipt('goal-demo',tid)},tid,note='Authored fixture independent allocation check')
     return r,p,model
 
 
@@ -167,9 +184,13 @@ def test_existing_cli_adapter_transports_host_schema_offline(orch_state,tmp_path
     monkeypatch.setattr(cli_worker.subprocess,'Popen',FakeProcess)
     with pytest.raises(ValueError,match='allow-live'):host.step('demo','cli','dot')
     assert host._read('demo')['dispatches']==0
-    result=host.step('demo','cli','dot',allow_live=True)
+    failed=host._read('demo')['turns']['cli']
+    assert failed['state']=='preflight_failed' and not failed['invocation_started'] and calls==[]
+    assert host.step('demo','cli','dot',allow_live=True)['turn']==failed and calls==[]
+    result=host.step('demo','cli-authorized','dot',allow_live=True)
     assert result['state']=='applied' and len(calls)==1
-    assert host.step('demo','cli','dot',allow_live=True)['status']=='existing' and len(calls)==1
+    assert host.step('demo','cli-authorized','dot',allow_live=True)['status']=='existing' and len(calls)==1
+    assert host._read('demo')['turns']['cli']==failed
     assert result['adapter_observation']['provider']==provider
 
 
@@ -185,7 +206,7 @@ def test_cto_output_invokes_bounded_configured_lead_cycle(orch_state,tmp_path):
         adapter_factory=authored_factory,member_adapter=EditFixture({'dev.txt':'interface=v2'}))
     assert result['state']=='applied' and result['result']['status']=='submit'
     assert len(children)==4 and all(m.calls==1 for m in children)
-    assert org._root('goal-demo')[1]['dispatches']==7  # plan + CTO route + 4 lead judgments + member
+    assert org._root('goal-demo')[1]['dispatches']==9  # plan + 2 allocation reviews + CTO route + 4 lead judgments + member
     assert host.step('demo','delegate-lead','dot',adapter=AuthoredMockModel('lead-cycle'))['status']=='existing'
 
 
@@ -262,5 +283,14 @@ def test_bad_catalog_stops_before_host_budget(orch_state,tmp_path,monkeypatch):
     host.prepare(dict(request_id='demo',message='Plan only',cwd=str(tmp_path)),p,'dot')
     before=host._read('demo')
     with pytest.raises(ValueError,match='receipt'):host.step('demo','unverified','dot',allow_live=True)
-    assert host._read('demo')==before and before['dispatches']==0
+    after=host._read('demo')
+    assert {k:v for k,v in after.items() if k!='turns'}=={k:v for k,v in before.items() if k!='turns'}
+    assert after['dispatches']==0 and before['turns']=={}
+    failed=after['turns']['unverified']
+    assert failed['state']=='preflight_failed' and not failed['invocation_started']
+    room=storage.read_state(storage.room_state_path(after['trajectory_room']))
+    event=room['context']['preplanning']['events'][-1]
+    assert event['kind']=='host_preflight_failed' and not event['details']['budget_consumed']
+    assert host.step('demo','unverified','dot',allow_live=True)['turn']==failed
+    assert host._read('demo')==after
     assert host.contract('demo','dot')['resource_basis']['subscription_observation']=='not performed'

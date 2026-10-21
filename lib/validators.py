@@ -7,6 +7,66 @@ from . import storage
 
 # Slug: lowercase letters, digits, hyphens. 1-64 chars. No leading/trailing hyphen.
 _SLUG_RE = re.compile(r'^[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?$')
+SLUG_CONSTRAINTS = 'lowercase letters, digits, and hyphens (1-64 chars, no leading/trailing hyphen)'
+SLUG_MAX_LENGTH = 64
+
+
+class SlugValidationError(SystemExit):
+    """Retain CLI exit code 1 while preserving library diagnostics for hosts."""
+    def __init__(self, value, label, field_path=None):
+        super().__init__(1)
+        self.value, self.label, self.field_path = value, label, field_path
+        self.message = f"{label} '{value}' is invalid. Use {SLUG_CONSTRAINTS}."
+        self.diagnostics = {'kind': 'slug', 'field_path': field_path,
+                            'value': value, 'constraint': SLUG_CONSTRAINTS,
+                            'pattern': _SLUG_RE.pattern}
+
+    def __str__(self):
+        return self.message
+
+    def __reduce__(self):
+        return type(self), (self.value, self.label, self.field_path)
+
+
+def child_slug_contract(parent: str) -> dict:
+    """Describe the exact native parent + '-' + child composition, without naming a child."""
+    validate_slug(parent, 'parent handoff')
+    prefix = parent + '-'
+    return {'parent_handoff': parent, 'prefix': prefix,
+            'composition': 'parent_handoff + "-" + tasks[].id',
+            'maximum_handoff_length': SLUG_MAX_LENGTH,
+            'minimum_child_id_length': 1,
+            'maximum_child_id_length': SLUG_MAX_LENGTH - len(prefix),
+            'slug_constraint': SLUG_CONSTRAINTS, 'slug_pattern': _SLUG_RE.pattern}
+
+
+class ComposedSlugValidationError(SlugValidationError):
+    """Preserve CLI exit1 and specific model-visible composition feedback."""
+    def __init__(self, parent, child, label, field_path=None):
+        self.parent, self.child = parent, child
+        contract = child_slug_contract(parent)
+        super().__init__(contract['prefix'] + child, label, field_path)
+        self.message += (f" Parent '{parent}' is {len(parent)} chars; child ID may use at most "
+                         f"{contract['maximum_child_id_length']} chars; composed ID is {len(self.value)} chars.")
+        self.diagnostics.update(kind='slug_composition', **contract,
+                                child_id=child, child_id_length=len(child),
+                                composed_id=self.value, composed_id_length=len(self.value),
+                                requested_change='Choose your own fresh slug within maximum_child_id_length; preserve the task and rework_of lineage. If no legal child ID fits, escalate the parent ID constraint.')
+
+    def __reduce__(self):
+        return type(self), (self.parent, self.child, self.label, self.field_path)
+
+
+def compose_child_slug(parent: str, child: str, label: str, *, field_path=None) -> str:
+    """Use the unchanged native slug validator boundary for every composed child ID."""
+    contract = child_slug_contract(parent)
+    validate_slug(child, 'child task id', field_path=field_path)
+    value = contract['prefix'] + child
+    if len(value) > SLUG_MAX_LENGTH or not _SLUG_RE.fullmatch(value):
+        error = ComposedSlugValidationError(parent, child, label, field_path)
+        print('Error: ' + str(error), file=sys.stderr)
+        raise error
+    return value
 
 # tmux pane target: pane id format `%N` where N is one or more digits.
 # Mirrors lib/dispatch.py's _TMUX_TARGET_RE — both must stay in sync.
@@ -22,15 +82,12 @@ def is_slug_safe(value: str) -> bool:
     return bool(value) and bool(_SLUG_RE.match(value))
 
 
-def validate_slug(value: str, label: str) -> None:
+def validate_slug(value: str, label: str, *, field_path=None) -> None:
     """Exit with error if value is not a valid slug."""
     if not _SLUG_RE.match(value):
-        print(
-            f"Error: {label} '{value}' is invalid. "
-            f"Use lowercase letters, digits, and hyphens (1-64 chars, no leading/trailing hyphen).",
-            file=sys.stderr,
-        )
-        sys.exit(1)
+        error = SlugValidationError(value, label, field_path)
+        print('Error: ' + str(error), file=sys.stderr)
+        raise error
 
 
 def validate_tmux_target(value: str, label: str) -> None:

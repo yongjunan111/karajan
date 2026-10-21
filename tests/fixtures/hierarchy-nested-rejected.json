@@ -1,0 +1,119 @@
+{
+  "state": "applied",
+  "result": {
+    "status": "stopped",
+    "turns": [
+      {
+        "turn": "lead-2e8cb8d2bf8e-0",
+        "state": "rejected",
+        "action": "delegate",
+        "error": "Member files are outside reviewed team ownership",
+        "rejection": {
+          "version": 1,
+          "session": "hierarchy-wiring-live",
+          "turn": "lead-2e8cb8d2bf8e-0",
+          "actor": "wire-lead",
+          "team": "summary-team",
+          "attempt_id": "aff2268a568b4e4e8500cf3a6ef57283",
+          "at": "2026-10-20T14:06:50Z",
+          "message": "Member files are outside reviewed team ownership",
+          "kind": "action_or_adapter",
+          "field_path": null,
+          "proposal": {
+            "attempt_id": "aff2268a568b4e4e8500cf3a6ef57283",
+            "action": "delegate",
+            "arguments": {
+              "tasks": [
+                {
+                  "description": "Read the actual input.json at <local-path> using the Read tool with that file path. Then use the Write tool to create summary.txt in the project cwd (<local-path>) with exactly three newline-terminated lines, in this order: challenge=<the challenge string from input.json>, count=<number of elements in the numbers array>, sum=<integer sum of all elements of the numbers array, including negatives>. Compute the values yourself from your own Read of input.json.",
+                  "acceptance_criteria": [
+                    "summary.txt in the project cwd contains exactly three lines, each ending in a single newline, in the order challenge=, count=, sum=, with no other lines, leading/trailing spaces or content.",
+                    "Line 1 is challenge=<value> where <value> exactly equals the input.json challenge string; line 2 is count=<n> where <n> is the length of the input.json numbers array.",
+                    "Line 3 is sum=<s> where <s> is the decimal integer sum of all input.json numbers, including negative values."
+                  ],
+                  "validation": [
+                    "The lead independently Reads input.json and the actual summary.txt and confirms the challenge, count and sum values against its own computation.",
+                    "input.json is unchanged and summary.txt is the only file written."
+                  ],
+                  "constraints": [
+                    "Use only the Read and Write tools. Read input.json by its file path before writing.",
+                    "Write only summary.txt in the project cwd; do not modify input.json or any other file.",
+                    "No shell, network, other agents, deletion, commit/push/deploy or auth/config changes.",
+                    "No automatic retries; report failures honestly."
+                  ],
+                  "non_goals": [
+                    "No changes to input.json or any file other than summary.txt."
+                  ],
+                  "invariants": [
+                    "input.json content is preserved byte-for-byte."
+                  ],
+                  "scope": "summary.txt in project cwd",
+                  "id": "write-summary",
+                  "capabilities": [
+                    "summarize"
+                  ],
+                  "covers_team": [
+                    1,
+                    2,
+                    3,
+                    4
+                  ],
+                  "covers_validation": [
+                    1,
+                    2
+                  ],
+                  "evidence_checks": [
+                    {
+                      "path": "summary.txt",
+                      "contains": "challenge=f3a22fb882208cd37acb4b0e1905b918\ncount=7\nsum=1575\n",
+                      "criterion": 1
+                    },
+                    {
+                      "path": "summary.txt",
+                      "contains": "challenge=f3a22fb882208cd37acb4b0e1905b918\ncount=7\n",
+                      "criterion": 2
+                    },
+                    {
+                      "path": "summary.txt",
+                      "contains": "sum=1575\n",
+                      "criterion": 3
+                    },
+                    {
+                      "path": "summary.txt",
+                      "contains": "challenge=f3a22fb882208cd37acb4b0e1905b918\ncount=7\nsum=1575\n",
+                      "validation": 1
+                    },
+                    {
+                      "path": "input.json",
+                      "contains": "\"challenge\": \"f3a22fb882208cd37acb4b0e1905b918\"",
+                      "validation": 2
+                    }
+                  ],
+                  "model": "claude-haiku-4-5-20251001",
+                  "tools": [
+                    "Read",
+                    "Write"
+                  ],
+                  "model_reason": "This is a small, well-specified read-and-write task suited to the available small member wire-member (capability summarize, Read/Write tools)."
+                }
+              ]
+            },
+            "note": "Allocation v1 was already accepted by this lead, and no leads are pending. I independently Read input.json: the challenge is f3a22fb882208cd37acb4b0e1905b918, there are 7 numbers, and the sum is 1575. I am delegating one small-member contract (write-summary) that covers team criteria 1-4 and validations 1-2. Its evidence checks cover every child criterion and validation index."
+          },
+          "proposal_sha256": "d724eab74e26de34cc519ea0090409486027f775fd0d3ea644903be33818924e",
+          "proposal_path": "<local-path>",
+          "contract_token": "910f29519c63a1b29d8b7cc6fd6cc78e23bbe13d92d58570e30e4bc75b071385",
+          "protocol_version": 1
+        }
+      }
+    ]
+  },
+  "proposal": {
+    "attempt_id": "32e20ef3551f40278b9c22bdc00154bb",
+    "action": "lead-cycle",
+    "arguments": {
+      "team": "summary-team"
+    },
+    "note": "CTO re-Read actual input.json: challenge f3a22fb882208cd37acb4b0e1905b918, 7 numbers, integer sum 1575 (242+464+90+362+63+468-114). wire-lead accepted allocation v1 (sha256 c1864f68...5c0b) with no conflicts, and no leads are pending. summary.txt is still missing and the team has not submitted. Routing a second bounded lead-cycle to summary-team. In it, the lead delegates to one small member, who Reads input.json and Writes summary.txt. The lead then executes and reviews the member independently by Reading input.json and the actual summary.txt, and submits a team inspection. The CTO will then independently Read input.json and summary.txt before it evaluates."
+  }
+}

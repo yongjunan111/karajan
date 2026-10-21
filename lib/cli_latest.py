@@ -48,8 +48,15 @@ def require_latest(identity,provider='codex'):
     except Exception as exc:raise ValueError('Official latest verification unavailable; offline execution blocked') from exc
 
 
-def preflight_cli(binary,provider='codex',expected_identity=None):
+def preflight_cli(binary,provider='codex',expected_identity=None, *, mode='official_latest', pinned_context=None):
     """Shared gate for one-shot adapters, dispatch and standalone launchers."""
+    if mode == 'pinned_readiness':
+        from .cli_pinned import PinnedContext
+        if not isinstance(pinned_context, PinnedContext):
+            raise ValueError('Explicit adapter-bound pinned context required')
+        return pinned_context.preflight(binary, provider, expected_identity)
+    if mode != 'official_latest' or pinned_context is not None:
+        raise ValueError('Conflicting or unsupported CLI gate mode; no fallback')
     from .cli_preflight import inspect_cli
     identity=inspect_cli(binary,provider)
     if expected_identity is not None and identity!=expected_identity:

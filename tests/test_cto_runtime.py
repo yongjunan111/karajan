@@ -142,8 +142,9 @@ def test_paths_and_check_coverage_fail_closed(orch_state, tmp_path):
     h = task(tmp_path)
     with pytest.raises(ValueError):
         runtime.set_checks(h, 'reviewer-a', [{'path': '../escape', 'contains': 'x', 'criterion': 1, 'validation': 1}])
-    with pytest.raises(ValueError, match='Missing validation'):
+    with pytest.raises(ValueError, match='Missing evidence checks; validation: 1') as missing:
         runtime.set_checks(h, 'reviewer-a', [{'path': 'fixture.txt', 'contains': 'x', 'criterion': 1}])
+    assert missing.value.diagnostics['missing_requirements']['validation'][0]['index']==1
     (tmp_path / 'fixture.txt').symlink_to(tmp_path / 'outside')
     runtime.execute(h, ClaimedSuccess())
     with pytest.raises(ValueError, match='symlink'):

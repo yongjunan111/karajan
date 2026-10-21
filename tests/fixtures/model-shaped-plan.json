@@ -1,0 +1,173 @@
+{
+  "provenance": "Offline regression fixture adapted from the actual cp27 CTO third proposal; ID/cwd/route labels substituted and invalid interface ID repaired. Not a new model execution or authoring quality claim.",
+  "goal": {
+    "acceptance_criteria": [
+      "T01: select then report from an input JSON array of title, url and published_at, with no network collection and only the standard library.",
+      "T02: a valid record has a non-empty string title, an absolute HTTP(S) URL and an ISO8601 published_at string with a timezone; invalid records are skipped.",
+      "T03: URL identifier: lowercase scheme and host, remove the fragment, drop query keys that start with the literal, case-sensitive prefix utm_, sort the remaining query pairs, keep path case, and turn an empty path into /.",
+      "T04: for the same identifier keep the record with the latest published_at, and the earliest input record on a time tie; order different identifiers newest first, with ties broken by identifier in lexicographic order.",
+      "T05: select_articles(records, limit=5) returns {articles, rejected, duplicates}, where rejected is the invalid count and duplicates is valid count minus unique valid URL count, both counted before limit is applied.",
+      "T06: articles contain only title (trimmed), url (canonical identifier) and published_at (UTC ISO8601 with +00:00); the input is not mutated.",
+      "T07: limit must be an int >= 0 that is not a bool; any other value raises ValueError.",
+      "T08: render_report(selection) returns a deterministic Markdown string containing the heading # Articles, the numbered selected articles with title, URL and date, and the rejected and duplicates counts.",
+      "T09: python cli.py INPUT --json-output JSON --markdown-output MD creates the two new output files; an existing output exits 2 and is neither overwritten nor deleted; an invalid input array exits 2; the input file is not modified."
+    ],
+    "constraints": [
+      "Only selection.py, report.py and cli.py may change; task.json, test_public.py, sample_records.json, instructions-ko.txt and the role files are read-only.",
+      "Standard library only; no network, Git, install or credential changes.",
+      "Do not delete or overwrite existing files or outputs; use fresh output paths.",
+      "Implementation is delegated to small members; leads and the CTO only inspect and judge."
+    ],
+    "cwd": "<fixture-cwd>",
+    "description": "Complete selection.py, report.py and cli.py so that they meet task.json requirements T01-T09 (KJ-FA-ARTICLES-01-v1), using only the standard library and leaving the read-only inputs and tests unchanged.",
+    "integration_checks": [
+      {
+        "contains": "import",
+        "criterion": 1,
+        "path": "selection.py",
+        "team": "dev"
+      },
+      {
+        "contains": "published_at",
+        "criterion": 2,
+        "path": "selection.py",
+        "team": "dev"
+      },
+      {
+        "contains": "utm_",
+        "criterion": 3,
+        "path": "selection.py",
+        "team": "dev"
+      },
+      {
+        "contains": "sort",
+        "criterion": 4,
+        "path": "selection.py",
+        "team": "dev"
+      },
+      {
+        "contains": "def select_articles",
+        "criterion": 5,
+        "path": "selection.py",
+        "team": "dev"
+      },
+      {
+        "contains": "+00:00",
+        "criterion": 6,
+        "path": "selection.py",
+        "team": "dev"
+      },
+      {
+        "contains": "ValueError",
+        "criterion": 7,
+        "path": "selection.py",
+        "team": "dev"
+      },
+      {
+        "contains": "def render_report",
+        "criterion": 8,
+        "path": "report.py",
+        "team": "design"
+      },
+      {
+        "contains": "--json-output",
+        "criterion": 9,
+        "path": "cli.py",
+        "team": "design"
+      }
+    ],
+    "interfaces": [
+      {
+        "consumers": [
+          "design"
+        ],
+        "contract": "selection.select_articles(records: list, limit: int = 5) -> dict with keys articles (list of dicts with exactly title, url and published_at, all strings, published_at in UTC with +00:00), rejected (int) and duplicates (int); raises ValueError for an invalid limit; the input is never mutated.",
+        "name": "select-articles",
+        "owner": "dev"
+      }
+    ],
+    "invariants": [
+      "Inputs are never mutated.",
+      "Output is deterministic for identical input."
+    ],
+    "non_goals": [
+      "userinfo, IDN or default-port equivalence.",
+      "Percent-encoding canonicalisation beyond ordinary query pairs."
+    ],
+    "request_id": "demo",
+    "scope": "Article selection, Markdown report and CLI in the solver-visible workspace.",
+    "teams": [
+      {
+        "acceptance_criteria": [
+          "selection.py uses only the standard library and performs no network access (T01).",
+          "selection.py implements T02 validation and skips invalid records (title, url and published_at must be strings).",
+          "selection.py implements the T03 URL identifier canonicalisation.",
+          "selection.py implements T04 dedup (latest wins, earliest input on a tie) and ordering (newest first, then identifier).",
+          "select_articles(records, limit=5) returns {articles, rejected, duplicates} per T05 and T06 without mutating the input.",
+          "An invalid limit (bool, negative or non-int) raises ValueError per T07."
+        ],
+        "capabilities": [
+          "dev"
+        ],
+        "constraints": [
+          "Edit only selection.py; standard library only."
+        ],
+        "covers_goal": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7
+        ],
+        "depends_on": [],
+        "description": "Selection core: record validation, URL canonicalisation, dedup and ordering, and the select_articles API in selection.py.",
+        "id": "dev",
+        "owned_files": [
+          "selection.py"
+        ],
+        "scope": "selection.py only.",
+        "validation": [
+          "The fixed MCP public_test passes for the selection-related tests on the current selection.py version.",
+          "The lead directly inspects selection.py against T01-T07 with source references."
+        ]
+      },
+      {
+        "acceptance_criteria": [
+          "report.py render_report(selection) returns deterministic Markdown with # Articles, the numbered articles with title, URL and date, and the rejected and duplicates counts per T08.",
+          "cli.py accepts INPUT --json-output JSON --markdown-output MD, writes the select_articles JSON and the render_report Markdown to new files, and exits 0.",
+          "cli.py exits 2 without overwriting or deleting anything when an output already exists, exits 2 on an invalid input array, and never modifies the input."
+        ],
+        "capabilities": [
+          "design"
+        ],
+        "constraints": [
+          "Edit only report.py and cli.py; standard library only; do not reimplement selection logic, import select_articles instead."
+        ],
+        "covers_goal": [
+          8,
+          9
+        ],
+        "depends_on": [
+          "dev"
+        ],
+        "description": "Presentation and entry point: render_report in report.py and the CLI in cli.py, consuming select_articles from selection.py.",
+        "id": "design",
+        "owned_files": [
+          "report.py",
+          "cli.py"
+        ],
+        "scope": "report.py and cli.py only.",
+        "validation": [
+          "The fixed MCP integration_test (sample CLI run to fresh output paths) succeeds on the current report.py and cli.py.",
+          "The fixed MCP public_test passes for the report and CLI tests; the lead directly inspects T08 and T09 with source references."
+        ]
+      }
+    ],
+    "validation": [
+      "python3 -B -m unittest -v test_public passes, run through the fixed MCP public_test.",
+      "python3 -B cli.py sample_records.json --json-output <new path> --markdown-output <new path> succeeds through the fixed MCP integration_test and produces the JSON and Markdown outputs."
+    ]
+  }
+}

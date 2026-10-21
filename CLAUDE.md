@@ -2,7 +2,7 @@
 
 ## Required product reading
 
-Read [AGENTS.md](AGENTS.md), [기획서](docs/기획서.md) and [요구사항 정의서](docs/요구사항정의서.md) before planning or changing Karajan. Explicit user instructions have precedence. The plan owns product purpose; the requirements own behavior and acceptance IDs; this guide and runtime documentation describe supporting boundaries. Code/state remain the truth of what is actually implemented, not proof that the intended product is complete.
+Read [AGENTS.md](AGENTS.md), [기획서](docs/기획서.md) and [요구사항 정의서](docs/요구사항정의서.md) before planning or changing Karajan. Explicit user instructions have precedence. The plan owns product purpose; [KJ-GATE-001](docs/요구사항정의서.md#project-first-acceptance) is the single authoritative project-wide workflow and first acceptance gate, with KJ-AC-001~008 evidence requirements. This guide and runtime documentation describe supporting boundaries. Do not claim cost/speed/quality superiority as project acceptance before the functioning full workflow and linked Rooms pass that gate. Rooms have always been mandatory; documenting requirements does not implement them. Reallocation must be accurate and clear about ownership, scope, interfaces and dependencies, resolve actual conflicts, and be independently confirmed by affected leads. Requesting again is a conditional mechanism only when problems remain, subject to separate operational limits; repetition counts are not goals or achievements, and unresolved scope cannot silently become accepted. Apply the [mandatory independent review standard](docs/요구사항정의서.md#mandatory-independent-review) on every applicable normal path, even without defects; accepting without rework still requires performed review and recorded evidence. Skipped review or rubber-stamp approval fails acceptance. Code/state remain the truth of what is actually implemented, not proof that the intended product is complete.
 
 Karajan's intended organization is CTO → team leads with strong judgment → smaller execution workers. Team leads delegate, evaluate and require rework; CTO integrates multiple team results and may send work back to teams. Team rooms and the overall room form linked public work trajectories. A single-worker/provider adapter is a reusable execution component, not the complete product. Scoped hierarchical control now connects real member handoffs, internal lead evaluation, CTO integration/rework and linked room events through `orchctl org`. `orchctl host` sends scoped planning/judgment contracts through the existing WorkerAdapter; validated CTO outputs can invoke bounded lead cycles, which delegate to member adapters. Models author judgments; core validates/applies actions. Only authored mock outputs and provider subprocess mocks were exercised; live semantic quality remains unverified. Report requirement-specific evidence and gaps.
 
@@ -424,7 +424,9 @@ If the answer is mostly no, do not build it yet.
 
 ## Success Criteria
 
-Karajan is succeeding when:
+The following leaf/core checks support implementation. Project-wide completion is governed by [KJ-GATE-001](docs/요구사항정의서.md#project-first-acceptance); this list does not replace its full workflow evidence.
+
+The supporting core flow succeeds when:
 
 - a new task can be converted into a structured handoff with acceptance criteria
 - a worker can be assigned without relying on a specific chat transport
@@ -436,6 +438,8 @@ Karajan is succeeding when:
 - live operating state can live outside the product repository
 
 ## Revision Roadmap
+
+The revision milestones below describe component evolution and do not certify the project-wide first acceptance gate.
 
 Revision 1 is complete enough when:
 
@@ -509,7 +513,7 @@ magical agent demo.
 
 For a new contributor:
 
-1. Read this file for product boundaries.
+1. Read [AGENTS.md](AGENTS.md), the plan and [KJ-GATE-001](docs/요구사항정의서.md#project-first-acceptance) for project purpose, workflow and evidence; then read this file for supporting boundaries.
 2. Run the CLI/YAML quickstart without Telegram, tmux, or Claude Code.
 3. Inspect the state root layout.
 4. Only then inspect the tmux + Claude Code reference runtime.

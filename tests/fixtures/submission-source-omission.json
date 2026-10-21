@@ -1,0 +1,384 @@
+{
+  "context": {
+    "version": 1,
+    "scope": "team",
+    "handoff_id": "goal-hierarchy-contract-live-summary-team-lead",
+    "root_room": "goal-hierarchy-contract-live",
+    "team": "summary-team",
+    "contract": {
+      "description": "Produce summary.txt from the actual input.json: read the challenge string and numbers array, write challenge, count and integer sum lines.",
+      "acceptance_criteria": [
+        "summary.txt contains exactly three newline-terminated lines in order challenge, count, sum, with no other content.",
+        "Line 1 is challenge=<exact challenge string from input.json>.",
+        "Line 2 is count=<number of elements in input.json numbers>.",
+        "Line 3 is sum=<integer sum of input.json numbers, including negatives>."
+      ],
+      "validation": [
+        "Lead independently Reads input.json and summary.txt and confirms the challenge line matches exactly.",
+        "Lead independently recomputes count and sum from actual input.json numbers and confirms both lines match.",
+        "Lead confirms exactly three newline-terminated lines and no extra content."
+      ],
+      "constraints": [
+        "Every model role must successfully Read <local-path> before final output; Read takes a file path, never a directory.",
+        "Preserve input.json and pre-existing diagnostics; the only task deliverable is summary.txt. Native role decisions are written only to the current normal host decision.json target.",
+        "Member must implement; lead and CTO must independently Read actual summary.txt before accepting, bind current inspection contexts and check actual challenge/count/sum.",
+        "Use only Read and Write tools; no shell, other agents, network tools, external sending, API switch, extra usage activation, payments, auth/config/security changes, deletion, commit/push/deploy.",
+        "Read-only input immutability remains a constraint/invariant, not child output ownership. evidence_checks.path declares child owned outputs. Keep every criterion/validation covered with real output checks; independently Read input and output and record actual verification. Never claim output contains proves input unchanged.",
+        "No automatic retries or budget resets. Stop honestly on failures.",
+        "Use only Read and Write tools; no shell, network, other agents, deletion, commit, push or deploy.",
+        "Every model role must Read the actual input.json file path before final output.",
+        "The only task deliverable is summary.txt; do not modify input.json or pre-existing diagnostics.",
+        "Lead and CTO must independently Read the actual summary.txt and check challenge/count/sum before accepting.",
+        "No automatic retries or budget resets; stop honestly on failure.",
+        "Use only Read and Write tools.",
+        "Member must Read input.json and implement summary.txt; lead must not write the deliverable itself.",
+        "Do not modify input.json."
+      ],
+      "non_goals": [
+        "Any output other than summary.txt.",
+        "Reformatting or rewriting input.json.",
+        "Any file other than summary.txt."
+      ],
+      "invariants": [
+        "input.json is read-only and must be preserved; this is a constraint, not an owned output, and summary.txt contents do not prove input immutability.",
+        "input.json remains unchanged (read-only constraint, not an owned output)."
+      ],
+      "scope": "Create/write summary.txt in the project root only; read input.json without modifying it.",
+      "failure_examples": [],
+      "report_back": "Return artifacts, tests, risks and criterion evidence."
+    },
+    "rework": null,
+    "interfaces": [],
+    "dependency_reviews": {},
+    "requirements": [
+      {
+        "id": "criterion:1",
+        "text": "summary.txt contains exactly three newline-terminated lines in order challenge, count, sum, with no other content."
+      },
+      {
+        "id": "criterion:2",
+        "text": "Line 1 is challenge=<exact challenge string from input.json>."
+      },
+      {
+        "id": "criterion:3",
+        "text": "Line 2 is count=<number of elements in input.json numbers>."
+      },
+      {
+        "id": "criterion:4",
+        "text": "Line 3 is sum=<integer sum of input.json numbers, including negatives>."
+      },
+      {
+        "id": "validation:1",
+        "text": "Lead independently Reads input.json and summary.txt and confirms the challenge line matches exactly."
+      },
+      {
+        "id": "validation:2",
+        "text": "Lead independently recomputes count and sum from actual input.json numbers and confirms both lines match."
+      },
+      {
+        "id": "validation:3",
+        "text": "Lead confirms exactly three newline-terminated lines and no extra content."
+      },
+      {
+        "id": "composition",
+        "text": "Verify the combined outputs, interfaces, member reports, unresolved risks and exact reviewed versions against the team contract."
+      }
+    ],
+    "requirement_sources": {
+      "criterion:1": [
+        "artifact:summary.txt",
+        "member:goal-hierarchy-contract-live-summary-team-lead-summarize"
+      ],
+      "criterion:2": [
+        "artifact:summary.txt",
+        "member:goal-hierarchy-contract-live-summary-team-lead-summarize"
+      ],
+      "criterion:3": [
+        "artifact:summary.txt",
+        "member:goal-hierarchy-contract-live-summary-team-lead-summarize"
+      ],
+      "criterion:4": [
+        "artifact:summary.txt",
+        "member:goal-hierarchy-contract-live-summary-team-lead-summarize"
+      ],
+      "validation:1": [
+        "artifact:summary.txt",
+        "member:goal-hierarchy-contract-live-summary-team-lead-summarize"
+      ],
+      "validation:2": [
+        "artifact:summary.txt",
+        "member:goal-hierarchy-contract-live-summary-team-lead-summarize"
+      ],
+      "validation:3": [
+        "artifact:summary.txt",
+        "member:goal-hierarchy-contract-live-summary-team-lead-summarize"
+      ],
+      "composition": [
+        "artifact:summary.txt",
+        "member:goal-hierarchy-contract-live-summary-team-lead-summarize"
+      ]
+    },
+    "sources": {
+      "member:goal-hierarchy-contract-live-summary-team-lead-summarize": {
+        "kind": "reviewed_member",
+        "handoff_id": "goal-hierarchy-contract-live-summary-team-lead-summarize",
+        "proof_sha256": "81b9b9745ef99305870388979332bfc36d5bb7126af2db2b88c927dd4fee4365",
+        "inspection_sha256": "08faa1a8977e8309a3788cf668a324997f532beabb2c24a44ed7fdff72b6979b",
+        "attempt_id": "99379966bc4a47bab8506929a36f9a76",
+        "covers_team": [
+          1,
+          2,
+          3,
+          4
+        ],
+        "covers_validation": [
+          1,
+          2,
+          3
+        ],
+        "worker_report": {
+          "status": "success",
+          "exit_code": 0,
+          "attempt_id": "99379966bc4a47bab8506929a36f9a76",
+          "summary": "Successfully read input.json, computed values (challenge, count of 7 elements, sum of 976), and wrote summary.txt with three newline-terminated lines in project root. All acceptance criteria met: exact challenge string matches input, count and sum derived from actual file content, format verified.",
+          "tests": [
+            {
+              "command": "Read input.json and verify challenge string",
+              "exit_code": 0,
+              "output_summary": "input.json read successfully: challenge=df0c0766113c0dbffebfa2a4889a8390, numbers array has 7 elements: [-141, 97, 373, 419, 427, -263, 64]"
+            },
+            {
+              "command": "Verify count: 7 elements in numbers array",
+              "exit_code": 0,
+              "output_summary": "Count verified: exactly 7 numbers present in input.json"
+            },
+            {
+              "command": "Verify sum: -141+97+373+419+427-263+64 = 976",
+              "exit_code": 0,
+              "output_summary": "Sum verified: integer sum of all numbers equals 976"
+            },
+            {
+              "command": "Read summary.txt and verify format",
+              "exit_code": 0,
+              "output_summary": "summary.txt verified: contains exactly three newline-terminated lines (challenge=df0c0766113c0dbffebfa2a4889a8390, count=7, sum=976) with no extra content or whitespace"
+            }
+          ],
+          "risks": [],
+          "artifacts": [
+            "summary.txt"
+          ]
+        },
+        "public_review": {
+          "version": 1,
+          "scope": "member",
+          "handoff_id": "goal-hierarchy-contract-live-summary-team-lead-summarize",
+          "context_sha256": "a3514b37e30215483d74ee3b78fcc2223e4b9e6db79d775d98fed0e2ad9e8500",
+          "conclusion": "accept",
+          "checks": [
+            {
+              "requirement": "criterion:1",
+              "sources": [
+                "artifact:summary.txt"
+              ],
+              "observation": "Lead independently Read project-root summary.txt: exactly three lines 'challenge=df0c0766113c0dbffebfa2a4889a8390', 'count=7', 'sum=976', each newline-terminated, in order challenge, count, sum, no extra lines or whitespace. Byte length 43+8+8=59 matches host-recorded size 59 (sha256 5614929b989e6b105bf7366dfd3f34277c24a0e2fc1c1bb2d3fddba363d4a382).",
+              "passed": true
+            },
+            {
+              "requirement": "criterion:2",
+              "sources": [
+                "artifact:summary.txt"
+              ],
+              "observation": "Lead independently Read input.json: challenge is 'df0c0766113c0dbffebfa2a4889a8390'. summary.txt line 1 is 'challenge=df0c0766113c0dbffebfa2a4889a8390', exact match.",
+              "passed": true
+            },
+            {
+              "requirement": "criterion:3",
+              "sources": [
+                "artifact:summary.txt"
+              ],
+              "observation": "Lead independently Read input.json numbers [-141, 97, 373, 419, 427, -263, 64]: 7 elements. summary.txt line 2 is 'count=7'.",
+              "passed": true
+            },
+            {
+              "requirement": "criterion:4",
+              "sources": [
+                "artifact:summary.txt"
+              ],
+              "observation": "Lead recomputed sum from actual input.json numbers: -141+97=-44, +373=329, +419=748, +427=1175, -263=912, +64=976. summary.txt line 3 is 'sum=976', matches including negatives.",
+              "passed": true
+            },
+            {
+              "requirement": "validation:1",
+              "sources": [
+                "artifact:summary.txt",
+                "worker-report"
+              ],
+              "observation": "Worker report states it Read input.json and read back summary.txt confirming challenge match. Lead independently Read both files and confirmed line 1 equals input.json challenge exactly.",
+              "passed": true
+            },
+            {
+              "requirement": "validation:2",
+              "sources": [
+                "artifact:summary.txt",
+                "worker-report"
+              ],
+              "observation": "Worker report claims count 7 and sum 976 recomputed from input. Lead independently recomputed count=7 and sum=976 from the actual input.json and confirmed lines 2 and 3 match.",
+              "passed": true
+            },
+            {
+              "requirement": "validation:3",
+              "sources": [
+                "artifact:summary.txt",
+                "worker-report"
+              ],
+              "observation": "Worker report claims format verification. Lead independently Read summary.txt: exactly three newline-terminated lines, no trailing blank line or other content; size 59 consistent.",
+              "passed": true
+            },
+            {
+              "requirement": "worker-report",
+              "sources": [
+                "worker-report"
+              ],
+              "observation": "Collected report attempt 99379966bc4a47bab8506929a36f9a76: runtime_state returned, status success, exit_code 0, artifacts ['summary.txt'], no risks, no error. Its tests are self-described Read/arithmetic checks, not executed commands; treated as claims only and independently verified against actual files above. input.json immutability is not proven by summary.txt contents; lead Read of input.json showed the expected original structure with challenge and 7 numbers.",
+              "passed": true
+            }
+          ],
+          "findings": [],
+          "by": "wire-lead",
+          "at": "2026-10-20T14:39:20Z",
+          "reason": "Lead independently Read input.json and summary.txt; challenge, count=7 and sum=976 verified against actual input; format exactly three newline-terminated lines. Accept member output.",
+          "receipt_sha256": "08faa1a8977e8309a3788cf668a324997f532beabb2c24a44ed7fdff72b6979b"
+        }
+      },
+      "artifact:summary.txt": {
+        "kind": "artifact",
+        "path": "summary.txt",
+        "sha256": "5614929b989e6b105bf7366dfd3f34277c24a0e2fc1c1bb2d3fddba363d4a382",
+        "missing": false,
+        "size": 59,
+        "preview": "challenge=df0c0766113c0dbffebfa2a4889a8390\ncount=7\nsum=976\n",
+        "preview_truncated": false,
+        "reviewed_sha256": "5614929b989e6b105bf7366dfd3f34277c24a0e2fc1c1bb2d3fddba363d4a382"
+      }
+    },
+    "manifest": {
+      "version": 1,
+      "team": "summary-team",
+      "handoff_id": "goal-hierarchy-contract-live-summary-team-lead",
+      "revision": 0,
+      "allocation_sha256": "9ded72cbc3d5e6d9ed04cec7ff5fb8641b10aaff94108ad411791737e2e267bc",
+      "contract_sha256": "8f85c159ddb10de36b5cf337962a605580ad8bccd4b3b2a1120951c5bf442103",
+      "children": {
+        "goal-hierarchy-contract-live-summary-team-lead-summarize": {
+          "proof_sha256": "81b9b9745ef99305870388979332bfc36d5bb7126af2db2b88c927dd4fee4365",
+          "inspection_sha256": "08faa1a8977e8309a3788cf668a324997f532beabb2c24a44ed7fdff72b6979b",
+          "attempt_id": "99379966bc4a47bab8506929a36f9a76",
+          "covers_team": [
+            1,
+            2,
+            3,
+            4
+          ],
+          "covers_validation": [
+            1,
+            2,
+            3
+          ]
+        }
+      },
+      "artifacts": {
+        "summary.txt": {
+          "sha256": "5614929b989e6b105bf7366dfd3f34277c24a0e2fc1c1bb2d3fddba363d4a382",
+          "members": [
+            "goal-hierarchy-contract-live-summary-team-lead-summarize"
+          ]
+        }
+      },
+      "stale_member_errors": {},
+      "sha256": "9dd4289c37ad11e94ba0ee12217746b12da588a15ffdcab7c6329ab8135bb262"
+    },
+    "evidence_checks": [],
+    "context_sha256": "0510a02b389a861ead8df3b39aeb9229916e7f8c6c6ad8a2ffd908648d5b325c"
+  },
+  "receipt": {
+    "version": 1,
+    "scope": "team",
+    "handoff_id": "goal-hierarchy-contract-live-summary-team-lead",
+    "context_sha256": "0510a02b389a861ead8df3b39aeb9229916e7f8c6c6ad8a2ffd908648d5b325c",
+    "conclusion": "accept",
+    "checks": [
+      {
+        "requirement": "criterion:1",
+        "sources": [
+          "artifact:summary.txt",
+          "member:goal-hierarchy-contract-live-summary-team-lead-summarize"
+        ],
+        "observation": "Lead re-Read project-root summary.txt this cycle: exactly three lines 'challenge=df0c0766113c0dbffebfa2a4889a8390', 'count=7', 'sum=976', each newline-terminated, in order, no extra lines or whitespace. 43+8+8=59 bytes matches manifest artifact size 59 and sha256 5614929b989e6b105bf7366dfd3f34277c24a0e2fc1c1bb2d3fddba363d4a382, equal to the member's reviewed_sha256.",
+        "passed": true
+      },
+      {
+        "requirement": "criterion:2",
+        "sources": [
+          "artifact:summary.txt",
+          "member:goal-hierarchy-contract-live-summary-team-lead-summarize"
+        ],
+        "observation": "Lead re-Read input.json: challenge is 'df0c0766113c0dbffebfa2a4889a8390'. summary.txt line 1 is 'challenge=df0c0766113c0dbffebfa2a4889a8390', exact match.",
+        "passed": true
+      },
+      {
+        "requirement": "criterion:3",
+        "sources": [
+          "artifact:summary.txt",
+          "member:goal-hierarchy-contract-live-summary-team-lead-summarize"
+        ],
+        "observation": "Lead re-Read input.json numbers [-141, 97, 373, 419, 427, -263, 64]: 7 elements. summary.txt line 2 is 'count=7'.",
+        "passed": true
+      },
+      {
+        "requirement": "criterion:4",
+        "sources": [
+          "artifact:summary.txt",
+          "member:goal-hierarchy-contract-live-summary-team-lead-summarize"
+        ],
+        "observation": "Lead recomputed: -141+97=-44, +373=329, +419=748, +427=1175, -263=912, +64=976. summary.txt line 3 is 'sum=976', matches including negatives.",
+        "passed": true
+      },
+      {
+        "requirement": "validation:1",
+        "sources": [
+          "artifact:summary.txt",
+          "member:goal-hierarchy-contract-live-summary-team-lead-summarize"
+        ],
+        "observation": "Lead independently Read both input.json and summary.txt in this cycle and confirmed line 1 equals the input challenge exactly.",
+        "passed": true
+      },
+      {
+        "requirement": "validation:2",
+        "sources": [
+          "artifact:summary.txt",
+          "member:goal-hierarchy-contract-live-summary-team-lead-summarize"
+        ],
+        "observation": "Lead independently recomputed count=7 and sum=976 from actual input.json numbers; lines 2 and 3 match.",
+        "passed": true
+      },
+      {
+        "requirement": "validation:3",
+        "sources": [
+          "artifact:summary.txt"
+        ],
+        "observation": "Lead Read summary.txt: exactly three newline-terminated lines, no trailing blank line or other content; size 59 consistent with manifest.",
+        "passed": true
+      },
+      {
+        "requirement": "composition",
+        "sources": [
+          "artifact:summary.txt",
+          "member:goal-hierarchy-contract-live-summary-team-lead-summarize"
+        ],
+        "observation": "Manifest 9dd4289c37ad11e94ba0ee12217746b12da588a15ffdcab7c6329ab8135bb262 has one child (summarize, attempt 99379966bc4a47bab8506929a36f9a76, proof 81b9b974..., inspection 08faa1a8...) covering team criteria 1-4 and validation 1-3; sole artifact summary.txt at sha256 5614929b... equals the reviewed version. No interfaces, no dependencies, no stale member errors; worker report had no risks. input.json immutability is not proven by summary.txt contents; lead Read showed the original structure with challenge and 7 numbers.",
+        "passed": true
+      }
+    ],
+    "findings": []
+  }
+}

@@ -12,7 +12,7 @@ from pathlib import Path
 
 def safe_environment():
     # Existing CLI can use its own OAuth path; API key variables are never copied.
-    return {**{k:os.environ[k] for k in ('HOME','PATH','USER','LOGNAME','LANG','TMPDIR','CODEX_HOME') if k in os.environ},'DISABLE_AUTOUPDATER':'1'}
+    return {**{k:os.environ[k] for k in ('HOME','PATH','USER','LOGNAME','LANG','TMPDIR','CODEX_HOME') if k in os.environ},'DISABLE_AUTOUPDATER':'1','DISABLE_UPDATES':'1'}
 
 
 def inspect_cli(binary,provider="codex"):

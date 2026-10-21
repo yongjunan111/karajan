@@ -717,7 +717,7 @@ def test_f1_dirfd_adversarial_reviews_root_symlinked_blocks(tmp_root, tmp_path):
     # Remove the legitimate adversarial-reviews dir, plant symlink in its place
     adv_reviews = tmp_root / ".orchestrator" / "runtime" / "adversarial-reviews"
     import shutil
-    shutil.rmtree(str(adv_reviews))
+    __import__('os').rename(str(adv_reviews), str(adv_reviews)+'-preserved-'+__import__('uuid').uuid4().hex)
     adv_reviews.symlink_to(outside)
 
     body_file = _make_body_file(tmp_path)
@@ -1261,7 +1261,7 @@ def _plant_adv_reviews_symlink(tmp_root, outside_dir):
     import shutil
     adv_reviews = tmp_root / ".orchestrator" / "runtime" / "adversarial-reviews"
     if adv_reviews.is_dir() and not adv_reviews.is_symlink():
-        shutil.rmtree(str(adv_reviews))
+        __import__('os').rename(str(adv_reviews), str(adv_reviews)+'-preserved-'+__import__('uuid').uuid4().hex)
     elif adv_reviews.exists() or adv_reviews.is_symlink():
         adv_reviews.unlink()
     adv_reviews.symlink_to(outside_dir)

@@ -52,6 +52,9 @@ def _contract_snapshot(state, room_state):
         "must_address": rework.get("must_address") or [],
         "room_contract_revision": context.get("contract_revision", 0),
     }
+    from .fixed_check_conditions import FIELD, declarations
+    if FIELD in task:
+        snapshot[FIELD] = declarations(task)
     for key in ("validation", "task_acceptance", "room_acceptance", "must_address"):
         items = snapshot[key]
         if not isinstance(items, list) or any(not isinstance(item, str) or not item.strip() for item in items):
@@ -1447,7 +1450,7 @@ def cmd_handoff_approve(args):
 
     from .hierarchy import require_team_approval
     try:
-        require_team_approval(handoff_state, reviewer)
+        hierarchical_review = require_team_approval(handoff_state, reviewer)
     except ValueError as exc:
         _reject(str(exc))
     _check_contract_evidence(handoff_state, room_state)
@@ -1559,7 +1562,9 @@ def cmd_handoff_approve(args):
                 sys.exit(1)
 
         # 5) Adversarial review artifact
-        artifact = _find_valid_adversarial_review(handoff_id, handoff_state)
+        # Hierarchical approval consumes the real independent overall receipt.
+        # Standalone delegated work retains its existing adversarial artifact gate.
+        artifact = hierarchical_review or _find_valid_adversarial_review(handoff_id, handoff_state)
         if not artifact:
             print(
                 "Error: Cannot approve — missing: adversarial review — "
@@ -1672,9 +1677,22 @@ def cmd_handoff_rework(args):
     except ValueError as exc:
         _reject(str(exc))
     inherited_policy = _execution_policy(source_state)
+    from . import fixed_check_conditions as fixed
+    try:
+        if fixed.FIELD not in source_task and 'fixed_check_conditions_sha256' in source_state.get('execution', {}):
+            raise ValueError('Fixed-check seal without its declaration; preserve the original contract')
+        fixed.require_seal(source_task, source_state.get('execution', {}).get('fixed_check_conditions_sha256'))
+    except ValueError as exc:
+        _reject(str(exc))
     cto = inherited_policy.get("cto")
     if cto is not None:
-        if cto["rework_depth"] >= cto["limits"]["max_reworks"]:
+        from .budget_policy import overall
+        hierarchical=inherited_policy.get('hierarchy')
+        root_policy={}
+        if hierarchical:
+            from . import hierarchy as org
+            root_policy=org._root(hierarchical['root'])[1]['policy']
+        if not (hierarchical and overall(root_policy)) and cto["rework_depth"] >= cto["limits"]["max_reworks"]:
             _reject("CTO rework budget exhausted; user decision required")
         if source_state.get("rework_children"):
             _reject("CTO rework already exists; resume the recorded child")
@@ -1780,6 +1798,8 @@ def cmd_handoff_rework(args):
         },
     }
 
+    if fixed.FIELD in source_task:
+        new_state['task'][fixed.FIELD] = copy.deepcopy(source_task[fixed.FIELD])
     storage.write_state(storage.handoff_path(rework_id), new_state)
     if cto is not None or source_state.get("execution", {}).get("hierarchy"):
         source_state["rework_children"] = [rework_id]

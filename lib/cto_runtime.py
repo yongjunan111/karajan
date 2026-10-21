@@ -86,6 +86,12 @@ def adapter_from_config(config=None, *, allow_live=False):
     raise ValueError('Unsupported/disabled adapter kind')
 
 
+class ContractValidationError(ValueError):
+    def __init__(self,message,diagnostics):
+        super().__init__(message)
+        self.diagnostics=diagnostics
+
+
 def validate_checks(checks, criteria, validations):
     if not isinstance(checks, list) or not checks:
         raise ValueError('evidence_checks must cover every criterion and validation')
@@ -111,9 +117,15 @@ def validate_checks(checks, criteria, validations):
                 if type(index) is not int or not 1 <= index <= len(items):
                     raise ValueError(f'{key} evidence index is out of range')
                 covered[key].add(index)
+    missing = [];missing_requirements={}
     for key, items in [('criterion', criteria), ('validation', validations)]:
-        if covered[key] != set(range(1, len(items) + 1)):
-            raise ValueError(f'Missing {key} evidence checks')
+        indices = sorted(set(range(1, len(items) + 1)) - covered[key])
+        if indices:
+            missing_requirements[key]=[{'index':i,'requirement':items[i-1]} for i in indices]
+            missing.append(f"{key}: " + ', '.join(f'{i} ({items[i-1]})' for i in indices))
+    if missing:
+        raise ContractValidationError('Missing evidence checks; ' + '; '.join(missing),
+            {'kind':'coverage','field_path':'evidence_checks','missing_requirements':missing_requirements})
     return copy.deepcopy(checks)
 
 
@@ -131,8 +143,12 @@ def execute(handoff_id, adapter=None, *, actor=None):
     # Disabled means no state change and no budget consumption.
     if isinstance(adapter, DisabledAdapter):
         raise ValueError('Worker adapter is disabled; no execution was attempted')
-    existing = _load(handoff_id)[2].get('runtime')
+    initial, _, initial_cto = _load(handoff_id)
+    existing = initial_cto.get('runtime')
     if existing:return {'status':'existing','runtime':existing}
+    if initial.get('execution',{}).get('hierarchy'):
+        from .hierarchy import require_strict_members
+        require_strict_members(initial['execution']['hierarchy']['root'])
     if hasattr(adapter,'preflight'):adapter.preflight()
     with storage.transaction():
         state, room, cto = _load(handoff_id)
@@ -153,7 +169,8 @@ def execute(handoff_id, adapter=None, *, actor=None):
         check_budget(state)
         attempt_id = uuid.uuid4().hex
         cto['runtime'] = {'state': 'started', 'attempt_id': attempt_id,
-                          'started_at': storage.now_iso(), 'preflight':copy.deepcopy(getattr(adapter,'identity',None))}
+                          'started_at': storage.now_iso(), 'preflight':copy.deepcopy(getattr(adapter,'identity',None)),
+                          'inspection_projection_version':2}
         reserve_dispatch(state, adapter_reservation=True)
         from .handoffs import cmd_handoff_claim
         cmd_handoff_claim(SimpleNamespace(handoff_id=handoff_id, by=state['handoff']['to']))
@@ -163,6 +180,8 @@ def execute(handoff_id, adapter=None, *, actor=None):
                  'remaining_seconds': max(0, int(cto['limits']['max_minutes'] * 60 -
                      (datetime.now(timezone.utc) - datetime.fromisoformat(cto['prepared_at'])).total_seconds()))}
     # A process death here leaves started; resume observes it and never re-executes.
+    budget_error = None
+    unproven_stop = None
     try:
         result = adapter.execute(order, attempt_id)
         if not isinstance(result, dict):
@@ -171,19 +190,39 @@ def execute(handoff_id, adapter=None, *, actor=None):
         yaml.safe_dump(result)
         failure = None if result.get('status') == 'success' and type(result.get('exit_code')) is int and result['exit_code'] == 0 else 'Worker returned failure or invalid exit status'
     except Exception as exc:
+        from .resource_budget import BudgetExhausted
+        budget_error = exc if isinstance(exc,BudgetExhausted) else None
+        # S11 (XR5): an adapter exception tagged stop_unproven means the owned
+        # process stop could not be proven. That is retained uncertainty: the
+        # attempt stays started, is never a failed/returned result, and the
+        # exception propagates so the runner ends without acceptance or retry.
+        unproven_stop = exc if getattr(exc, 'stop_unproven', False) is True else None
         result = None
         failure = f'{type(exc).__name__}: {exc}'
     with storage.transaction():
         state, room, cto = _load(handoff_id)
         if cto['runtime']['attempt_id'] != attempt_id or cto['runtime']['state'] != 'started':
             raise ValueError('Attempt changed during execution; result not applied')
-        cto['runtime'].update({'state': 'failed' if failure else 'returned',
-                               'result': result, 'error': failure, 'returned_at': storage.now_iso()})
+        if unproven_stop is not None:
+            cto['runtime'].update({'state': 'started', 'result': None, 'error': failure,
+                                   'stop_unproven': {'error': failure, 'observed_at': storage.now_iso(),
+                                                     'terminal_result': False, 'retry_permitted': False}})
+        else:
+            cto['runtime'].update({'state': 'failed' if failure else 'returned',
+                                   'result': result, 'error': failure, 'returned_at': storage.now_iso()})
         storage.write_state(storage.handoff_path(handoff_id), state)
         if state['execution'].get('hierarchy'):
             from .hierarchy import observe_member
             observe_member(state)
-        return copy.deepcopy(cto['runtime'])
+        if budget_error is not None:
+            cto['runtime']['budget_exhaustion']=copy.deepcopy(budget_error.details)
+            storage.write_state(storage.handoff_path(handoff_id),state)
+        collected=copy.deepcopy(cto['runtime'])
+    if budget_error is not None:
+        raise budget_error
+    if unproven_stop is not None:
+        raise unproven_stop
+    return collected
 
 
 def _inspect(state, room):
@@ -198,6 +237,16 @@ def _inspect(state, room):
     artifacts = result.get('artifacts')
     if not isinstance(artifacts, list) or any(not isinstance(x, str) for x in artifacts):
         raise ValueError('Worker must return artifact paths')
+    if state['execution'].get('hierarchy'):
+        from .hierarchy import _active, _allocation_module
+        marker,root,organization,team=_active(state)
+        _allocation_module().require_accepted(organization)
+        approved=set(marker['owned_files']) & set(team['owned_files'])
+        outside=sorted(set(artifacts)-approved)
+        if outside:
+            raise ValueError('Returned artifacts outside approved member ownership: '+', '.join(outside))
+        for path in artifacts:
+            artifact_path(room['context']['execution_cwd'],path)
     checks = validate_checks(cto.get('evidence_checks'), state['task']['acceptance_criteria'], state['task']['validation'])
     snapshot = _contract_snapshot(state, room)
     if snapshot['room_acceptance']:

@@ -1,4 +1,4 @@
-"""Opt-in one-shot Codex/Claude CLI workers. No auth access or provider fallback."""
+"""Opt-in one-shot CLI workers with explicit API or verified existing Max execution."""
 import json
 import os
 import signal
@@ -46,8 +46,36 @@ class CLIWorkerAdapter:
         self.model = config.get('model')
         if self.model is not None and (not isinstance(self.model, str) or not self.model or self.model.startswith('-')):
             raise ValueError('model must be a non-empty name')
+        from .execution_context import reference, max_environment
+        self.pinned_readiness = config.get('pinned_readiness')
+        self.cli_policy = config.get('cli_policy', 'pinned_readiness' if 'pinned_readiness' in config else 'official_latest')
+        if self.cli_policy not in ('official_latest', 'pinned_readiness'):
+            raise ValueError('cli_policy must be official_latest or pinned_readiness; no fallback')
+        if self.cli_policy == 'pinned_readiness' and (self.provider != 'claude' or self.pinned_readiness is None):
+            raise ValueError('Pinned mode requires Claude and explicit pinned_readiness')
+        if self.cli_policy == 'official_latest' and self.pinned_readiness is not None:
+            raise ValueError('Conflicting CLI policy and pinned_readiness')
+        if self.pinned_readiness is not None:
+            self.pinned_readiness = reference(self.pinned_readiness, 'pinned_readiness')
+        self.billing_mode = config.get('billing_mode', 'api')
+        if self.billing_mode not in ('api', 'oauth_max'):
+            raise ValueError('billing_mode must be api or oauth_max; no fallback')
+        self.oauth_route = config.get('oauth_route')
+        self.oauth_status_max_age = config.get('oauth_status_max_age_minutes', 60)
+        self.subscription_route = None
         self.budget = config.get('max_budget_usd')
-        if self.provider == 'claude':
+        if self.billing_mode == 'oauth_max':
+            if self.provider != 'claude' or 'max_budget_usd' in config:
+                raise ValueError('Max OAuth is Claude-only and has no API max_budget_usd field')
+            if self.pinned_readiness is None:
+                raise ValueError('Max OAuth requires explicit pinned_readiness')
+            self.oauth_route = reference(self.oauth_route, 'oauth_route')
+            if type(self.oauth_status_max_age) is not int or not 1 <= self.oauth_status_max_age <= 1440:
+                raise ValueError('oauth_status_max_age_minutes must be 1..1440')
+            max_environment(os.environ)
+        elif 'oauth_route' in config or 'oauth_status_max_age_minutes' in config:
+            raise ValueError('OAuth route fields require explicit oauth_max mode')
+        elif self.provider == 'claude':
             if type(self.budget) not in (int, float) or not 0 < self.budget <= 100:
                 raise ValueError('Claude requires explicit max_budget_usd in (0,100]')
         elif self.budget is not None:
@@ -56,10 +84,26 @@ class CLIWorkerAdapter:
         if not isinstance(self.tools, list) or any(not isinstance(x, str) or not x or x.startswith('-') for x in self.tools):
             raise ValueError('allowed_tools must be text tool patterns')
         if set(config) - {'kind', 'enabled', 'provider', 'binary', 'model', 'timeout_seconds',
-                          'max_budget_usd', 'allowed_tools','preflight_receipt','preflight_max_age_minutes'}:
+                          'max_budget_usd', 'allowed_tools','preflight_receipt','preflight_max_age_minutes',
+                          'pinned_readiness','billing_mode','oauth_route','oauth_status_max_age_minutes','cli_policy'}:
             raise ValueError('Unknown CLI option; arbitrary args/fallback/permission bypass are not supported')
 
     def preflight(self):
+        if self.cli_policy == 'pinned_readiness':
+            from .cli_pinned import configure_execution
+            from .cli_latest import preflight_cli
+            self.pin_context = configure_execution(self.pinned_readiness)
+            observed = preflight_cli(self.binary, self.provider, mode=self.cli_policy, pinned_context=self.pin_context)
+            self.identity = {'cli': observed['cli'], 'requested_model': self.model,
+                'model_catalog': 'not verified by Codex-specific preflight',
+                'subscription_observation': 'not performed', 'billing_mode': self.billing_mode,
+                **observed}
+            if self.billing_mode == 'oauth_max':
+                from .execution_context import max_route
+                self.subscription_route = max_route(self.oauth_route,
+                    observed['cli']['entrypoint_sha256'], self.oauth_status_max_age)
+                self.identity['subscription_observation'] = self.subscription_route
+            return self.identity
         if self.provider=='codex':
             from .cli_preflight import verify_receipt
             self.identity=verify_receipt(self.binary,self.model,self.preflight_receipt,self.preflight_max_age)
@@ -86,8 +130,9 @@ class CLIWorkerAdapter:
             command = [self.binary, '--print', '--output-format', 'json',
                        '--json-schema', json.dumps(RESULT_SCHEMA, separators=(',', ':')),
                        '--no-session-persistence', '--permission-mode', 'acceptEdits',
-                       '--permission-prompts', 'none', '--no-chrome',
-                       '--max-budget-usd', str(self.budget)]
+                       '--permission-prompts', 'none', '--no-chrome']
+            if self.billing_mode == 'api':
+                command += ['--max-budget-usd', str(self.budget)]
             if self.model:
                 command += ['--model', self.model]
             if self.tools:
@@ -124,9 +169,15 @@ class CLIWorkerAdapter:
                   'timeout_seconds': timeout, 'tests': [], 'risks': [],'preflight':self.identity}
         with open(paths['stdout'], 'w', encoding='utf-8') as out, open(paths['stderr'], 'w', encoding='utf-8') as err:
             try:
+                if self.billing_mode == 'oauth_max':
+                    from .execution_context import max_environment
+                    max_environment(os.environ)
+                if self.cli_policy == 'pinned_readiness':
+                    from .cli_pinned import check_environment
+                    check_environment({**os.environ, 'DISABLE_AUTOUPDATER':'1', 'DISABLE_UPDATES':'1'})
                 process = subprocess.Popen(command, cwd=work_order['cwd'], stdin=subprocess.PIPE,
                                            stdout=out, stderr=err, text=True, start_new_session=True,
-                                           env={**os.environ,'DISABLE_AUTOUPDATER':'1'} if self.provider=='claude' else None)
+                                           env={**os.environ,'DISABLE_AUTOUPDATER':'1','DISABLE_UPDATES':'1'} if self.provider=='claude' else None)
             except OSError as exc:
                 result['summary'] = f'CLI startup failed: {exc}'
                 return result
