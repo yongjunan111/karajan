@@ -4,6 +4,7 @@ Providers implement execute(work_order, attempt_id). CLI workers require explici
 opt-in; default execution remains disabled and no provider discovery occurs.
 """
 import copy
+from .hierarchy_sequence import HierarchyStopped
 import hashlib
 import os
 import sys
@@ -173,7 +174,7 @@ def execute(handoff_id, adapter=None, *, actor=None):
                           'inspection_projection_version':2}
         reserve_dispatch(state, adapter_reservation=True)
         from .handoffs import cmd_handoff_claim
-        cmd_handoff_claim(SimpleNamespace(handoff_id=handoff_id, by=state['handoff']['to']))
+        cmd_handoff_claim(SimpleNamespace(handoff_id=handoff_id, by=state['handoff']['to'], quiet=True))
         order = {'handoff_id': handoff_id, 'cwd': room['context']['execution_cwd'],
                  'peer': state['handoff']['to'], 'task': copy.deepcopy(state['task']),
                  'worker_profile': profile, 'execution': copy.deepcopy(state['execution']),
@@ -357,7 +358,7 @@ def cmd_task_report(args):
 def _command(call):
     try:
         result = call()
-    except (ValueError, OSError, yaml.YAMLError) as exc:
+    except (HierarchyStopped, ValueError, OSError, yaml.YAMLError) as exc:
         print(f'Error: {exc}', file=sys.stderr)
         return 2
     print(yaml.safe_dump(result, sort_keys=False))

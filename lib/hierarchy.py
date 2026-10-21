@@ -4,6 +4,7 @@ Agents own judgment and proposals; this module owns contracts, authority, budget
 current evidence and public work events. No private reasoning is collected.
 """
 import copy
+from .hierarchy_sequence import HierarchyStopped
 from contextvars import ContextVar
 from functools import wraps
 import hashlib
@@ -54,6 +55,7 @@ def _read(hid):
 
 def _root(rid):
     validate_slug(rid, 'root_room')
+    if not os.path.isfile(storage.room_state_path(rid)):raise ValueError('Unknown goal room: '+rid)
     state = storage.read_state(storage.room_state_path(rid))
     org = state.get('context', {}).get('organization')
     if not isinstance(org, dict):
@@ -841,7 +843,7 @@ def review_member(hid, by, accept, note, inspection=None):
             summary=('Recorded by runtime on behalf of '+state['handoff']['to']+' from attempt '+str(rt['attempt_id'])
                 +' after independent lead inspection '+reviewed['receipt_sha256'][:12]+' by '+by
                 +'; worker summary: '+(worker_summary if isinstance(worker_summary,str) and worker_summary.strip() else '(none)'))[:1000]
-            core.cmd_handoff_complete(Args(handoff_id=hid,by=state['handoff']['to'],summary=summary,
+            core.cmd_handoff_complete(Args(handoff_id=hid,by=state['handoff']['to'],summary=summary,quiet=True,
                 files=rt['result']['artifacts'],verifications=[r['path']+' sha256='+r['actual_sha256']+': host-observed public assertion passed' for r in proof['records']],
                 risks=rt['result'].get('risks') or [],**covers))
             state=_read(hid)
@@ -1476,7 +1478,7 @@ def cmd_org(args):
         elif action=='rework-team':result=rework_team(args.room,args.team,args.by)
         elif action=='brief':result=brief_team(args.room,args.team,args.by)
         elif action=='escalate':result=escalate(args.room,args.by,args.note,args.team)
-        elif action=='resume':result=resume_goal(args.room,args.by,args.note,payload)
+        elif action=='resume':result=resume_goal(args.room,args.by,args.note,payload,answer_to=getattr(args,'answer_to',None))
         elif action=='notifications':
             from .resource_reporting import pending
             result={'notifications':pending(args.room),'user_channel_delivery':'requires connected trusted host; pending is not delivered'}
@@ -1484,7 +1486,7 @@ def cmd_org(args):
         else:raise ValueError('Unknown hierarchy action')
         print(yaml.safe_dump(result,sort_keys=False,allow_unicode=True))
         return 2 if result.get('status')=='integration_failed' or result.get('state')=='failed' else 0
-    except (ValueError,OSError,KeyError,TypeError,yaml.YAMLError) as exc:
+    except (HierarchyStopped,ValueError,OSError,KeyError,TypeError,yaml.YAMLError) as exc:
         print('Error: '+str(exc),file=sys.stderr);return 2
 
 

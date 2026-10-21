@@ -1924,7 +1924,8 @@ def cmd_handoff_claim(args):
     room_id = state["handoff"]["room_id"]
     _log_transition(room_id, handoff_id, peer_id, "claimed", "", now)
 
-    print(f"Handoff '{handoff_id}' claimed by '{peer_id}'.")
+    if not getattr(args, 'quiet', False):
+        print(f"Handoff '{handoff_id}' claimed by '{peer_id}'.")
 
 
 # ---------------------------------------------------------------------------
@@ -2566,14 +2567,15 @@ def cmd_handoff_complete(args):
         extra_parts.append(f"{len(risks)} risk(s)")
     _log_transition(room_id, handoff_id, peer_id, "completed", " | ".join(extra_parts), now)
 
-    print(f"Handoff '{handoff_id}' completed by '{peer_id}'.")
-    print(f"  summary: {summary}")
-    if files:
-        print(f"  files:   {len(files)}")
-    if verifications:
-        print(f"  checks:  {len(verifications)}")
-    if risks:
-        print(f"  risks:   {len(risks)}")
+    if not getattr(args, 'quiet', False):
+        print(f"Handoff '{handoff_id}' completed by '{peer_id}'.")
+        print(f"  summary: {summary}")
+        if files:
+            print(f"  files:   {len(files)}")
+        if verifications:
+            print(f"  checks:  {len(verifications)}")
+        if risks:
+            print(f"  risks:   {len(risks)}")
 
 
 @storage.mutation

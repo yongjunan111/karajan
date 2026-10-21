@@ -4,6 +4,7 @@ No simulated reasoning, autonomous retry, raw tool execution, or provider routin
 is implemented here. A host explicitly requests each turn and its scoped action.
 """
 import copy
+from .hierarchy_sequence import HierarchyStopped
 import json
 import hashlib
 import os
@@ -892,5 +893,5 @@ def cmd_host(args):
         print(yaml.safe_dump(result,sort_keys=False,allow_unicode=True))
         terminal=result.get('turn',result)
         return 2 if terminal.get('state') in ('rejected','started','applying') or result.get('status')=='needs_user' else 0
-    except (ValueError,OSError,KeyError,TypeError,yaml.YAMLError) as exc:
+    except (HierarchyStopped,ValueError,OSError,KeyError,TypeError,yaml.YAMLError) as exc:
         print('Error: '+str(exc),file=sys.stderr);return 2

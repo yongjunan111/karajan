@@ -505,7 +505,7 @@ def build_parser() -> argparse.ArgumentParser:
     op = org_sub.add_parser("escalate")
     op.add_argument("room"); op.add_argument("--team"); op.add_argument("--by", required=True); op.add_argument("--note", required=True); op.set_defaults(func=cmd_org)
     op = org_sub.add_parser("resume")
-    op.add_argument("room"); op.add_argument("--by", required=True); op.add_argument("--note", required=True); op.add_argument("--file", help="Explicit current CTO approach review after a no-progress diagnostic"); op.set_defaults(func=cmd_org)
+    op.add_argument("room"); op.add_argument("--by", required=True); op.add_argument("--note", required=True); op.add_argument("--file", help="Explicit current CTO approach review after a no-progress diagnostic"); op.add_argument("--answer-to"); op.set_defaults(func=cmd_org)
     op = org_sub.add_parser("inspect-approach")
     op.add_argument("room"); op.add_argument("--by", required=True); op.set_defaults(func=cmd_org)
     op = org_sub.add_parser("notifications", help="Read durable budget facts/outbox; never invokes models or claims user receipt"); op.add_argument("room"); op.set_defaults(func=cmd_org)
