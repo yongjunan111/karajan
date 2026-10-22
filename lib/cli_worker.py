@@ -4,6 +4,8 @@ import os
 import signal
 import subprocess
 import tempfile
+import threading
+import time
 from pathlib import Path
 
 from . import storage
@@ -25,6 +27,81 @@ RESULT_SCHEMA = {
     },
     'required': ['attempt_id', 'status', 'summary', 'artifacts', 'tests', 'risks'],
 }
+
+
+# Fixed ps metadata launcher only; worker Popen still uses the current safety guard.
+_PS_POPEN = subprocess.Popen
+
+
+def _descendants(root_pid):
+    try:
+        with _PS_POPEN(['/bin/ps', '-axo', 'pid=,ppid=,pgid=,sess=,lstart='],
+                       stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True) as probe:
+            output, error = probe.communicate()
+        if probe.returncode or error:
+            return None
+        records = {}
+        for line in output.splitlines():
+            if not line.strip():
+                continue
+            pid, parent, group, session, started = line.split(None, 4)
+            records[int(pid)] = (int(parent), started.strip())
+    except (OSError, ValueError, TypeError):
+        return None
+    owned = {root_pid}
+    changed = True
+    while changed:
+        changed = False
+        for pid, (parent, started) in records.items():
+            if parent in owned and pid not in owned:
+                owned.add(pid)
+                changed = True
+    return {pid: records[pid][1] for pid in owned if pid != root_pid and pid in records}
+
+
+def _stop_descendants(seen):
+    if not seen:
+        return {'seen': 0, 'stopped': [], 'remaining': []}
+
+    def current():
+        try:
+            with _PS_POPEN(['/bin/ps', '-p', ','.join(str(p) for p in sorted(seen)),
+                            '-o', 'pid=,stat=,lstart='],
+                           stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True) as probe:
+                output, error = probe.communicate()
+            if probe.returncode not in (0, 1) or error:
+                return None
+            live = {}
+            for line in output.splitlines():
+                if not line.strip():
+                    continue
+                pid, state, started = line.split(None, 2)
+                pid = int(pid)
+                if pid in seen and started.strip() == seen[pid] and not state.startswith('Z'):
+                    live[pid] = started.strip()
+            return live
+        except (OSError, ValueError, TypeError):
+            return None
+
+    live = current()
+    if live is None:
+        return {'unavailable': True}
+    for sig in (signal.SIGTERM, signal.SIGKILL):
+        if not live:
+            break
+        for pid in sorted(live):
+            try:
+                os.kill(pid, sig)
+            except (ProcessLookupError, PermissionError):
+                pass
+        if sig == signal.SIGTERM:
+            time.sleep(2)
+        live = current()
+        if live is None:
+            return {'unavailable': True}
+    remaining = sorted(live)
+    return {'seen': len(seen), 'stopped': sorted(set(seen) - set(remaining)),
+            'remaining': remaining}
 
 
 class CLIWorkerAdapter:
@@ -181,10 +258,27 @@ class CLIWorkerAdapter:
             except OSError as exc:
                 result['summary'] = f'CLI startup failed: {exc}'
                 return result
+            seen = {}
+            observing_done = threading.Event()
+            observing_unavailable = threading.Event()
+
+            def observe():
+                while not observing_done.is_set():
+                    current = _descendants(process.pid)
+                    if current is None:
+                        observing_unavailable.set()
+                    else:
+                        seen.update(current)
+                    if observing_done.wait(2):
+                        break
+
+            observer = threading.Thread(target=observe, daemon=True)
+            observer.start()
+            timed_out = False
             try:
                 process.communicate(input=prompt, timeout=timeout)
             except subprocess.TimeoutExpired:
-                # Stop the process group and never start a fallback/retry.
+                # Keep the existing direct-group stop; never retry the worker.
                 try:
                     os.killpg(process.pid, signal.SIGTERM)
                 except ProcessLookupError:
@@ -197,16 +291,32 @@ class CLIWorkerAdapter:
                     except ProcessLookupError:
                         pass
                     process.communicate(timeout=5)
-                # Parent exit alone does not prove that child tools stopped.
                 try:
                     os.killpg(process.pid, signal.SIGKILL)
                 except ProcessLookupError:
                     pass
-                result.update(exit_code=124, summary='CLI timeout; process group stopped; no automatic retry', timed_out=True)
+                timed_out = True
+            finally:
+                observing_done.set()
+                observer.join()
+                descendants = ({'unavailable': True} if observing_unavailable.is_set()
+                               else _stop_descendants(seen))
+                result['descendants'] = descendants
+                if descendants.get('remaining'):
+                    error = RuntimeError('Owned descendant stop unproven')
+                    error.stop_unproven = True
+                    error.descendants = descendants
+                    raise error
+            summary_suffix = ('; descendant stop not verified'
+                              if descendants.get('unavailable') else '')
+            if timed_out:
+                stop_fact = ('descendant stop not verified' if descendants.get('unavailable')
+                             else 'descendants: '+str(len(descendants['stopped']))+' stopped, 0 remaining')
+                result.update(exit_code=124, summary='CLI timeout; process group stopped; '+stop_fact+'; no automatic retry', timed_out=True)
                 return result
             result['exit_code'] = process.returncode
         if process.returncode != 0:
-            result['summary'] = 'CLI exited unsuccessfully; inspect local logs; no fallback'
+            result['summary'] = 'CLI exited unsuccessfully; inspect local logs; no fallback'+summary_suffix
             return result
         try:
             source = directory / ('final.json' if self.provider == 'codex' else 'stdout.log')
@@ -234,9 +344,9 @@ class CLIWorkerAdapter:
                 raise ValueError('Test evidence is missing/invalid')
             if not isinstance(risks, list) or any(not isinstance(x, str) for x in risks):
                 raise ValueError('Risk list is missing/invalid')
-            result.update(status=payload['status'], summary=payload['summary'], artifacts=artifacts, tests=tests, risks=risks)
+            result.update(status=payload['status'], summary=payload['summary']+summary_suffix, artifacts=artifacts, tests=tests, risks=risks)
             if any(t['exit_code'] != 0 for t in tests) and result['status'] == 'success':
-                result.update(status='failed', summary='Worker claimed success despite failing test evidence')
+                result.update(status='failed', summary='Worker claimed success despite failing test evidence'+summary_suffix)
         except (ValueError, OSError, TypeError) as exc:
-            result.update(status='failed', summary=f'Invalid structured worker result: {exc}')
+            result.update(status='failed', summary=f'Invalid structured worker result: {exc}'+summary_suffix)
         return result
