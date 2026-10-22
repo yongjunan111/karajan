@@ -191,3 +191,28 @@ def test_planning_contract_exposes_capacity_without_transport_settings(orch_stat
     # Projection is only an outbound view; the execution declaration is retained.
     assert all('adapter' in a for a in host._read('demo')['policy']['actors'])
     assert host._read('demo')['dispatches'] == 0
+
+
+def test_capacity_guidance_is_static_only_in_planning_contract(orch_state, tmp_path):
+    request, static_policy = setup(tmp_path)
+    dynamic_policy = dict(
+        budget_mode='overall', failure_policy='strict',
+        limits=dict(max_dispatches=8, max_minutes=30, max_consecutive_failures=2),
+        options=dict(
+            judgment=dict(models=['fixture-judge'], efforts=['high'], tools=['Read']),
+            small=dict(models=['fixture-small'], efforts=['low'], tools=['Read'])),
+        cto_profile=dict(model='fixture-judge', effort='high', tools=['Read']))
+    for identity, policy, expected in [
+            ('static-guidance', static_policy, True),
+            ('dynamic-guidance', dynamic_policy, False)]:
+        scoped = {**request, 'request_id': identity}
+        inputs(tmp_path, scoped, policy)
+        prepared = prepare(tmp_path, 'host')
+        assert prepared.returncode == 0, prepared.stderr
+        result = cli(tmp_path, 'host', 'contract', identity, '--by', 'dot')
+        assert result.returncode == 0, result.stderr
+        contract = yaml.safe_load(result.stdout)
+        assert contract['role'] == 'planning'
+        present = any("Each team's capabilities must be a subset" in rule
+                      for rule in contract['rules'])
+        assert present is expected

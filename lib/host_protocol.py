@@ -529,7 +529,7 @@ def contract(sid,by,team=None):
         'observed_artifacts':_artifacts(state,team),'contract_token':_token(state),
         'allowed_actions':{k:{'required_arguments':sorted(v),'optional_arguments':sorted(optional_arguments(k))} for k,v in scoped_actions(scope,dynamic).items()},'output_schema':schema,
         'rules':['You own planning and judgment; never claim model quality from fixtures.',
-            *(["Each team's capabilities must be a subset of some lead actor's capabilities and each member task's capabilities a subset of some member actor's capabilities; actors are listed in context.policy_view."] if scope=='planning' else []),
+            *(["Each team's capabilities must be a subset of some lead actor's capabilities and each member task's capabilities a subset of some member actor's capabilities; actors are listed in context.policy_view."] if scope=='planning' and 'options' not in state['policy'] else []),
             'Native IDs, including interface names, use '+SLUG_CONSTRAINTS+'. Native validator pattern: '+_SLUG_RE.pattern+'. Interface IDs are separate from language symbols: use my-interface as an ID and describe my_interface in contract text.',
             'Goal integration_checks must cover every 1-based goal acceptance_criteria index; a nonempty list alone is insufficient. Multiple checks for one criterion are allowed. Every referenced path, including equals.path, must be owned by its referenced team.',
             'Every interface has an existing owner team and unique existing consumers other than its owner. Each consumer must declare depends_on containing the owner; dependencies must be acyclic. Do not declare a same-team interface as a cross-team consumer.',
