@@ -152,19 +152,46 @@ def generated_actor(organization, role, identity, selection, cwd):
     return _register_actor(organization['policy'], peer, role, capabilities, profile, cwd)
 
 
+def validate_actor_registry(policy):
+    if 'options' in policy:return
+    registry={p['id']:p for p in storage.read_state(storage.PEER_REGISTRY_PATH).get('peers') or []}
+    errors=[]
+    for actor in policy['actors']:
+        if not isinstance(actor,dict):raise ValueError('Actor must be a mapping')
+        name=actor.get('peer')
+        if not isinstance(name,str):continue
+        peer=registry.get(name)
+        if peer is None:
+            errors.append('peer='+name+': not registered');continue
+        roles=actor.get('roles') if isinstance(actor.get('roles'),list) else []
+        for role in roles:
+            expected={'cto':'reviewer','lead':'worker','member':'worker'}.get(role)
+            if expected and peer.get('type')!=expected:
+                errors.append('peer='+name+': registry type '+str(peer.get('type'))+'; expected '+expected+' for '+role)
+        if 'lead' in roles and 'team-lead' not in peer.get('capabilities',[]):
+            errors.append('peer='+name+': registry lacks team-lead')
+        if type(actor.get('remaining_minutes')) is int and actor['remaining_minutes']<policy['limits']['max_minutes']:
+            errors.append('peer='+name+': remaining_minutes<max_minutes')
+    if errors:raise ValueError('Actor registry eligibility: '+'; '.join(errors))
+
+
 def _pick(org, role, capabilities, exclude=()):
+    reasons=[];prefix=f'No available {role} for capabilities {capabilities}: '
     for actor in org['policy']['actors']:
-        item, peer = _actor(org, actor['peer'])
-        if role in item['roles'] and item['peer'] not in exclude and set(capabilities) <= set(item['capabilities']):
-            tier = 'small' if role == 'member' else 'judgment'
-            if item['tier'] != tier or not item['available'] or peer.get('status') != 'available':
-                continue
-            if item['remaining_minutes'] < org['policy']['limits']['max_minutes']:
-                continue
-            if role == 'lead' and 'team-lead' not in peer.get('capabilities', []):
-                continue
-            return item['peer']
-    raise ValueError(f'No available {role} with required capabilities/tier/time allowance')
+        try:item,peer=_actor(org,actor['peer'])
+        except ValueError as error:
+            raise ValueError(prefix+'; '.join(reasons+['peer='+actor['peer']+': not registered'])) from error
+        faults=[];missing=set(capabilities)-set(item['capabilities'])
+        if role not in item['roles']:faults.append('roles lack '+role)
+        if item['peer'] in exclude:faults.append('excluded')
+        if missing:faults.append('missing capabilities {'+', '.join(sorted(missing))+'}')
+        if item['tier']!=('small' if role=='member' else 'judgment'):faults.append('tier')
+        if not item['available'] or peer.get('status')!='available':faults.append('unavailable')
+        if item['remaining_minutes']<org['policy']['limits']['max_minutes']:faults.append('remaining_minutes<max_minutes')
+        if role=='lead' and 'team-lead' not in peer.get('capabilities',[]):faults.append('registry lacks team-lead')
+        if not faults:return item['peer']
+        reasons.append('peer='+item['peer']+': '+', '.join(faults))
+    raise ValueError(prefix+'; '.join(reasons))
 
 
 def _event(rid, root, kind, actor, note, *, team=None, handoff=None, refs=None, details=None):
@@ -329,6 +356,7 @@ def prepare_goal(request, policy, by, planning_reservation=None):
             _texts(a.get('capabilities'), 'actor capabilities')
             if a.get('tier') not in ('judgment','small') or type(a.get('available')) is not bool or type(a.get('remaining_minutes')) is not int:
                 raise ValueError('Explicit tier/availability/time required')
+        validate_actor_registry(policy)
         org = {'status': 'active', 'owner': by, 'task': task, 'policy': copy.deepcopy(policy),
                'prepared_at': storage.now_iso(), 'dispatches': 0, 'events': [], 'teams': {},
                'integration_checks': request.get('integration_checks', []),

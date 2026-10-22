@@ -213,6 +213,7 @@ def prepare(seed,policy,by):
     cap=policy['limits'].get('max_lead_turns_per_cycle',6)
     if 'options' not in policy and (type(cap) is not int or not 1<=cap<=8):raise ValueError('Invalid bounded lead-cycle limit')
     policy=org.options_policy(policy,by,seed['cwd']) if 'options' in policy else copy.deepcopy(policy)
+    org.validate_actor_registry(policy)
     if overall(policy):
         for legacy_key in ('max_member_reworks','max_team_reworks'):
             policy['limits'].pop(legacy_key,None)
@@ -469,7 +470,12 @@ def contract(sid,by,team=None):
             goal=branch['properties']['arguments']['properties'].get('goal')
             if goal:
                 goal['properties']['teams']['items']['properties'].pop('max_dispatches',None)
-    context=org.brief_team(state['root_room'],team,by) if scope=='lead' else org.report_goal(state['root_room']) if scope=='cto' else {'policy':state['policy'],'events':storage.read_state(storage.room_state_path(state['trajectory_room']))['context']['preplanning']['events'] if state.get('trajectory_room') else []}
+    if scope=='planning':
+        fields=('peer','roles','tier','capabilities','available','remaining_minutes')
+        policy_view={'actors':[{k:copy.deepcopy(a[k]) for k in fields if k in a} for a in state['policy']['actors']],
+            'limits':copy.deepcopy(state['policy']['limits']),'budget_mode':state['policy'].get('budget_mode','legacy'),'failure_policy':state['policy'].get('failure_policy','legacy')}
+        profile={k:copy.deepcopy(profile[k]) for k in fields if k in profile}
+    context=org.brief_team(state['root_room'],team,by) if scope=='lead' else org.report_goal(state['root_room']) if scope=='cto' else {'policy_view':policy_view,'events':storage.read_state(storage.room_state_path(state['trajectory_room']))['context']['preplanning']['events'] if state.get('trajectory_room') else []}
     delegation_guidance=None
     if scope=='lead':
         task=context['contract']
@@ -523,6 +529,7 @@ def contract(sid,by,team=None):
         'observed_artifacts':_artifacts(state,team),'contract_token':_token(state),
         'allowed_actions':{k:{'required_arguments':sorted(v),'optional_arguments':sorted(optional_arguments(k))} for k,v in scoped_actions(scope,dynamic).items()},'output_schema':schema,
         'rules':['You own planning and judgment; never claim model quality from fixtures.',
+            *(["Each team's capabilities must be a subset of some lead actor's capabilities and each member task's capabilities a subset of some member actor's capabilities; actors are listed in context.policy_view."] if scope=='planning' else []),
             'Native IDs, including interface names, use '+SLUG_CONSTRAINTS+'. Native validator pattern: '+_SLUG_RE.pattern+'. Interface IDs are separate from language symbols: use my-interface as an ID and describe my_interface in contract text.',
             'Goal integration_checks must cover every 1-based goal acceptance_criteria index; a nonempty list alone is insufficient. Multiple checks for one criterion are allowed. Every referenced path, including equals.path, must be owned by its referenced team.',
             'Every interface has an existing owner team and unique existing consumers other than its owner. Each consumer must declare depends_on containing the owner; dependencies must be acyclic. Do not declare a same-team interface as a cross-team consumer.',
