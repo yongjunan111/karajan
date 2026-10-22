@@ -17,13 +17,14 @@ def offline_latest(monkeypatch):
         'test_only': 'network latest metadata replaced for local fake CLI'})
 
 
-def run_fixture(tmp_path, monkeypatch, mode):
+def configure_fixture(tmp_path, monkeypatch, mode):
     binary = tmp_path/'fake-claude'
     binary.write_text(r'''#!/usr/bin/env python3
 import json, os, subprocess, sys, time
 if sys.argv[1:] == ['--version']:
     print('9.9.9 (Claude Code)')
     raise SystemExit(0)
+open(os.environ['DESCENDANT_WORKER_MARK'], 'w').write(str(os.getpid()))
 prompt = sys.stdin.read()
 envelope = json.loads(prompt[prompt.index('{'):])
 mode = os.environ['DESCENDANT_FIXTURE_MODE']
@@ -44,6 +45,7 @@ print(json.dumps({'is_error': False, 'total_cost_usd': 0,
     marker = tmp_path/'descendant.pid'
     monkeypatch.setenv('DESCENDANT_FIXTURE_MODE', mode)
     monkeypatch.setenv('DESCENDANT_FIXTURE_MARK', str(marker))
+    monkeypatch.setenv('DESCENDANT_WORKER_MARK', str(tmp_path/'worker.pid'))
     Path(storage.ORCHESTRATOR_DIR).mkdir(exist_ok=True)
     cwd = tmp_path/'worker'
     cwd.mkdir()
@@ -52,10 +54,15 @@ print(json.dumps({'is_error': False, 'total_cost_usd': 0,
         dict(kind='cli', enabled=True, provider='claude', binary=str(binary),
              model='fixture-only', max_budget_usd=1, timeout_seconds=timeout),
         allow_live=True)
-    result = adapter.execute(
-        dict(handoff_id='fixture-handoff', peer='fixture-worker', cwd=str(cwd),
-             task={'description': 'SYNTHETIC local subprocess supervision'},
-             execution={}, remaining_seconds=timeout), 'a'*32)
+    order = dict(handoff_id='fixture-handoff', peer='fixture-worker', cwd=str(cwd),
+                 task={'description': 'SYNTHETIC local subprocess supervision'},
+                 execution={}, remaining_seconds=timeout)
+    return adapter, order, marker
+
+
+def run_fixture(tmp_path, monkeypatch, mode):
+    adapter, order, marker = configure_fixture(tmp_path, monkeypatch, mode)
+    result = adapter.execute(order, 'a'*32)
     (tmp_path/'descendants-result.json').write_text(json.dumps(result, indent=2))
     return result, marker
 
@@ -101,3 +108,84 @@ def test_ps_unavailable_is_explicit_without_fabricated_stop(tmp_path, orch_state
     assert result['descendants'] == {'unavailable': True}
     assert 'descendant stop not verified' in result['summary']
     assert not marker.exists()
+
+
+def test_observer_start_failure_reaps_child_and_runtime_records_failed(tmp_path, orch_state, monkeypatch):
+    import time
+    from lib import cto_runtime
+    from tests.test_cto_runtime import task
+
+    def fail_start(thread):
+        # Wait for a real spawned child before injecting only the start failure.
+        marker = Path(os.environ['DESCENDANT_WORKER_MARK'])
+        deadline = time.monotonic()+3
+        while not marker.exists() and time.monotonic()<deadline:
+            time.sleep(0.01)
+        assert marker.exists(), 'Actual fake child did not start'
+        raise RuntimeError('Injected observer start failure')
+
+    monkeypatch.setattr(cli_worker.threading.Thread, 'start', fail_start)
+    direct = tmp_path/'direct';direct.mkdir()
+    adapter, order, marker = configure_fixture(direct, monkeypatch, 'plain')
+    with pytest.raises(RuntimeError, match='Injected observer start failure') as caught:
+        adapter.execute(order, 'b'*32)
+    assert not getattr(caught.value, 'stop_unproven', False)
+    assert_stopped(int((direct/'worker.pid').read_text()), direct)
+
+    collected = tmp_path/'collected';collected.mkdir()
+    adapter, _, marker = configure_fixture(collected, monkeypatch, 'plain')
+    handoff = task(collected)
+    runtime = cto_runtime.execute(handoff, adapter)
+    assert runtime['state']=='failed' and 'Injected observer start failure' in runtime['error']
+    assert not runtime.get('stop_unproven') and runtime['result'] is None
+    assert_stopped(int((collected/'worker.pid').read_text()), collected)
+    assert cto_runtime.execute(handoff, adapter)['status']=='existing'
+    (tmp_path/'observer-start-evidence.json').write_text(json.dumps(runtime, indent=2))
+
+
+@pytest.mark.parametrize('final_sample_unavailable', [False, True])
+def test_seen_descendant_is_stopped_after_scan_failure_and_uncertainty_is_retained(
+        tmp_path, orch_state, monkeypatch, final_sample_unavailable):
+    from lib import cto_runtime
+    from tests.test_cto_runtime import task
+    real_scan = cli_worker._descendants
+    real_stop = cli_worker._stop_descendants
+    captured = {}
+
+    def scan_then_fail(root_pid):
+        if captured:
+            return None  # Explicit 01F F-3 adverse metadata fault injection.
+        sample = real_scan(root_pid)
+        if sample:
+            captured.update(sample)
+        return sample
+
+    def stop_then_lose_final_sample(seen):
+        # Real cleanup is retained as evidence; inject only loss of its final proof.
+        actual = real_stop(seen)
+        (tmp_path/'real-stop-before-proof-loss.json').write_text(json.dumps(actual, indent=2))
+        assert not actual.get('unavailable') and actual['remaining']==[]
+        return {'seen':len(seen), 'stopped':[], 'remaining':None, 'unavailable':True}
+
+    monkeypatch.setattr(cli_worker, '_descendants', scan_then_fail)
+    if final_sample_unavailable:
+        monkeypatch.setattr(cli_worker, '_stop_descendants', stop_then_lose_final_sample)
+    adapter, _, marker = configure_fixture(tmp_path, monkeypatch, 'hang')
+    handoff = task(tmp_path)
+    if final_sample_unavailable:
+        with pytest.raises(RuntimeError, match='Owned descendant stop unproven') as caught:
+            cto_runtime.execute(handoff, adapter)
+        assert caught.value.stop_unproven is True
+        assert caught.value.descendants['remaining'] is None
+        runtime = cto_runtime._load(handoff)[2]['runtime']
+        assert runtime['state']=='started' and runtime['stop_unproven']['retry_permitted'] is False
+        assert runtime['result'] is None
+    else:
+        runtime = cto_runtime.execute(handoff, adapter)
+        assert runtime['state']=='failed' and runtime['result']['exit_code']==124
+        assert runtime['result']['descendants']['remaining']==[]
+        assert int(marker.read_text()) in runtime['result']['descendants']['stopped']
+    assert captured and int(marker.read_text()) in captured
+    assert_stopped(int(marker.read_text()), tmp_path)
+    assert cto_runtime.execute(handoff, adapter)['status']=='existing'
+    (tmp_path/'scan-failure-runtime.json').write_text(json.dumps(runtime, indent=2))

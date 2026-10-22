@@ -721,6 +721,8 @@ def _apply(sid,state,turn,member_adapter=None,adapter_factory=None):
 
 
 def _require_prior_turns(sid,state,turn_id,by,team):
+    if any(t['state']=='stop_unproven' and t['actor']==by and t['team']==team for t in state['turns'].values()):
+        raise ValueError('Uncertain prior turn; confirm stopped before a fresh scoped invocation')
     if not strict(state['policy']):return
     from .hierarchy_sequence import require_completed
     for previous in state['turns'].values():
@@ -742,7 +744,7 @@ def step(sid,turn_id,by,team=None,adapter=None,allow_live=False,member_adapter=N
     if existing:
         if existing['actor']!=by or existing['team']!=team:raise ValueError('Turn ID belongs to another scope')
         return {'status':'existing','turn':copy.deepcopy(existing)}
-    if any(t['state'] in ('started','applying') and t['actor']==by and t['team']==team for t in state['turns'].values()):
+    if any(t['state'] in ('started','applying','stop_unproven') and t['actor']==by and t['team']==team for t in state['turns'].values()):
         raise ValueError('Uncertain prior turn; confirm stopped before a fresh scoped invocation')
     if state['status']=='needs_user':raise ValueError('Unresolved user questions; no model call')
     _require_prior_turns(sid,state,turn_id,by,team)
@@ -854,6 +856,15 @@ def step(sid,turn_id,by,team=None,adapter=None,allow_live=False,member_adapter=N
                 team,refs=[sid,turn_id,attempt],details={'budget':copy.deepcopy(exc.details),'quality_decision':'not_performed'})
         raise
     except (Exception,SystemExit) as exc:
+        if getattr(exc,'stop_unproven',False) is True:
+            with storage.transaction():
+                state=_read(sid);turn=state['turns'][turn_id]
+                observation['descendants']=copy.deepcopy(getattr(exc,'descendants',None))
+                turn.update(state='stop_unproven',error=str(exc),adapter_observation=observation)
+                _save(sid,state)
+                _host_event(state,'host_stop_unproven',by,str(exc),team,refs=[sid,turn_id,attempt],
+                    details={'automatic_retry':False,'quality_decision':'not_performed'})
+            raise
         with storage.transaction():
             state=_read(sid);turn=state['turns'][turn_id]
             # A rejected proposal consumes its one invocation; a fresh turn is explicit.
@@ -880,7 +891,7 @@ def confirm_stopped(sid,turn_id,by,note):
         org._actor({'policy':state['policy']},by,'cto')
         turn=state['turns'][turn_id]
         if turn['state']=='stopped':return {'status':'existing','turn':turn}
-        if turn['state'] not in ('started','applying'):raise ValueError('Only uncertain turns require stop confirmation')
+        if turn['state'] not in ('started','applying','stop_unproven'):raise ValueError('Only uncertain turns require stop confirmation')
         turn.update(state='stopped',stop_confirmation={'by':by,'note':note,'at':storage.now_iso()})
         _save(sid,state)
         _host_event(state,'host_turn_stop_confirmed',by,note,turn['team'],refs=[sid,turn_id,turn['attempt_id']])
@@ -899,6 +910,9 @@ def cmd_host(args):
         else:result=_read(args.session)
         print(yaml.safe_dump(result,sort_keys=False,allow_unicode=True))
         terminal=result.get('turn',result)
-        return 2 if terminal.get('state') in ('rejected','started','applying') or result.get('status')=='needs_user' else 0
+        return 2 if terminal.get('state') in ('rejected','started','applying','stop_unproven') or result.get('status')=='needs_user' else 0
+    except RuntimeError as exc:
+        if getattr(exc,'stop_unproven',False) is not True and not isinstance(exc,HierarchyStopped):raise
+        print('Error: '+str(exc),file=sys.stderr);return 2
     except (HierarchyStopped,ValueError,OSError,KeyError,TypeError,yaml.YAMLError) as exc:
         print('Error: '+str(exc),file=sys.stderr);return 2

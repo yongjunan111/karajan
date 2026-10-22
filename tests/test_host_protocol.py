@@ -294,3 +294,59 @@ def test_bad_catalog_stops_before_host_budget(orch_state,tmp_path,monkeypatch):
     assert host.step('demo','unverified','dot',allow_live=True)['turn']==failed
     assert host._read('demo')==after
     assert host.contract('demo','dot')['resource_basis']['subscription_observation']=='not performed'
+
+
+def test_stop_unproven_host_turn_is_preserved_with_event_and_cli_exit2(
+        orch_state,tmp_path,monkeypatch,capsys):
+    from types import SimpleNamespace
+    _,policy=setup(tmp_path)
+    host.prepare(dict(request_id='stop-proof',message='Offline fault injection',cwd=str(tmp_path)),policy,'dot')
+    class StopUnproven:
+        calls=0
+        def execute(self,order,attempt):
+            self.calls+=1
+            error=RuntimeError('Owned descendant stop unproven')
+            error.stop_unproven=True
+            error.descendants={'seen':1,'stopped':[],'remaining':[424242]}
+            raise error
+    adapter=StopUnproven()
+    monkeypatch.setattr(host,'adapter_from_config',lambda *a,**k:adapter)
+    capsys.readouterr()
+    args=SimpleNamespace(host_command='step',session='stop-proof',turn='plan',by='dot',team=None,allow_live=False)
+    assert host.cmd_host(args)==2
+    captured=capsys.readouterr()
+    assert captured.out=='' and 'Owned descendant stop unproven' in captured.err
+    state=host._read('stop-proof');turn=state['turns']['plan']
+    assert adapter.calls==1 and turn['state']=='stop_unproven'
+    assert turn['error']=='Owned descendant stop unproven'
+    assert turn['adapter_observation']['descendants']['remaining']==[424242]
+    room=storage.read_state(storage.room_state_path(state['trajectory_room']))
+    events=room['context']['preplanning']['events']
+    event=next(e for e in events if e['kind']=='host_stop_unproven')
+    assert event['details']=={'automatic_retry':False,'quality_decision':'not_performed'}
+    assert not any(e['kind']=='host_proposal_rejected' for e in events)
+    assert host.cmd_host(args)==2 and adapter.calls==1
+    (tmp_path/'host-stop-unproven.json').write_text(json.dumps(dict(turn=turn,event=event),indent=2))
+
+
+def test_legacy_host_stop_unproven_blocks_fresh_turn_until_confirmed(orch_state,tmp_path):
+    initial(tmp_path)
+    assert not host.strict(host._read('demo')['policy'])
+    class StopUnproven:
+        calls=0
+        def execute(self,order,attempt):
+            self.calls+=1
+            error=RuntimeError('Owned descendant stop unproven')
+            error.stop_unproven=True;error.descendants={'seen':1,'stopped':[],'remaining':[424242]}
+            raise error
+    adapter=StopUnproven()
+    with pytest.raises(RuntimeError,match='Owned descendant stop unproven'):
+        host.step('demo','stop-proof','dev-lead','dev',adapter=adapter)
+    before=host._read('demo')['dispatches']
+    next_model=AuthoredMockModel('delegate',{'tasks':[spec('dev')]})
+    with pytest.raises(ValueError,match='Uncertain prior turn'):
+        host.step('demo','after-stop-proof','dev-lead','dev',adapter=next_model)
+    assert next_model.calls==0 and host._read('demo')['dispatches']==before
+    assert host.confirm_stopped('demo','stop-proof','dot','Fault fixture has no live process; operator confirms')['status']=='stopped'
+    assert host.step('demo','after-stop-proof','dev-lead','dev',adapter=next_model)['state']=='applied'
+    assert next_model.calls==1 and adapter.calls==1

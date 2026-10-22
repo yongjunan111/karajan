@@ -37,7 +37,12 @@ def _descendants(root_pid):
     try:
         with _PS_POPEN(['/bin/ps', '-axo', 'pid=,ppid=,pgid=,sess=,lstart='],
                        stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True) as probe:
-            output, error = probe.communicate()
+            try:
+                output, error = probe.communicate(timeout=5)
+            except subprocess.TimeoutExpired:
+                probe.kill()
+                probe.communicate()
+                return None
         if probe.returncode or error:
             return None
         records = {}
@@ -68,7 +73,12 @@ def _stop_descendants(seen):
             with _PS_POPEN(['/bin/ps', '-p', ','.join(str(p) for p in sorted(seen)),
                             '-o', 'pid=,stat=,lstart='],
                            stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True) as probe:
-                output, error = probe.communicate()
+                try:
+                    output, error = probe.communicate(timeout=5)
+                except subprocess.TimeoutExpired:
+                    probe.kill()
+                    probe.communicate()
+                    return None
             if probe.returncode not in (0, 1) or error:
                 return None
             live = {}
@@ -85,7 +95,7 @@ def _stop_descendants(seen):
 
     live = current()
     if live is None:
-        return {'unavailable': True}
+        return {'seen': len(seen), 'stopped': [], 'remaining': None, 'unavailable': True}
     for sig in (signal.SIGTERM, signal.SIGKILL):
         if not live:
             break
@@ -98,7 +108,7 @@ def _stop_descendants(seen):
             time.sleep(2)
         live = current()
         if live is None:
-            return {'unavailable': True}
+            return {'seen': len(seen), 'stopped': [], 'remaining': None, 'unavailable': True}
     remaining = sorted(live)
     return {'seen': len(seen), 'stopped': sorted(set(seen) - set(remaining)),
             'remaining': remaining}
@@ -245,6 +255,51 @@ class CLIWorkerAdapter:
                   'artifacts': [], 'summary': '', 'provider': self.provider, 'logs': paths,
                   'timeout_seconds': timeout, 'tests': [], 'risks': [],'preflight':self.identity}
         with open(paths['stdout'], 'w', encoding='utf-8') as out, open(paths['stderr'], 'w', encoding='utf-8') as err:
+            seen = {}
+            observing_done = threading.Event()
+            observing_unavailable = threading.Event()
+            observed_successfully = threading.Event()
+            observer = None
+            observer_started = False
+            cleanup_done = False
+
+            def cleanup(stop_direct):
+                nonlocal cleanup_done
+                cleanup_done = True
+                observing_done.set()
+                direct_error = None
+                if stop_direct:
+                    try:
+                        try:
+                            os.killpg(process.pid, signal.SIGTERM)
+                        except ProcessLookupError:
+                            pass
+                        try:
+                            process.communicate(timeout=2)
+                        except subprocess.TimeoutExpired:
+                            pass
+                        try:
+                            os.killpg(process.pid, signal.SIGKILL)
+                        except ProcessLookupError:
+                            pass
+                        process.communicate(timeout=2)
+                    except BaseException as exc:
+                        direct_error = exc
+                if observer_started:
+                    observer.join(timeout=5)
+                # A failed later sample never erases responsibility for seen PIDs.
+                descendants = (_stop_descendants(dict(seen)) if seen or observed_successfully.is_set()
+                               else {'unavailable': True})
+                result['descendants'] = descendants
+                if (direct_error is not None or descendants.get('remaining') or
+                        (seen and descendants.get('unavailable'))):
+                    error = RuntimeError('Owned descendant stop unproven')
+                    error.stop_unproven = True
+                    error.descendants = descendants
+                    if direct_error is not None:
+                        error.direct_stop_error = str(direct_error)
+                    raise error
+
             try:
                 if self.billing_mode == 'oauth_max':
                     from .execution_context import max_environment
@@ -258,55 +313,52 @@ class CLIWorkerAdapter:
             except OSError as exc:
                 result['summary'] = f'CLI startup failed: {exc}'
                 return result
-            seen = {}
-            observing_done = threading.Event()
-            observing_unavailable = threading.Event()
-
-            def observe():
-                while not observing_done.is_set():
-                    current = _descendants(process.pid)
-                    if current is None:
-                        observing_unavailable.set()
-                    else:
-                        seen.update(current)
-                    if observing_done.wait(2):
-                        break
-
-            observer = threading.Thread(target=observe, daemon=True)
-            observer.start()
-            timed_out = False
             try:
-                process.communicate(input=prompt, timeout=timeout)
-            except subprocess.TimeoutExpired:
-                # Keep the existing direct-group stop; never retry the worker.
+                def observe():
+                    while not observing_done.is_set():
+                        current = _descendants(process.pid)
+                        if current is None:
+                            observing_unavailable.set()
+                        else:
+                            observing_unavailable.clear()
+                            observed_successfully.set()
+                            seen.update(current)
+                        if observing_done.wait(2):
+                            break
+
+                observer = threading.Thread(target=observe, daemon=True)
+                observer.start()
+                observer_started = True
+                timed_out = False
                 try:
-                    os.killpg(process.pid, signal.SIGTERM)
-                except ProcessLookupError:
-                    pass
-                try:
-                    process.communicate(timeout=5)
+                    process.communicate(input=prompt, timeout=timeout)
                 except subprocess.TimeoutExpired:
+                    # Keep the direct-group timeout stop; never retry the worker.
+                    try:
+                        os.killpg(process.pid, signal.SIGTERM)
+                    except ProcessLookupError:
+                        pass
+                    try:
+                        process.communicate(timeout=5)
+                    except subprocess.TimeoutExpired:
+                        try:
+                            os.killpg(process.pid, signal.SIGKILL)
+                        except ProcessLookupError:
+                            pass
+                        process.communicate(timeout=5)
                     try:
                         os.killpg(process.pid, signal.SIGKILL)
                     except ProcessLookupError:
                         pass
-                    process.communicate(timeout=5)
-                try:
-                    os.killpg(process.pid, signal.SIGKILL)
-                except ProcessLookupError:
-                    pass
-                timed_out = True
+                    timed_out = True
+            except BaseException:
+                if not cleanup_done:
+                    cleanup(True)
+                raise
             finally:
-                observing_done.set()
-                observer.join()
-                descendants = ({'unavailable': True} if observing_unavailable.is_set()
-                               else _stop_descendants(seen))
-                result['descendants'] = descendants
-                if descendants.get('remaining'):
-                    error = RuntimeError('Owned descendant stop unproven')
-                    error.stop_unproven = True
-                    error.descendants = descendants
-                    raise error
+                if not cleanup_done:
+                    cleanup(False)
+            descendants = result['descendants']
             summary_suffix = ('; descendant stop not verified'
                               if descendants.get('unavailable') else '')
             if timed_out:
