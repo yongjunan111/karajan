@@ -6,7 +6,7 @@ This guide walks through the core CLI/YAML loop first, then shows the current re
 
 ## Prerequisites
 
-- Python 3.10+
+- Python 3.11+
 - [uv](https://docs.astral.sh/uv/) (`pip install uv` or `curl -LsSf https://astral.sh/uv/install.sh | sh`)
 - Optional for reference runtime dispatch: tmux (`apt install tmux` / `brew install tmux`)
 - Optional for automatic worker launch: `claude` CLI
@@ -298,3 +298,5 @@ orchctl peer remove demo-worker
 - Read `docs/architecture.md` for the full design
 - Use the current Telegram + tmux + Claude Code setup as the reference deployment if you want 24/7 remote operation from an always-on host
 - After `approve`, the orchestrator automatically suggests wiki updates based on the completed cycle. Run `orchctl handoff wiki-suggest <id>` to see suggestions manually.
+
+호환 시험(`test_review_legacy_projection`, `test_subprocess_hierarchy`)은 `KARAJAN_COMPAT_ORIGINAL_SNAPSHOT`에 통합 전 제품 트리 경로가 필요하다.

@@ -136,7 +136,7 @@ LICENSE
 
 ## Getting Started
 
-Requires Python 3.10+ and [uv](https://docs.astral.sh/uv/).
+Requires Python 3.11+ and [uv](https://docs.astral.sh/uv/).
 
 ```bash
 git clone https://github.com/yongjunan111/karajan.git && cd karajan

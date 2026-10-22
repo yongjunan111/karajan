@@ -3,6 +3,7 @@
 
 import argparse
 import sys
+import os; sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from lib.rooms import cmd_room_create, cmd_room_list, cmd_room_show, cmd_room_memory, cmd_room_contract, cmd_room_discovery
 from lib.readiness import cmd_room_readiness

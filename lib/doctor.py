@@ -102,9 +102,9 @@ def _print_result(label, result):
 
 def _check_python():
     v = sys.version_info
-    if v >= (3, 10):
+    if v >= (3, 11):
         return "ok", f"Python {v.major}.{v.minor}.{v.micro}"
-    return "fail", f"Python {v.major}.{v.minor}.{v.micro} — requires 3.10+"
+    return "fail", f"Python {v.major}.{v.minor}.{v.micro} — requires 3.11+"
 
 
 def _check_pyyaml():

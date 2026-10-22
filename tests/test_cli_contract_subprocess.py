@@ -104,3 +104,14 @@ def test_unknown_goal_is_a_handled_cli_error(orch_state, tmp_path):
     assert result.stderr.startswith('Error: Unknown goal room: no-such-room')
     assert 'Traceback' not in result.stderr
 
+
+def test_isolated_entrypoint_core_doctor(orch_state, tmp_path):
+    setup(tmp_path)
+    argv = [sys.executable, '-I', '-B', str(PRODUCT / 'orchctl'), 'doctor', '--core']
+    env = {**os.environ, 'KARAJAN_STATE_ROOT': str(storage.ORCHESTRATOR_DIR),
+           'PYTHONDONTWRITEBYTECODE': '1'}
+    result = subprocess.run(argv, cwd=tmp_path, env=env, capture_output=True, text=True)
+    (tmp_path / 'isolated-cli.json').write_text(json.dumps({
+        'argv': argv, 'exit': result.returncode, 'stdout': result.stdout, 'stderr': result.stderr}))
+    assert result.returncode == 0, result.stderr
+    assert 'Core result:' in result.stdout and 'Traceback' not in result.stderr
