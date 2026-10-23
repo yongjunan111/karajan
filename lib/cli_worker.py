@@ -314,6 +314,7 @@ class CLIWorkerAdapter:
                 result['summary'] = f'CLI startup failed: {exc}'
                 return result
             try:
+                seen.update(_descendants(process.pid) or {})
                 def observe():
                     while not observing_done.is_set():
                         current = _descendants(process.pid)
@@ -352,8 +353,17 @@ class CLIWorkerAdapter:
                         pass
                     timed_out = True
             except BaseException:
+                current = _descendants(process.pid) if not observer_started else {}
+                if not observer_started and current is not None:
+                    seen.update(current)
+                    observed_successfully.set()
                 if not cleanup_done:
                     cleanup(True)
+                if current is None:
+                    error = RuntimeError('Owned descendant stop unproven')
+                    error.stop_unproven = True
+                    error.descendants = result['descendants']
+                    raise error
                 raise
             finally:
                 if not cleanup_done:

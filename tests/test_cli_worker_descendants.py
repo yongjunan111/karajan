@@ -189,3 +189,164 @@ def test_seen_descendant_is_stopped_after_scan_failure_and_uncertainty_is_retain
     assert_stopped(int(marker.read_text()), tmp_path)
     assert cto_runtime.execute(handoff, adapter)['status']=='existing'
     (tmp_path/'scan-failure-runtime.json').write_text(json.dumps(runtime, indent=2))
+
+
+def test_observer_start_failure_after_detached_grandchild_spawn(
+        tmp_path, orch_state, monkeypatch):
+    """01G G-4: real separated child before the sole Thread.start fault."""
+    import time
+
+    adapter, order, marker = configure_fixture(tmp_path, monkeypatch, 'hang')
+    fake = Path(adapter.binary)
+    fixture = fake.read_text()
+    # This new case spawns before reading stdin: communicate is never reached.
+    fixture = fixture.replace("prompt = sys.stdin.read()\nenvelope = json.loads(prompt[prompt.index('{'):])\n", '')
+    fixture = fixture.replace("print(json.dumps({'is_error': False", "prompt = sys.stdin.read()\nenvelope = json.loads(prompt[prompt.index('{'):])\nprint(json.dumps({'is_error': False")
+    fake.write_text(fixture)
+    real_stop = cli_worker._stop_descendants
+    observed = {}
+    stop_calls = []
+    facts = {'synthetic': True, 'fault': 'Thread.start only', 'stop_calls': stop_calls}
+
+    def record_real_stop(seen):
+        actual = real_stop(seen)
+        stop_calls.append({'seen': dict(seen), 'result': actual})
+        return actual
+
+    def fail_start(thread):
+        deadline = time.monotonic()+3
+        while not marker.exists() and time.monotonic()<deadline:
+            time.sleep(0.01)
+        assert marker.exists(), 'Real detached grandchild did not start'
+        worker = int((tmp_path/'worker.pid').read_text())
+        grandchild = int(marker.read_text())
+        sample = cli_worker._descendants(worker)
+        assert sample is not None and grandchild in sample
+        observed.update(sample)
+        facts.update(worker_pid=worker, grandchild_pid=grandchild,
+                     descendants_before_start_fault=dict(sample))
+        raise RuntimeError('Injected observer start failure after grandchild spawn')
+
+    def pid_state(pid):
+        argv = ['/bin/ps', '-p', str(pid), '-o', 'pid=,stat=,lstart=']
+        actual = subprocess.run(argv, capture_output=True, text=True)
+        assert actual.returncode in (0, 1) and actual.stderr == ''
+        rows = [line.split(None, 2) for line in actual.stdout.splitlines() if line.strip()]
+        live = any(not row[1].startswith('Z') for row in rows)
+        return {'argv': argv, 'exit': actual.returncode, 'stdout': actual.stdout,
+                'stderr': actual.stderr, 'live': live}
+
+    monkeypatch.setattr(cli_worker.threading.Thread, 'start', fail_start)
+    # Observation only: the real helper and its real result remain in use.
+    monkeypatch.setattr(cli_worker, '_stop_descendants', record_real_stop)
+    try:
+        with pytest.raises(RuntimeError) as caught:
+            adapter.execute(order, 'd'*32)
+        facts.update(error=str(caught.value),
+                     stop_unproven=getattr(caught.value, 'stop_unproven', False),
+                     product_descendants=getattr(caught.value, 'descendants', None))
+        assert observed and marker.exists()
+        facts['direct_after_product'] = pid_state(facts['worker_pid'])
+        facts['grandchild_after_product'] = pid_state(facts['grandchild_pid'])
+        assert facts['direct_after_product']['live'] is False
+        assert stop_calls, 'Product never attempted _stop_descendants before observer start failed'
+        assert facts['grandchild_after_product']['live'] is False
+        assert facts['stop_unproven'] is False
+        assert facts['error'] == 'Injected observer start failure after grandchild spawn'
+        assert any(facts['grandchild_pid'] in row['seen'] and
+                   row['result'].get('remaining') == [] and
+                   facts['grandchild_pid'] in row['result'].get('stopped', [])
+                   for row in stop_calls)
+    finally:
+        # Preserve a failing result while still reclaiming this test's own child.
+        if observed:
+            facts['fixture_guard_cleanup'] = real_stop(observed)
+        (tmp_path/'observer-start-grandchild-evidence.json').write_text(
+            json.dumps(facts, indent=2))
+        if observed:
+            assert facts['fixture_guard_cleanup'].get('remaining') == []
+
+
+def test_observer_start_failure_resample_unavailable_is_tagged(
+        tmp_path, orch_state, monkeypatch):
+    """Explicitly authorized: only the pre-stop resample becomes unavailable."""
+    import time
+
+    adapter, order, marker = configure_fixture(tmp_path, monkeypatch, 'hang')
+    fake = Path(adapter.binary)
+    fixture = fake.read_text()
+    # This new case spawns before reading stdin: communicate is never reached.
+    fixture = fixture.replace("prompt = sys.stdin.read()\nenvelope = json.loads(prompt[prompt.index('{'):])\n", '')
+    fixture = fixture.replace("print(json.dumps({'is_error': False", "prompt = sys.stdin.read()\nenvelope = json.loads(prompt[prompt.index('{'):])\nprint(json.dumps({'is_error': False")
+    fake.write_text(fixture)
+    real_stop = cli_worker._stop_descendants
+    real_scan = cli_worker._descendants
+    fault_injected = False
+    unavailable_samples = []
+    observed = {}
+    stop_calls = []
+    facts = {'synthetic': True, 'fault': 'Thread.start failure; exception resample returns None', 'stop_calls': stop_calls}
+
+    def record_real_stop(seen):
+        actual = real_stop(seen)
+        stop_calls.append({'seen': dict(seen), 'result': actual})
+        return actual
+
+    def sample_with_authorized_fault(root_pid):
+        if fault_injected:
+            unavailable_samples.append({'root_pid': root_pid, 'result': None})
+            return None
+        return real_scan(root_pid)
+
+    def fail_start(thread):
+        nonlocal fault_injected
+        deadline = time.monotonic()+3
+        while not marker.exists() and time.monotonic()<deadline:
+            time.sleep(0.01)
+        assert marker.exists(), 'Real detached grandchild did not start'
+        worker = int((tmp_path/'worker.pid').read_text())
+        grandchild = int(marker.read_text())
+        sample = real_scan(worker)
+        assert sample is not None and grandchild in sample
+        observed.update(sample)
+        facts.update(worker_pid=worker, grandchild_pid=grandchild,
+                     descendants_before_start_fault=dict(sample))
+        fault_injected = True
+        raise RuntimeError('Injected observer start failure after grandchild spawn')
+
+    def pid_state(pid):
+        argv = ['/bin/ps', '-p', str(pid), '-o', 'pid=,stat=,lstart=']
+        actual = subprocess.run(argv, capture_output=True, text=True)
+        assert actual.returncode in (0, 1) and actual.stderr == ''
+        rows = [line.split(None, 2) for line in actual.stdout.splitlines() if line.strip()]
+        live = any(not row[1].startswith('Z') for row in rows)
+        return {'argv': argv, 'exit': actual.returncode, 'stdout': actual.stdout,
+                'stderr': actual.stderr, 'live': live}
+
+    monkeypatch.setattr(cli_worker.threading.Thread, 'start', fail_start)
+    monkeypatch.setattr(cli_worker, '_descendants', sample_with_authorized_fault)
+    # Observation only: the real helper and its real result remain in use.
+    monkeypatch.setattr(cli_worker, '_stop_descendants', record_real_stop)
+    try:
+        with pytest.raises(RuntimeError) as caught:
+            adapter.execute(order, 'd'*32)
+        facts.update(error=str(caught.value),
+                     stop_unproven=getattr(caught.value, 'stop_unproven', False),
+                     product_descendants=getattr(caught.value, 'descendants', None))
+        assert observed and marker.exists()
+        facts['direct_after_product'] = pid_state(facts['worker_pid'])
+        facts['grandchild_after_product'] = pid_state(facts['grandchild_pid'])
+        assert facts['direct_after_product']['live'] is False
+        facts['authorized_unavailable_samples'] = unavailable_samples
+        assert unavailable_samples
+        assert facts['stop_unproven'] is True
+        assert facts['error'] == 'Owned descendant stop unproven'
+        assert facts['product_descendants'] is not None
+    finally:
+        # Preserve a failing result while still reclaiming this test's own child.
+        if observed:
+            facts['fixture_guard_cleanup'] = real_stop(observed)
+        (tmp_path/'observer-start-grandchild-evidence.json').write_text(
+            json.dumps(facts, indent=2))
+        if observed:
+            assert facts['fixture_guard_cleanup'].get('remaining') == []
