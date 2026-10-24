@@ -33,27 +33,58 @@ RESULT_SCHEMA = {
 _PS_POPEN = subprocess.Popen
 
 
-def _descendants(root_pid):
+def _ps_output(argv, *, deadline=None, allowed_returncodes=(0,)):
+    """Bound both metadata collection and reap; unavailable is never empty proof."""
+    probe = None
+    def remaining(limit):
+        return limit if deadline is None else max(0, min(limit, deadline - time.monotonic()))
     try:
-        with _PS_POPEN(['/bin/ps', '-axo', 'pid=,ppid=,pgid=,sess=,lstart='],
-                       stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True) as probe:
+        probe = _PS_POPEN(argv, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        try:
+            output, error = probe.communicate(timeout=remaining(5))
+        except subprocess.TimeoutExpired:
+            probe.kill()
             try:
-                output, error = probe.communicate(timeout=5)
+                probe.communicate(timeout=remaining(2))
             except subprocess.TimeoutExpired:
-                probe.kill()
-                probe.communicate()
-                return None
-        if probe.returncode or error:
+                pass
             return None
+        if probe.returncode not in allowed_returncodes or error:
+            return None
+        return output
+    except (OSError, ValueError, TypeError):
+        return None
+    finally:
+        if probe is not None:
+            for stream in (probe.stdout, probe.stderr):
+                if stream is not None:
+                    stream.close()
+
+
+def _descendants(root_pid, *, include_session=False):
+    output = _ps_output(['/bin/ps', '-axo', 'pid=,ppid=,pgid=,sess=,lstart='])
+    if output is None:
+        return None
+    try:
         records = {}
+        session_members = set()
         for line in output.splitlines():
             if not line.strip():
                 continue
             pid, parent, group, session, started = line.split(None, 4)
-            records[int(pid)] = (int(parent), started.strip())
+            pid = int(pid)
+            records[pid] = (int(parent), started.strip())
+            if include_session and pid != root_pid:
+                # Darwin's ps sess field is not the numeric POSIX session ID.
+                # getsid also finds a non-setsid descendant after reparenting.
+                try:
+                    if os.getsid(pid) == root_pid:
+                        session_members.add(pid)
+                except ProcessLookupError:
+                    pass
     except (OSError, ValueError, TypeError):
         return None
-    owned = {root_pid}
+    owned = {root_pid} | session_members
     changed = True
     while changed:
         changed = False
@@ -67,20 +98,16 @@ def _descendants(root_pid):
 def _stop_descendants(seen):
     if not seen:
         return {'seen': 0, 'stopped': [], 'remaining': []}
+    deadline = time.monotonic() + 15
 
     def current():
+        if time.monotonic() >= deadline:
+            return None
+        output = _ps_output(['/bin/ps', '-p', ','.join(str(p) for p in sorted(seen)),
+                             '-o', 'pid=,stat=,lstart='], deadline=deadline, allowed_returncodes=(0, 1))
+        if output is None:
+            return None
         try:
-            with _PS_POPEN(['/bin/ps', '-p', ','.join(str(p) for p in sorted(seen)),
-                            '-o', 'pid=,stat=,lstart='],
-                           stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True) as probe:
-                try:
-                    output, error = probe.communicate(timeout=5)
-                except subprocess.TimeoutExpired:
-                    probe.kill()
-                    probe.communicate()
-                    return None
-            if probe.returncode not in (0, 1) or error:
-                return None
             live = {}
             for line in output.splitlines():
                 if not line.strip():
@@ -90,25 +117,33 @@ def _stop_descendants(seen):
                 if pid in seen and started.strip() == seen[pid] and not state.startswith('Z'):
                     live[pid] = started.strip()
             return live
-        except (OSError, ValueError, TypeError):
+        except (ValueError, TypeError):
             return None
 
     live = current()
-    if live is None:
-        return {'seen': len(seen), 'stopped': [], 'remaining': None, 'unavailable': True}
     for sig in (signal.SIGTERM, signal.SIGKILL):
+        if live is None:
+            break
         if not live:
+            return {'seen': len(seen), 'stopped': sorted(seen), 'remaining': []}
+        if time.monotonic() >= deadline:
             break
         for pid in sorted(live):
+            if time.monotonic() >= deadline:
+                break
             try:
                 os.kill(pid, sig)
             except (ProcessLookupError, PermissionError):
                 pass
         if sig == signal.SIGTERM:
-            time.sleep(2)
+            time.sleep(max(0, min(2, deadline - time.monotonic())))
         live = current()
-        if live is None:
-            return {'seen': len(seen), 'stopped': [], 'remaining': None, 'unavailable': True}
+    if time.monotonic() >= deadline:
+        # Known identities stay unresolved when the overall cleanup budget ends.
+        return {'seen': len(seen), 'stopped': [], 'remaining': sorted(seen),
+                'unavailable': True, 'deadline_exceeded': True}
+    if live is None:
+        return {'seen': len(seen), 'stopped': [], 'remaining': None, 'unavailable': True}
     remaining = sorted(live)
     return {'seen': len(seen), 'stopped': sorted(set(seen) - set(remaining)),
             'remaining': remaining}
@@ -257,8 +292,6 @@ class CLIWorkerAdapter:
         with open(paths['stdout'], 'w', encoding='utf-8') as out, open(paths['stderr'], 'w', encoding='utf-8') as err:
             seen = {}
             observing_done = threading.Event()
-            observing_unavailable = threading.Event()
-            observed_successfully = threading.Event()
             observer = None
             observer_started = False
             cleanup_done = False
@@ -267,6 +300,14 @@ class CLIWorkerAdapter:
                 nonlocal cleanup_done
                 cleanup_done = True
                 observing_done.set()
+                if observer_started:
+                    observer.join(timeout=5)
+                observer_unfinished = observer_started and observer.is_alive()
+                # Sample while the direct child is alive on exceptional exits.
+                # An unavailable final sample never erases previously seen PIDs.
+                final = _descendants(process.pid, include_session=True)
+                if final is not None:
+                    seen.update(final)
                 direct_error = None
                 if stop_direct:
                     try:
@@ -285,14 +326,19 @@ class CLIWorkerAdapter:
                         process.communicate(timeout=2)
                     except BaseException as exc:
                         direct_error = exc
-                if observer_started:
-                    observer.join(timeout=5)
-                # A failed later sample never erases responsibility for seen PIDs.
-                descendants = (_stop_descendants(dict(seen)) if seen or observed_successfully.is_set()
-                               else {'unavailable': True})
+                descendants = _stop_descendants(dict(seen))
+                final_ok = final is not None and not descendants.get('unavailable')
+                confirmed = (final_ok and descendants.get('remaining') == [] and
+                             not observer_unfinished and direct_error is None)
+                descendants.update(observed=confirmed, seen=len(seen),
+                    final_sample='ok' if final_ok else 'unavailable',
+                    coverage='sampled; setsid-before-sample gap')
+                if not final_ok:
+                    descendants['unavailable'] = True
+                if observer_unfinished:
+                    descendants['observer'] = 'unfinished'
                 result['descendants'] = descendants
-                if (direct_error is not None or descendants.get('remaining') or
-                        (seen and descendants.get('unavailable'))):
+                if not confirmed:
                     error = RuntimeError('Owned descendant stop unproven')
                     error.stop_unproven = True
                     error.descendants = descendants
@@ -307,6 +353,7 @@ class CLIWorkerAdapter:
                 if self.cli_policy == 'pinned_readiness':
                     from .cli_pinned import check_environment
                     check_environment({**os.environ, 'DISABLE_AUTOUPDATER':'1', 'DISABLE_UPDATES':'1'})
+                deadline = time.monotonic() + timeout
                 process = subprocess.Popen(command, cwd=work_order['cwd'], stdin=subprocess.PIPE,
                                            stdout=out, stderr=err, text=True, start_new_session=True,
                                            env={**os.environ,'DISABLE_AUTOUPDATER':'1','DISABLE_UPDATES':'1'} if self.provider=='claude' else None)
@@ -318,13 +365,9 @@ class CLIWorkerAdapter:
                 def observe():
                     while not observing_done.is_set():
                         current = _descendants(process.pid)
-                        if current is None:
-                            observing_unavailable.set()
-                        else:
-                            observing_unavailable.clear()
-                            observed_successfully.set()
+                        if current is not None:
                             seen.update(current)
-                        if observing_done.wait(2):
+                        if observing_done.wait(0.5):
                             break
 
                 observer = threading.Thread(target=observe, daemon=True)
@@ -332,53 +375,25 @@ class CLIWorkerAdapter:
                 observer_started = True
                 timed_out = False
                 try:
-                    process.communicate(input=prompt, timeout=timeout)
+                    process.communicate(input=prompt, timeout=max(0, deadline - time.monotonic()))
                 except subprocess.TimeoutExpired:
-                    # Keep the direct-group timeout stop; never retry the worker.
-                    try:
-                        os.killpg(process.pid, signal.SIGTERM)
-                    except ProcessLookupError:
-                        pass
-                    try:
-                        process.communicate(timeout=5)
-                    except subprocess.TimeoutExpired:
-                        try:
-                            os.killpg(process.pid, signal.SIGKILL)
-                        except ProcessLookupError:
-                            pass
-                        process.communicate(timeout=5)
-                    try:
-                        os.killpg(process.pid, signal.SIGKILL)
-                    except ProcessLookupError:
-                        pass
                     timed_out = True
+                    cleanup(True)
             except BaseException:
-                current = _descendants(process.pid) if not observer_started else {}
-                if not observer_started and current is not None:
-                    seen.update(current)
-                    observed_successfully.set()
                 if not cleanup_done:
                     cleanup(True)
-                if current is None:
-                    error = RuntimeError('Owned descendant stop unproven')
-                    error.stop_unproven = True
-                    error.descendants = result['descendants']
-                    raise error
                 raise
             finally:
                 if not cleanup_done:
                     cleanup(False)
             descendants = result['descendants']
-            summary_suffix = ('; descendant stop not verified'
-                              if descendants.get('unavailable') else '')
             if timed_out:
-                stop_fact = ('descendant stop not verified' if descendants.get('unavailable')
-                             else 'descendants: '+str(len(descendants['stopped']))+' stopped, 0 remaining')
+                stop_fact = 'descendants: '+str(len(descendants['stopped']))+' stopped, 0 remaining'
                 result.update(exit_code=124, summary='CLI timeout; process group stopped; '+stop_fact+'; no automatic retry', timed_out=True)
                 return result
             result['exit_code'] = process.returncode
         if process.returncode != 0:
-            result['summary'] = 'CLI exited unsuccessfully; inspect local logs; no fallback'+summary_suffix
+            result['summary'] = 'CLI exited unsuccessfully; inspect local logs; no fallback'
             return result
         try:
             source = directory / ('final.json' if self.provider == 'codex' else 'stdout.log')
@@ -406,9 +421,9 @@ class CLIWorkerAdapter:
                 raise ValueError('Test evidence is missing/invalid')
             if not isinstance(risks, list) or any(not isinstance(x, str) for x in risks):
                 raise ValueError('Risk list is missing/invalid')
-            result.update(status=payload['status'], summary=payload['summary']+summary_suffix, artifacts=artifacts, tests=tests, risks=risks)
+            result.update(status=payload['status'], summary=payload['summary'], artifacts=artifacts, tests=tests, risks=risks)
             if any(t['exit_code'] != 0 for t in tests) and result['status'] == 'success':
-                result.update(status='failed', summary='Worker claimed success despite failing test evidence'+summary_suffix)
+                result.update(status='failed', summary='Worker claimed success despite failing test evidence')
         except (ValueError, OSError, TypeError) as exc:
-            result.update(status='failed', summary=f'Invalid structured worker result: {exc}'+summary_suffix)
+            result.update(status='failed', summary=f'Invalid structured worker result: {exc}')
         return result

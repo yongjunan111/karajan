@@ -115,6 +115,12 @@ zero model calls. This demonstrates control/verification, not model intelligence
 
 ## Live CLI adapter (implemented; not live-tested)
 
+CLI 워커 어댑터는 `/bin/ps` 관측으로 후손 종료를 확인하며, 관측 불가 시 결과를 성공으로 반환하지 않고 `stop_unproven`으로 보존한다.
+모든 WorkerAdapter 결과는 `descendants` 관측 계약을 포함해야 하며, 프로세스를 만들지 않는 어댑터는 `coverage: no subprocess spawned`로 선언한다.
+`descendants.observed: true`는 후손 집합이 완전히 결정됐다는 뜻이다. ps 표본이면 `final_sample: ok`, 프로세스를 만들지 않은 동기 어댑터면 `final_sample: not_applicable`, `seen: 0`, `stopped: []`, `remaining: []`로 선언하며 ps 관측을 주장하지 않는다.
+표본 관측은 세션을 분리한 뒤 부모가 다음 표본 전에 종료된 후손을 놓칠 수 있다(`sampled; setsid-before-sample gap`).
+Live 체크리스트: bridge의 `GroupRegistry`를 두 번째 감독자로 확인해야 하며, 제품의 표본 관측만으로 전체 프로세스 소유권을 보장했다고 판정하지 않는다.
+
 Installed CLI help was checked with `codex-cli 0.150.1` and Claude Code `2.1.288`.
 `examples/cto/adapter-cli.yaml` defaults to disabled and provider=codex. A deliberate
 one-invocation opt-in uses an enabled copy of that config plus:

@@ -58,7 +58,9 @@ class EditFixture:
         assert set(self.files)<=set(order['execution']['hierarchy']['owned_files'])
         for path,content in self.files.items():
             (Path(order['cwd'])/path).write_text(content)
-        return dict(status=self.status,exit_code=0 if self.status=='success' else 1,attempt_id=attempt_id,artifacts=list(self.files),summary='Offline fixture',risks=[])
+        return dict(status=self.status,exit_code=0 if self.status=='success' else 1,attempt_id=attempt_id,artifacts=list(self.files),summary='Offline fixture',risks=[],
+            descendants=dict(observed=True,seen=0,stopped=[],remaining=[],final_sample='not_applicable',
+                             coverage='synthetic test double; no subprocess spawned'))
 
 
 def authored_member_inspection(context,accept=True,reason='Authored fixture criterion inspection'):

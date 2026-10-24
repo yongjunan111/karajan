@@ -3,6 +3,7 @@
 History contrast mutations are explicit test inputs, never product recovery.
 """
 import copy
+import json
 import hashlib
 from pathlib import Path
 
@@ -158,7 +159,14 @@ def test_unproven_stop_fences_without_terminal_rewrite(orch_state, tmp_path, ent
     assert org._read(first)['execution']['cto']['runtime'] == stopped
 
 
-@pytest.mark.parametrize('patch', [
+def authored_descendants():
+    """Contract input for synchronous test doubles; never an actual ps claim."""
+    return dict(observed=True, seen=0, stopped=[], remaining=[],
+                final_sample='not_applicable',
+                coverage='synthetic test double; no subprocess spawned')
+
+
+INVALID_RUNTIME_PATCHES = [
     {'state':'failed'}, {'error':'Authored error'}, {'stop_unproven':{'retry_permitted':False}},
     {'budget_exhaustion':{'used':1}}, {'result':None},
     {'result':{'status':'success','exit_code':True,'attempt_id':'authored-current-attempt'}},
@@ -167,16 +175,35 @@ def test_unproven_stop_fences_without_terminal_rewrite(orch_state, tmp_path, ent
     {'result':{'status':'unknown','exit_code':0,'attempt_id':'authored-current-attempt'}},
     {'result':{'status':'success','exit_code':0}},
     {'result':{'status':'success','exit_code':0,'attempt_id':'another-attempt'}},
+]
+
+
+@pytest.mark.parametrize('entry,patch', [
+    pytest.param(entry, patch, id=('patch' if entry == 'core' else 'org-patch')+str(index))
+    for entry in ('core', 'org') for index, patch in enumerate(INVALID_RUNTIME_PATCHES)
 ])
-def test_invalid_returned_runtime_is_rejected(orch_state, tmp_path, patch):
+def test_invalid_returned_runtime_is_rejected(orch_state, tmp_path, entry, patch):
     _, first, second = native(tmp_path)
     state = org._read(first)
-    observed = dict(state='returned', attempt_id='authored-current-attempt', result=dict(status='success', exit_code=0, attempt_id='authored-current-attempt'))
+    observed = dict(state='returned', attempt_id='authored-current-attempt', result=dict(
+        status='success', exit_code=0, attempt_id='authored-current-attempt'))
     observed.update(copy.deepcopy(patch))
+    if isinstance(observed.get('result'), dict):
+        observed['result']['descendants'] = authored_descendants()
     state['execution']['cto']['runtime'] = observed
     storage.write_state(storage.handoff_path(first), state)
     adapter = Probe('dev-next.txt');before = hashes()
-    with pytest.raises(HierarchyStopped):invoke('core', second, adapter)
+    with pytest.raises(HierarchyStopped) as caught:
+        invoke(entry, second, adapter)
+    if patch.get('error'):
+        expected = patch['error']
+    elif isinstance(patch.get('result'), dict) and patch['result'].get('status') == 'success' and type(patch['result'].get('exit_code')) is int and patch['result']['exit_code'] == 0 and not patch['result'].get('timed_out'):
+        expected = 'Member result belongs to another attempt'
+        assert caught.value.evidence['result']['descendants'] == authored_descendants()
+        assert caught.value.evidence['result'].get('attempt_id') != caught.value.evidence['attempt_id']
+    else:
+        expected = 'Member failed or stop is unproven'
+    assert str(caught.value) == expected
     assert adapter.preflights == adapter.calls == 0 and hashes() == before
 
 
@@ -184,7 +211,8 @@ def test_valid_authored_returned_runtime_helper_is_readonly(orch_state, tmp_path
     rid, first, _ = native(tmp_path)
     state = org._read(first)
     state['execution']['cto']['runtime'] = dict(state='returned', attempt_id='authored-current-attempt',
-        result=dict(status='success', exit_code=0, attempt_id='authored-current-attempt'))
+        result=dict(status='success', exit_code=0, attempt_id='authored-current-attempt',
+                    descendants=authored_descendants()))
     storage.write_state(storage.handoff_path(first), state)
     before = hashes()
     org.require_strict_members(rid)
@@ -275,3 +303,65 @@ def test_helper_requires_root_id_not_a_caller_policy_mapping(orch_state, tmp_pat
     before = hashes()
     with pytest.raises((ValueError,TypeError)):org.require_strict_members({'policy':{'failure_policy':'legacy'}})
     assert hashes() == before
+
+
+@pytest.mark.parametrize('entry', ['org', 'core'])
+@pytest.mark.parametrize('kind', ['missing', 'observed-false', 'none', 'list', 'string', 'false'])
+def test_unobserved_or_malformed_descendants_are_handled_before_next_worker(
+        orch_state, tmp_path, entry, kind):
+    import os
+    import subprocess
+    import sys
+    _, first, second = native(tmp_path)
+    state = org._read(first)
+    worker = dict(status='success', exit_code=0, attempt_id='authored-current-attempt')
+    values = {'observed-false': {'observed': False}, 'none': None,
+              'list': [], 'string': 'not a mapping', 'false': False}
+    if kind != 'missing':
+        worker['descendants'] = values[kind]
+    state['execution']['cto']['runtime'] = dict(state='returned',
+        attempt_id='authored-current-attempt', result=worker)
+    storage.write_state(storage.handoff_path(first), state)
+    adapter = Probe('dev-next.txt');before = hashes()
+    with pytest.raises(HierarchyStopped) as caught:
+        invoke(entry, second, adapter)
+    assert str(caught.value) == 'Descendant stop unobserved'
+    assert caught.value.evidence['result'] == worker
+    assert adapter.preflights == adapter.calls == 0 and hashes() == before
+    # Actual public org CLI consumes the same saved malformed runtime. The core
+    # API above uses the existing scoped-control entry, not a CLI scope bypass.
+    argv = [sys.executable, '-B', str(Path(__file__).resolve().parents[1]/'orchctl'),
+            'org', 'execute', second, '--by', 'dev-lead']
+    env = {**os.environ, 'KARAJAN_STATE_ROOT': str(storage.ORCHESTRATOR_DIR),
+           'PYTHONDONTWRITEBYTECODE': '1'}
+    child = subprocess.run(argv, cwd=tmp_path, env=env, capture_output=True, text=True)
+    (tmp_path/'malformed-public-cli.json').write_text(json.dumps(dict(
+        argv=argv, exit=child.returncode, stdout=child.stdout, stderr=child.stderr,
+        kind=kind, core_entry=entry), indent=2))
+    assert child.returncode == 2 and child.stdout == ''
+    assert child.stderr == 'Error: Descendant stop unobserved\n'
+    assert 'Traceback' not in child.stderr and hashes() == before
+    assert not org._read(second)['execution']['cto'].get('runtime')
+
+
+@pytest.mark.parametrize('entry', ['org', 'core'])
+@pytest.mark.parametrize('mode', ['strict', 'legacy'])
+def test_no_subprocess_adapter_declares_contract_for_consecutive_members(
+        orch_state, tmp_path, monkeypatch, entry, mode):
+    import subprocess
+    _, first, second = native(tmp_path, mode)
+    attempted = []
+    def no_process(*args, **kwargs):
+        attempted.append(args)
+        raise AssertionError('OfflineFixtureAdapter must not spawn a subprocess')
+    monkeypatch.setattr(subprocess, 'Popen', no_process)
+    first_result = invoke('org', first, runtime.OfflineFixtureAdapter({'dev.txt': 'interface=v2'}))
+    second_result = invoke(entry, second, runtime.OfflineFixtureAdapter({'dev-next.txt': 'interface=v2'}))
+    expected = dict(observed=True, seen=0, stopped=[], remaining=[],
+                    final_sample='not_applicable', coverage='no subprocess spawned')
+    assert first_result['state'] == second_result['state'] == 'returned'
+    assert first_result['result']['descendants'] == second_result['result']['descendants'] == expected
+    assert (tmp_path/'dev.txt').read_text() == (tmp_path/'dev-next.txt').read_text() == 'interface=v2'
+    assert attempted == []
+    (tmp_path/'no-subprocess-contract.json').write_text(json.dumps(dict(
+        mode=mode, entry=entry, first=first_result, second=second_result, subprocess_attempts=attempted), indent=2))

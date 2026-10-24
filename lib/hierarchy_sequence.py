@@ -1,5 +1,6 @@
 """Diagnostic normal-CLI sequencing; no models, process permissions or retries here."""
 import copy
+from collections.abc import Mapping
 
 class HierarchyStopped(RuntimeError):
     def __init__(self, message, evidence):
@@ -20,6 +21,9 @@ def require_member_completed(runtime):
             worker.get('status')!='success' or type(worker.get('exit_code')) is not int or
             worker['exit_code']!=0 or worker.get('timed_out') or worker.get('error') or worker.get('stop_unproven')):
         raise HierarchyStopped(runtime.get('error') or 'Member failed or stop is unproven',evidence)
+    descendants=worker.get('descendants')
+    if not isinstance(descendants,Mapping) or descendants.get('observed') is not True:
+        raise HierarchyStopped('Descendant stop unobserved',evidence)
     return runtime
 
 

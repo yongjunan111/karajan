@@ -69,7 +69,9 @@ class OfflineFixtureAdapter:
                 stream.write(content)
             paths.append(relative)
         return {'status': 'success', 'exit_code': 0, 'artifacts': paths,
-                'summary': 'Offline fixture producer (not a model)', 'attempt_id': attempt_id}
+                'summary': 'Offline fixture producer (not a model)', 'attempt_id': attempt_id,
+                'descendants': {'observed': True, 'seen': 0, 'stopped': [], 'remaining': [],
+                                'final_sample': 'not_applicable', 'coverage': 'no subprocess spawned'}}
 
 
 def adapter_from_config(config=None, *, allow_live=False):

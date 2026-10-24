@@ -813,7 +813,7 @@ def step(sid,turn_id,by,team=None,adapter=None,allow_live=False,member_adapter=N
     observation={}
     try:
         result=selected.execute(order,attempt)
-        if isinstance(result,dict):observation={k:copy.deepcopy(result[k]) for k in ('status','exit_code','attempt_id','provider','timed_out','logs','preflight') if k in result}
+        if isinstance(result,dict):observation={k:copy.deepcopy(result[k]) for k in ('status','exit_code','attempt_id','provider','timed_out','logs','preflight','descendants') if k in result}
         if not isinstance(result,dict) or result.get('status')!='success' or type(result.get('exit_code')) is not int or result['exit_code']!=0 or result.get('attempt_id')!=attempt or result.get('artifacts')!=['decision.json']:
             raise ValueError('Host adapter returned no successful matching decision artifact')
         path=artifact_path(str(directory),'decision.json')
