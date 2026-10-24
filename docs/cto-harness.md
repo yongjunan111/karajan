@@ -228,6 +228,8 @@ Member review accepts actual artifacts only after a terminal successful attempt 
 
 Root and team dispatch counters are reserved before invocation and persist through all rework. Failed or uncertain started attempts are never implicitly repeated. Dependency proof hashes are bound at execution; changed upstream evidence invalidates dependent acceptance. Team and root rooms share structured event IDs with actors, short public reasons, handoff/attempt/artifact references. Raw model reasoning and stdout are excluded from these events. Logs alone cannot authorize a transition.
 
+공개 이벤트 reason은 1..1000자 고정/짧은 문장이며, 모델이 작성한 장문(작업 설명 등)은 reason이 아니라 handoff 계약·details에 보존된다.
+
 Run `tests/test_hierarchy.py` for the development/design offline scenario and guards. Four mock member executions demonstrate failure → lead rejection/rework → internal acceptance/submission → CTO integration rejection → design-only rework → final approval. Mock results and manual judgments are not agent performance evidence. Tests also cover forged/missing evidence, authority, dependency mutation, shared/root/team limits, deadline, uncertainty and idempotent resume.
 
 The host model protocol below connects CTO/team-lead judgment adapters to these scoped commands. No perpetual agent scheduler or implicit retry is provided. No live model, authentication, billing, deployment or schedules were changed. Semantic validators, visual QA and real allowance observations need separate authorized implementation/validation. Budgets bound calls/time, not a monetary hard cap.

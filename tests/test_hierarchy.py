@@ -1,5 +1,6 @@
 """Offline hierarchy contract/authority/evidence tests. No model calls."""
 import copy
+import hashlib
 import json
 from pathlib import Path
 from types import SimpleNamespace as Args
@@ -250,3 +251,34 @@ def test_cto_can_reject_stale_team_and_resume_targeted_rework(orch_state,tmp_pat
     with pytest.raises(ValueError):submit_team_fixture(rid,'design','design-lead','Ledger alone is not fresh delegated work')
     brief=org.brief_team(rid,'design','design-lead')
     assert brief['team_rework']['must_address']==['Stale design evidence requires correction']
+
+
+@pytest.mark.parametrize('rework', [False, True], ids=['member-assigned', 'member-rework-assigned'])
+def test_delegation_events_preserve_long_contract_description(orch_state, tmp_path, rework):
+    r, p = setup(tmp_path)
+    rid = prepare_reviewed(r, p)['room']
+    source = None
+    if rework:
+        source = org.delegate(rid, 'dev', 'dev-lead', [spec('dev', 'initial')])['children'][0]
+        org.execute_member(source, 'dev-lead', EditFixture({'dev.txt': 'broken'}, 'failed'))
+        review_member_fixture(source, 'dev-lead', False, 'Implement the required interface')
+    description = '가' * 1500
+    contract = spec('dev', 'long-description', source)
+    contract['description'] = description
+    child = org.delegate(rid, 'dev', 'dev-lead', [contract])['children'][0]
+    saved = org._read(child)['task']
+    assert saved['description'].encode('utf-8') == description.encode('utf-8')
+    kind = 'member_rework_assigned' if rework else 'member_assigned'
+    events = [event for event in org._root(rid)[1]['events']
+              if event['kind'] == kind and event['handoff'] == child]
+    assert len(events) == 1
+    event = events[0]
+    assert event['reason'] == ('Member rework assigned under team contract' if rework
+                               else 'Member task assigned under team contract')
+    assert 0 < len(event['reason']) <= 200
+    assert event['details']['description_chars'] == 1500
+    assert event['details']['description_sha256'] == hashlib.sha256(description.encode('utf-8')).hexdigest()
+    assert event['details']['contract'] == saved
+    assert event['details']['contract']['description'].encode('utf-8') == description.encode('utf-8')
+    assert event['details']['contract_sha256'] == org.digest(saved)
+    assert event['details']['owned_files'] == ['dev.txt']

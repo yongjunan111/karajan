@@ -609,7 +609,9 @@ def delegate(rid, tid, by, specs):
                     'diagnostic_event_id':policy['hierarchy']['approach_diagnostic_event_id'],
                     'receipt_sha256':policy['hierarchy']['approach_review_sha256'],
                     'review_context_sha256':policy['hierarchy']['approach_review_context_sha256']}
-            _event(rid,root,'member_rework_assigned' if source else 'member_assigned',by,task['description'],team=tid,handoff=hid,refs=refs,details=details)
+            details['description_sha256']=hashlib.sha256(task['description'].encode('utf-8')).hexdigest()
+            details['description_chars']=len(task['description'])
+            _event(rid,root,'member_rework_assigned' if source else 'member_assigned',by,'Member rework assigned under team contract' if source else 'Member task assigned under team contract',team=tid,handoff=hid,refs=refs,details=details)
         _save(rid,root)
         return {'children':[h for h,_,_ in planned]}
 
