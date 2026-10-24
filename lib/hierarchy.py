@@ -220,7 +220,7 @@ def _contract(spec):
     value = {'description': spec['description'],
             **{key: _texts(spec.get(key, []), key, key in ('acceptance_criteria', 'validation'))
                for key in ('acceptance_criteria', 'validation', 'constraints', 'non_goals', 'invariants')},
-            'scope': spec.get('scope', ''), 'failure_examples': [], 'report_back': 'Return artifacts, tests, risks and criterion evidence.'}
+            'scope': spec.get('scope', ''), 'failure_examples': [], 'report_back': 'Return artifacts, risks and criterion evidence. Report tests only if you executed them with a tool available in this session; otherwise report tests: []. Do not create or modify files outside the artifacts you own.'}
     from .fixed_check_conditions import FIELD, declarations
     if FIELD in spec:
         value[FIELD] = copy.deepcopy(spec[FIELD])

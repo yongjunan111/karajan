@@ -32,7 +32,7 @@ def task(tmp_path):
 
 
 def fake_process(monkeypatch, *, provider='codex', exit_code=0, malformed=False, timed_out=False,
-                 wrong_attempt=False, failed_test=False, envelope_error=False):
+                 wrong_attempt=False, failed_test=False, envelope_error=False, test_evidence=None):
     calls = []
     signals = []
     class Process:
@@ -52,6 +52,8 @@ def fake_process(monkeypatch, *, provider='codex', exit_code=0, malformed=False,
                            'artifacts': ['fixture.txt'], 'tests': [{'command': 'read assertion',
                            'exit_code': 1 if failed_test else 0, 'output_summary': 'mock assertion output'}],
                            'risks': []}
+                if test_evidence is not None:
+                    payload['tests'] = test_evidence
                 Path(self.kwargs['cwd'], 'fixture.txt').write_text('expected content')
                 text = 'invalid json' if malformed else json.dumps(payload)
                 if provider == 'codex':
@@ -132,3 +134,36 @@ def test_cli_start_failure_preserved(orch_state, tmp_path, monkeypatch):
     result = execute(h, adapter_from_config(config(), allow_live=True))
     assert result['state'] == 'failed' and result['result']['exit_code'] == 127
     assert result['result']['logs']
+
+
+@pytest.mark.parametrize('tools,has_tests,expected_state', [
+    (['Read', 'Write'], True, 'failed'),
+    (['Read', 'Write'], False, 'returned'),
+    (['Read', 'Write', 'Bash'], True, 'returned'),
+    ([], True, 'returned'),
+    (['Read', 'Write', 'Agent'], True, 'returned'),
+    (['Read', 'Write', 'Bash(python:*)'], True, 'returned'),
+], ids=['read-write-tests', 'read-write-empty', 'bash-tests', 'unrestricted-tests',
+        'agent-tests', 'bash-pattern-tests'])
+def test_worker_test_evidence_requires_execution_tool(orch_state, tmp_path, monkeypatch,
+                                                     tools, has_tests, expected_state):
+    evidence = [{'command': 'authored fixture assertion', 'exit_code': 0,
+                 'output_summary': 'synthetic successful assertion'}] if has_tests else []
+    h = task(tmp_path)
+    calls, _ = fake_process(monkeypatch, provider='claude', test_evidence=evidence)
+    adapter = adapter_from_config({**config('claude'), 'allowed_tools': tools}, allow_live=True)
+    result = execute(h, adapter)
+    assert result['state'] == expected_state
+    assert result['result']['tests'] == evidence and result['result']['risks'] == []
+    assert result['result']['exit_code'] == 0
+    assert len(calls) == 1 and calls[0].prompt['attempt_id'] == result['attempt_id']
+    if expected_state == 'failed':
+        assert result['result']['status'] == 'failed'
+        assert result['result']['summary'] == 'Worker reported test evidence without an execution tool'
+    else:
+        assert result['result']['status'] == 'success'
+    if tools:
+        assert calls[0].command[calls[0].command.index('--allowedTools') + 1] == ','.join(tools)
+    else:
+        assert '--allowedTools' not in calls[0].command
+    assert execute(h, adapter)['status'] == 'existing' and len(calls) == 1

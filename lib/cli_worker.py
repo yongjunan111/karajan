@@ -422,6 +422,8 @@ class CLIWorkerAdapter:
             if not isinstance(risks, list) or any(not isinstance(x, str) for x in risks):
                 raise ValueError('Risk list is missing/invalid')
             result.update(status=payload['status'], summary=payload['summary'], artifacts=artifacts, tests=tests, risks=risks)
+            if self.tools and tests and not any(tool in ('Bash', 'Agent') or tool.startswith('Bash(') for tool in self.tools):
+                result.update(status='failed', summary='Worker reported test evidence without an execution tool')
             if any(t['exit_code'] != 0 for t in tests) and result['status'] == 'success':
                 result.update(status='failed', summary='Worker claimed success despite failing test evidence')
         except (ValueError, OSError, TypeError) as exc:
