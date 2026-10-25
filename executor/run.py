@@ -60,8 +60,9 @@ class Execution:
         self.sid=self.request['request_id'];self.case=self.request.get('dry_run_case','normal')
         if self.case not in ('normal','rework','provider-error','oracle-error','missing-receipt','stderr-error') or not self.synthetic and 'dry_run_case' in self.request:raise ValueError('Synthetic request cannot enter live')
         self.requirements=Path(self.request['requirements_file']).resolve();self.requirements.read_bytes()
-        self.oracle=Path(self.p['validation']['oracle']['path']).resolve()
-        if sha(self.oracle)!=self.p['validation']['oracle']['sha256']:raise ValueError('Oracle source hash mismatch')
+        approved_oracle=reference(self.p['validation']['oracle'],'oracle')
+        self.oracle=Path(approved_oracle['path']).resolve()
+        if sha(self.oracle)!=approved_oracle['sha256']:raise ValueError('Oracle source hash mismatch')
         self.private=self.oracle.parent
         if self.private.is_relative_to(self.out) or self.out.is_relative_to(self.private) or self.out.is_relative_to(ROOT) or ROOT.is_relative_to(self.out):raise ValueError('Code/run/private oracle scopes overlap')
         counter=Path(self.p['budget']['counters_path']).resolve()
@@ -75,7 +76,9 @@ class Execution:
         configure_execution(self.pin)  # Actual unchanged gate; no metadata subprocess.
         self.identity=source()
         if not self.synthetic and self.identity['dirty']:raise ValueError('Live requires a committed clean source')
-        self.binding={'source_sha256':self.identity['sha256'],'head':self.identity['head'],'policy':ref(self.policy_path),'request':ref(self.request_path),'requirements':ref(self.requirements),'oracle':ref(self.oracle),'mode':self.p['mode']}
+        self.binding={'source_sha256':self.identity['sha256'],'head':self.identity['head'],'policy':ref(self.policy_path),'request':ref(self.request_path),'requirements':ref(self.requirements),'oracle':dict(approved_oracle,path=str(self.oracle)),'mode':self.p['mode']}
+        # The approval is the expectation; later host bytes never become a new baseline.
+        if sha(self.oracle)!=approved_oracle['sha256']:raise ValueError('Oracle source hash mismatch during initialization')
 
     def prepare(self):
         self.out.parent.mkdir(parents=True,exist_ok=True)

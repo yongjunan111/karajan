@@ -54,6 +54,8 @@ def test_single_entry_reaches_native_acceptance_and_safe_existing_resume(tmp_pat
     policy,p,request,out=setup_run(tmp_path);proc,result=invoke(policy,request,out)
     assert proc.returncode==0,result
     assert result['status']=='DRY_RUN_ACCEPTED' and result['accepted'] is True
+    manifest=json.loads((out/'manifest.json').read_text())
+    assert manifest['binding']['oracle']['sha256']==p['validation']['oracle']['sha256']
     ledger=verify_synthetic(out,result,9)
     assert sum(r['event']=='worker-artifact' for r in ledger)==1
     review=[r for r in ledger if r['event']=='review-read'];assert len(review)==1
@@ -192,3 +194,34 @@ def test_oracle_source_drift_cannot_publish_receipt(tmp_path,when):
     if when=='before':assert not list(obj.out.glob('oracle-*'))
     else:
         result=json.loads(next(obj.out.glob('oracle-*/result.json')).read_text());assert result['stopped'] is True and result['exit']==0
+
+
+@pytest.mark.parametrize('window',['source','binding'])
+def test_constructor_never_adopts_changed_oracle_as_approved(tmp_path,monkeypatch,window):
+    from executor import run
+    policy,p,request,out=setup_run(tmp_path);oracle=Path(p['validation']['oracle']['path']);approved=p['validation']['oracle']['sha256']
+    actual_source,actual_ref,actual_popen=run.source,run.ref,run.subprocess.Popen
+    git_calls=[];mutations=[]
+    def change_oracle():
+        oracle.write_bytes(oracle.read_bytes()+b'\n# test-author constructor-window host change\n');mutations.append(sha(oracle))
+    def source():
+        value=actual_source()
+        if window=='source':change_oracle()
+        return value
+    def reference(path):
+        value=actual_ref(path)
+        if window=='binding' and Path(path).resolve()==policy.resolve():change_oracle()
+        return value
+    def observe_process(argv,*args,**kwargs):
+        git_calls.append(list(argv))
+        if not isinstance(argv,(list,tuple)) or list(argv[:4])!=['git','--no-optional-locks','-C',str(ROOT)] or argv[4] not in ('ls-files','rev-parse','status'):
+            raise AssertionError('Constructor may only run actual read-only git; no oracle/provider/auth process')
+        return actual_popen(argv,*args,**kwargs)
+    monkeypatch.setattr(run,'source',source);monkeypatch.setattr(run,'ref',reference);monkeypatch.setattr(run.subprocess,'Popen',observe_process)
+    with pytest.raises(ValueError,match='Oracle source hash mismatch during initialization') as error:
+        run.Execution(policy,request,out)
+    assert len(mutations)==1 and mutations[0]!=approved
+    assert [argv[4] for argv in git_calls]==['ls-files','rev-parse','status']
+    assert not out.exists() and not Path(p['budget']['counters_path']).exists()
+    observation={'window':window,'approved_sha256':approved,'changed_sha256':sha(oracle),'rejection':str(error.value),'actual_read_only_git_argv':git_calls,'normal_pin_route_functions_not_replaced':True,'oracle_provider_auth_executions':0,'run_created':False,'receipt_created':False,'ready_created':False}
+    (tmp_path/'constructor-observation.json').write_text(json.dumps(observation,indent=2))
