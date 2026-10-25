@@ -1,0 +1,116 @@
+{
+  "version": 1,
+  "payload_modules": 18,
+  "runtime_modules": 13,
+  "bridge_modules": 5,
+  "sources": [
+    {
+      "module": "bridge.evidence_contract",
+      "source_relative_path": "provider-bridge/evidence_contract.py",
+      "sha256": "08165a4decd165ef3a4219f6903d6915f9c058c1efe28b58def78f16f6529f72",
+      "bytes": 1907
+    },
+    {
+      "module": "bridge.provider_bridge_core",
+      "source_relative_path": "provider-bridge/provider_bridge_core.py",
+      "sha256": "b38954581bfde37a5e4d0e12ded7904afd3d8cee5f6e4204dbf4417544748639",
+      "bytes": 17239
+    },
+    {
+      "module": "bridge.provider_hook",
+      "source_relative_path": "provider-bridge/provider_hook.py",
+      "sha256": "202b41af45186de75d8f376f6bc131b06d49c0f4d14bfd49542cbdecd5e3d04c",
+      "bytes": 3381
+    },
+    {
+      "module": "bridge.sitecustomize",
+      "source_relative_path": "provider-bridge/sitecustomize.py",
+      "sha256": "170d2757690742d39cad272322942e6e1bb5b9ce42e5abe9d7dcd5262fb0bd3a",
+      "bytes": 372
+    },
+    {
+      "module": "bridge.stage_inputs",
+      "source_relative_path": "provider-bridge/stage_inputs.py",
+      "sha256": "456205e6f0c98c05e0fe42be29fc6a1c47f15054e597d8e946d4ea5874e0062b",
+      "bytes": 3444
+    },
+    {
+      "module": "runtime.cli_hook",
+      "source_relative_path": "source/runtime/cli_hook.py",
+      "sha256": "358968090bdeb453c6948b359779262e3b430e641577b08c2778ad5ecee2ae25",
+      "bytes": 7881
+    },
+    {
+      "module": "runtime.evidence_files",
+      "source_relative_path": "source/runtime/evidence_files.py",
+      "sha256": "f5e7470be441891b783ae824c76109c92028d55235062720e0e830adb504256b",
+      "bytes": 6376
+    },
+    {
+      "module": "runtime.fixed_check_evidence",
+      "source_relative_path": "source/runtime/fixed_check_evidence.py",
+      "sha256": "7de7b62c88a61979dfc6691dc6c7316d9aff1425a016e0ebfed2fad8a33ab6b3",
+      "bytes": 17896
+    },
+    {
+      "module": "runtime.fixed_suite_identity",
+      "source_relative_path": "source/runtime/fixed_suite_identity.py",
+      "sha256": "426a9c261add549085de17e628003bd9733745b0f1beba71d5f8b3de7b0c1adf",
+      "bytes": 4807
+    },
+    {
+      "module": "runtime.negative_readback_review",
+      "source_relative_path": "source/runtime/negative_readback_review.py",
+      "sha256": "1bcce663039c9dd387e1311e7d255d7986a8f0d66c96ab6399206bce1f771a98",
+      "bytes": 17184
+    },
+    {
+      "module": "runtime.post_apply_readback",
+      "source_relative_path": "source/runtime/post_apply_readback.py",
+      "sha256": "fa10d0c87f8c9405376733e9eb4f6de67c677d0af5c5f8c262452aa4bdfe8bdc",
+      "bytes": 9827
+    },
+    {
+      "module": "runtime.preserve_cleanup",
+      "source_relative_path": "source/runtime/preserve_cleanup.py",
+      "sha256": "a5ab7fc1e4b5b7853188ad0c8feeffa2a9364adfe9b3008f4c0edc0b75b318a6",
+      "bytes": 13288
+    },
+    {
+      "module": "runtime.process_groups_frozen",
+      "source_relative_path": "source/runtime/process_groups_frozen.py",
+      "sha256": "603e244d4250d7f11e6e78394b7fe0e4befa769177d692c33fe423b2d3bf28bc",
+      "bytes": 4619
+    },
+    {
+      "module": "runtime.read_usage_evidence",
+      "source_relative_path": "source/runtime/read_usage_evidence.py",
+      "sha256": "a32fdfd5b8429a6a885359cc49a4c15128aa37994d5a1dd10318aad1f73c18eb",
+      "bytes": 5630
+    },
+    {
+      "module": "runtime.runtime_profile",
+      "source_relative_path": "source/runtime/runtime_profile.py",
+      "sha256": "8c325acb1e344b3c63bf714580546d7871688c040d1e27e178465a1609484924",
+      "bytes": 2017
+    },
+    {
+      "module": "runtime.shared_deadline",
+      "source_relative_path": "source/runtime/shared_deadline.py",
+      "sha256": "c0afd74fae18d2a33f799028d217cafaf60de48eb5fbdd76927ffef66aa70d09",
+      "bytes": 1761
+    },
+    {
+      "module": "runtime.stdout_contract",
+      "source_relative_path": "source/runtime/stdout_contract.py",
+      "sha256": "9b00d12698c29d49f3fed9ccc293624d569fd6826fa9a153392773a2ff7803c2",
+      "bytes": 18340
+    },
+    {
+      "module": "runtime.stdout_materialize",
+      "source_relative_path": "source/runtime/stdout_materialize.py",
+      "sha256": "199aae36779dec35d659548b8725a5d70acdcbe91a034e96a4877730a22005a2",
+      "bytes": 6911
+    }
+  ]
+}

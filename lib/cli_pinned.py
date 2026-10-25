@@ -9,7 +9,7 @@ from datetime import datetime, timezone
 
 POLICY = 'user-pinned-readiness-2.1.302-v1'
 VERSION = '2.1.302'
-BINARY = '<local-path>'
+BINARY = str(Path.home()/'.local/share/claude/versions'/VERSION)
 CHECKSUM = '5262ce9de86243fed0d21edc39b271555d56780d0112e2b194439fe1c6662d37'
 ENDPOINT = 'https://downloads.claude.ai/claude-code-releases/2.1.302/manifest.json'
 

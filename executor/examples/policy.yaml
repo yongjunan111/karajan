@@ -1,0 +1,10 @@
+# Illustrative only. No executor.run implementation or live authorization in W-10.
+approval: {by: null, at: null, policy_sha256: null}
+live:
+  enabled: false
+  binary: {path: null, sha256: null}
+  models: {cto: null, lead: null, member: null}
+auth: {max_age_minutes: 60}
+budget: {per_run_sessions: null, per_goal_sessions: null, total_sessions: null, counters_path: null}
+limits: {per_call_seconds: 180, overall_seconds: 1800, max_tool_failures: 3}
+retry: {member_rework_max: null, same_cause_consecutive_max: 2}

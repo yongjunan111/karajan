@@ -19,7 +19,7 @@
         "Lead confirms exactly three newline-terminated lines and no extra content."
       ],
       "constraints": [
-        "Every model role must successfully Read <local-path> before final output; Read takes a file path, never a directory.",
+        "Every model role must successfully Read /example/task/input.json before final output; Read takes a file path, never a directory.",
         "Preserve input.json and pre-existing diagnostics; the only task deliverable is summary.txt. Native role decisions are written only to the current normal host decision.json target.",
         "Member must implement; lead and CTO must independently Read actual summary.txt before accepting, bind current inspection contexts and check actual challenge/count/sum.",
         "Use only Read and Write tools; no shell, other agents, network tools, external sending, API switch, extra usage activation, payments, auth/config/security changes, deletion, commit/push/deploy.",
@@ -298,13 +298,13 @@
       "sha256": "9dd4289c37ad11e94ba0ee12217746b12da588a15ffdcab7c6329ab8135bb262"
     },
     "evidence_checks": [],
-    "context_sha256": "0510a02b389a861ead8df3b39aeb9229916e7f8c6c6ad8a2ffd908648d5b325c"
+    "context_sha256": "4f07e13730935d0fc2e870d9ed0408d8bffc71165dc6d846484a36de03eb58eb"
   },
   "receipt": {
     "version": 1,
     "scope": "team",
     "handoff_id": "goal-hierarchy-contract-live-summary-team-lead",
-    "context_sha256": "0510a02b389a861ead8df3b39aeb9229916e7f8c6c6ad8a2ffd908648d5b325c",
+    "context_sha256": "4f07e13730935d0fc2e870d9ed0408d8bffc71165dc6d846484a36de03eb58eb",
     "conclusion": "accept",
     "checks": [
       {
