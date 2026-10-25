@@ -66,6 +66,8 @@ class Execution:
         if self.private.is_relative_to(self.out) or self.out.is_relative_to(self.private) or self.out.is_relative_to(ROOT) or ROOT.is_relative_to(self.out):raise ValueError('Code/run/private oracle scopes overlap')
         counter=Path(self.p['budget']['counters_path']).resolve()
         if counter.is_relative_to(self.out) or counter.is_relative_to(ROOT) or counter.is_relative_to(self.private):raise ValueError('Persistent counter must be outside run/code/oracle')
+        self.budgets=BudgetCounters(counter,'d1-summarize',self.out.name,self.p['approval']['policy_sha256'],require_history=not self.synthetic)
+        if not self.synthetic:self.budgets.validate_history(self.p['budget']['baseline_refs'])
         binary=self.p['live']['binary']
         if binary['path']!=BINARY or binary['sha256']!=CHECKSUM:raise ValueError('D1 uses the existing pinned authority only')
         self.pin=reference(binary.get('readiness_ref'),'pinned_readiness');pin=read_ref(self.pin)
@@ -73,9 +75,7 @@ class Execution:
         configure_execution(self.pin)  # Actual unchanged gate; no metadata subprocess.
         self.identity=source()
         if not self.synthetic and self.identity['dirty']:raise ValueError('Live requires a committed clean source')
-        if not self.synthetic and not self.p['budget']['baseline_refs'] and not counter.exists():raise ValueError('Historical admission baseline required before live')
         self.binding={'source_sha256':self.identity['sha256'],'head':self.identity['head'],'policy':ref(self.policy_path),'request':ref(self.request_path),'requirements':ref(self.requirements),'oracle':ref(self.oracle),'mode':self.p['mode']}
-        self.budgets=BudgetCounters(counter,'d1-summarize',self.out.name,self.p['approval']['policy_sha256'])
 
     def prepare(self):
         self.out.parent.mkdir(parents=True,exist_ok=True)
@@ -198,10 +198,12 @@ class Execution:
         return rows
 
     def run_oracle(self):
+        if sha(self.oracle)!=self.binding['oracle']['sha256']:raise Decision('Oracle source drift before execution',[ref(self.oracle)])
         rows=self.ledger();target=self.task/'summarize.py'
         if not target.is_file() or not any(r.get('event')=='worker-artifact' and r.get('sha256')==sha(target) for r in rows):raise Decision('Missing actual worker Write receipt')
         folder=self.out/('oracle-'+uuid.uuid4().hex)
         text=self.process([self.python,'-I','-B',str(self.oracle),str(self.task)],folder,cwd=self.private,timeout=self.p['limits']['per_call_seconds'])
+        if sha(self.oracle)!=self.binding['oracle']['sha256']:raise Decision('Oracle source drift after execution',[ref(self.oracle)])
         result=json.loads(text)
         if set(result)!={'status','candidate_sha256','count'} or result['status']!='PASS' or result['candidate_sha256']!=sha(target) or type(result['count']) is not int or result['count']<1:raise Decision('Unbound oracle result')
         self.oracle_summary=result
@@ -261,28 +263,64 @@ class Execution:
             if self.oracle_summary and sha(self.task/'summarize.py')!=self.oracle_summary['candidate_sha256']:raise Decision('Artifact changed after oracle')
             if turn=='cto-evaluate':
                 rows=self.ledger();receipt=self.task/'.validation/receipt.json'
-                if not any(r.get('event')=='review-read' and r.get('phase')=='cto-evaluate' and r.get('artifact_sha256')==sha(self.task/'summarize.py') and r.get('oracle_receipt_sha256')==sha(receipt) for r in rows):raise Decision('Current CTO code/oracle receipt Read proof missing')
+                if not any(r.get('event')=='review-read' and r.get('phase')=='cto-evaluate' and r.get('artifact_sha256')==sha(self.task/'summarize.py') and r.get('oracle_receipt_sha256')==sha(receipt) for r in rows):raise Decision('Current CTO code/oracle receipt Read proof missing',[ref(self.out/'provider-ledger.jsonl'),ref(receipt)])
         state=self.read_state();report=yaml.safe_load(self.cli(['org','report',state['root_room']]))
         if report.get('accepted') is not True or report.get('evidence_current') is not True or report.get('issues'):raise Decision('Native final acceptance missing/stale')
         save(self.out/'native-final-report.json',report);return {'status':'DRY_RUN_ACCEPTED' if self.synthetic else 'ACCEPTED','accepted':True,'oracle':self.oracle_summary}
 
+    def failure(self,exc):
+        refs=list(exc.refs) if isinstance(exc,Decision) else []
+        result={'status':'decision_required','accepted':False,'question':str(exc) if isinstance(exc,Decision) else type(exc).__name__+': '+str(exc),'options':['stop','manual'],'evidence_refs':refs}
+        if self.prepared:
+            fact=self.out/('execution-error-'+uuid.uuid4().hex+'.json')
+            try:
+                save(fact,{'error_type':type(exc).__name__,'error':str(exc),'commands':self.commands});refs.append(ref(fact))
+            except Exception as error:result['evidence_errors']=[type(error).__name__+': '+str(error)]
+        return result
+
     def finish(self,result):
         if not self.prepared:
             result.update(synthetic=self.synthetic,commands=self.commands);return result
-        stopped=True;groups=[]
-        if self.out.exists():
-            for registry in self.out.rglob('own-process-groups.jsonl'):
+        stopped=True;groups=[];errors=[];registries=[]
+        def note(phase,path,error):
+            errors.append({'phase':phase,'path':str(path),'error_type':type(error).__name__,'error':str(error)})
+        try:
+            for registry in self.out.rglob('own-process-groups.jsonl'):registries.append(registry)
+        except Exception as error:note('registry-discovery',self.out,error);stopped=False
+        for registry in sorted(registries):
+            try:
                 rows=[json.loads(x) for x in registry.read_text().splitlines() if x]
-                for row in [x for x in rows if x.get('event')=='created']:
-                    stopped=GroupRegistry(registry.parent).stop_owner(row['owner'],'executor-final-audit') and stopped;groups.append(row)
+                required={'created':{'group','birth','owner','token'},'stopped':{'group','owner','token','remaining_pids'},'identity_mismatch':{'token','reason'}}
+                for row in rows:
+                    if not isinstance(row,dict) or row.get('event') not in required or not required[row['event']]<=set(row):raise ValueError('Malformed process registry record')
+                    if row['event'] in ('created','stopped') and (type(row['group']) is not int or row['group']<1):raise ValueError('Malformed process registry group')
+                    if row['event']=='stopped' and (not isinstance(row['remaining_pids'],list) or any(type(pid) is not int or pid<1 for pid in row['remaining_pids'])):raise ValueError('Unproven process registry remaining list')
+            except Exception as error:note('registry-read',registry,error);stopped=False;continue
+            for row in [x for x in rows if x.get('event')=='created']:
+                groups.append(row)
+                try:
+                    if not GroupRegistry(registry.parent).stop_owner(row['owner'],'executor-final-audit'):stopped=False
+                except Exception as error:note('owned-stop',registry,error);stopped=False
         try:
             live=snapshot();remaining=[pid for row in groups for pid,r in live.items() if r['pgid']==row['group'] and not r['stat'].startswith('Z') and (pid!=row['group'] or r['birth']==row['birth'])]
-        except (OSError,RuntimeError):remaining=None;stopped=False
-        if list(self.out.rglob('registration-stop-unproven.json')):stopped=False;remaining=None
-        if not stopped or remaining:result={'status':'decision_required','accepted':False,'question':'Owned process stop unproven','options':['stop','manual'],'evidence_refs':[]}
-        result.update(synthetic=self.synthetic,commands=self.commands,owned_groups=len(groups),remaining_owned_pids=remaining,source_sha256=self.identity['sha256'],counter=self.budgets.snapshot())
-        if self.prepared:
-            resultpath=self.out/('result-'+uuid.uuid4().hex+'.json');save(resultpath,result);result['result_path']=str(resultpath)
+        except Exception as error:note('ps-observation',self.out,error);remaining=None;stopped=False
+        try:
+            if list(self.out.rglob('registration-stop-unproven.json')):stopped=False;remaining=None
+        except Exception as error:note('registration-audit',self.out,error);stopped=False;remaining=None
+        try:counter=self.budgets.snapshot()
+        except Exception as error:note('counter-audit',self.budgets.path,error);counter=None
+        if errors:remaining=None
+        audit=self.out/('finalization-'+uuid.uuid4().hex+'.json');audit_ref=[]
+        try:
+            save(audit,{'previous_result':result,'stopped':stopped,'remaining_owned_pids':remaining,'counter':counter,'errors':errors,'registries':[str(p) for p in registries]});audit_ref=[ref(audit)]
+        except Exception as error:note('finalization-evidence',audit,error)
+        if errors or not stopped or remaining is None or remaining:
+            result={'status':'decision_required','accepted':False,'question':'Owned process stop or finalization unproven','options':['stop','manual'],'evidence_refs':audit_ref,'finalization_errors':errors}
+        result.update(synthetic=self.synthetic,commands=self.commands,owned_groups=len(groups),remaining_owned_pids=remaining,source_sha256=self.identity['sha256'],counter=counter)
+        resultpath=self.out/('result-'+uuid.uuid4().hex+'.json')
+        try:save(resultpath,result);result['result_path']=str(resultpath)
+        except Exception as error:
+            note('result-evidence',resultpath,error);result.update(status='decision_required',accepted=False,question='Finalization result evidence unavailable',options=['stop','manual'],evidence_refs=audit_ref,finalization_errors=errors)
         return result
 
 def main(argv=None):
@@ -291,10 +329,12 @@ def main(argv=None):
     try:
         execution=Execution(args.policy,args.request,args.out)
         try:result=execution.execute()
-        except Decision as exc:result={'status':'decision_required','accepted':False,'question':str(exc),'options':['stop','manual'],'evidence_refs':exc.refs}
-        except Exception as exc:result={'status':'decision_required','accepted':False,'question':type(exc).__name__+': '+str(exc),'options':['stop','manual'],'evidence_refs':[]}
+        except Exception as exc:result=execution.failure(exc)
         result=execution.finish(result);print(json.dumps(result));return 0 if result.get('accepted') is True else 3
-    except Exception as exc:print(json.dumps({'status':'REJECTED','error':type(exc).__name__+': '+str(exc),'accepted':False}));return 2
+    except Exception as exc:
+        if execution is not None and execution.prepared:
+            print(json.dumps({'status':'decision_required','accepted':False,'question':'Unexpected post-start finalization failure','options':['stop','manual'],'evidence_refs':[],'finalization_errors':[type(exc).__name__+': '+str(exc)]}));return 3
+        print(json.dumps({'status':'REJECTED','error':type(exc).__name__+': '+str(exc),'accepted':False}));return 2
     finally:
         if execution is not None and getattr(execution,'run_lock',None) is not None:execution.run_lock.close()
 

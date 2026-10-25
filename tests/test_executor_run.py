@@ -88,15 +88,107 @@ def test_normal_error_branches_are_decisions_and_never_false_accept(tmp_path,cas
     policy,p,request,out=setup_run(tmp_path,case);proc,result=invoke(policy,request,out)
     assert proc.returncode==3 and result['status']=='decision_required' and result['accepted'] is False,result
     assert reason.lower() in result['question'].lower(),result
+    assert result['evidence_refs']
     verify_synthetic(out,result,count)
     assert not (out/'native-final-report.json').exists()
     if case in ('provider-error','stderr-error'):
         stderr=list((out/'state/runtime/cto-invocations').glob('*/stderr.log'));assert len(stderr)==1
         assert stderr[0].read_text()=='synthetic provider '+('failure\n' if case=='provider-error' else 'stderr failure\n')
-    if case=='oracle-error':assert not (out/'task/.validation/receipt.json').exists()
+    if case=='oracle-error':
+        assert not (out/'task/.validation/receipt.json').exists()
+        oracle=next(out.glob('oracle-*/result.json'));observed=json.loads(oracle.read_text())
+        assert observed['exit']==1 and observed['stopped'] is True and observed['timed_out'] is False
+        stderr=(oracle.parent/'stderr.txt').read_text()
+        assert 'ValueError: Independent fixture oracle result differs' in stderr
 
 def test_positive_rework_policy_is_rejected_before_any_run(tmp_path):
     policy,p,request,out=setup_run(tmp_path);p['retry']['member_rework_max']=1;resave(policy,p)
     proc,result=invoke(policy,request,out)
     assert proc.returncode==2 and result['status']=='REJECTED' and 'W-11c 이전' in result['error']
     assert not out.exists() and not (tmp_path/'counter.jsonl').exists()
+
+@pytest.mark.parametrize('kind',['empty','genesis','synthetic-only'])
+def test_live_history_rejected_before_auth_with_counter_unchanged(tmp_path,kind):
+    from executor.bridge.provider_bridge_core import BudgetCounters
+    policy,p,request,out=setup_run(tmp_path);counter=Path(p['budget']['counters_path'])
+    if kind=='empty':counter.write_bytes(b'')
+    else:
+        c=BudgetCounters(counter,'d1-summarize','synthetic-old','a'*64);c.initialize([])
+        if kind=='synthetic-only':
+            c.reserve('synthetic',p['budget'],[]);c.note_outcome('synthetic',[])
+    before=counter.read_bytes();p['mode']='live';p['live']['enabled']=True;resave(policy,p)
+    request_data=json.loads(request.read_text());request_data.pop('dry_run_case');request.write_text(json.dumps(request_data))
+    proc,result=invoke(policy,request,out)
+    assert proc.returncode==2 and result['status']=='REJECTED',result
+    assert 'historical admission baseline required' in result['error']
+    assert counter.read_bytes()==before and not out.exists()
+    # Refusal precedes the pin/auth stage, using the real policy/baseline code.
+    # No normal pin/route function is replaced and no account query is made.
+
+@pytest.mark.parametrize('fault',['first-stop','ps','registry-json','registry-read','counter','registry-type','registry-event','registry-shape','registry-remaining'])
+def test_finish_failures_continue_safe_cleanup_and_return_decision(tmp_path,monkeypatch,capsys,fault):
+    from executor import run
+    obj=run.Execution.__new__(run.Execution);obj.out=tmp_path/'run';obj.out.mkdir();obj.prepared=True;obj.synthetic=True;obj.commands=[];obj.identity={'sha256':'a'*64};obj.run_lock=None
+    registries=[]
+    for name in ['first','second']:
+        folder=obj.out/name;folder.mkdir();path=folder/'own-process-groups.jsonl';path.write_text(json.dumps({'event':'created','owner':name,'group':10000,'birth':'test-author-no-real-process','token':name})+'\n');registries.append(path)
+    if fault=='registry-json':registries[0].write_text('{invalid-test-author-json\n')
+    if fault=='registry-type':registries[0].write_text('[]\n')
+    if fault=='registry-event':registries[0].write_text('{}\n')
+    if fault=='registry-shape':registries[0].write_text('{"event":"stopped"}\n')
+    if fault=='registry-remaining':registries[0].write_text(json.dumps({'event':'stopped','owner':'first','group':10000,'token':'first','remaining_pids':None})+'\n')
+    original=[p.read_bytes() for p in registries];calls=[];provider_calls=[]
+    def stop(registry,owner,reason):
+        calls.append(owner)
+        if fault=='first-stop' and len(calls)==1:raise RuntimeError('test-author stop observation failure')
+        return True
+    def no_process(*args,**kwargs):
+        provider_calls.append(args);raise AssertionError('Finalization must not launch a provider or other process in this isolated test')
+    monkeypatch.setattr(run.subprocess,'Popen',no_process)
+    monkeypatch.setattr(run.GroupRegistry,'stop_owner',stop)
+    def snapshot():
+        if fault=='ps':raise RuntimeError('test-author ps unavailable')
+        return {}
+    monkeypatch.setattr(run,'snapshot',snapshot)
+    if fault=='registry-read':
+        original_read=Path.read_text
+        def read(path,*args,**kwargs):
+            if path==registries[0]:raise PermissionError('test-author registry unreadable')
+            return original_read(path,*args,**kwargs)
+        monkeypatch.setattr(Path,'read_text',read)
+    class Counter:
+        path=tmp_path/'counter.jsonl'
+        def snapshot(self):
+            if fault=='counter':raise ValueError('test-author counter unreadable')
+            return {'run':0,'goal':0,'total':0,'pending':[]}
+    obj.budgets=Counter();obj.execute=lambda:{'status':'DRY_RUN_ACCEPTED','accepted':True}
+    # Isolated finalization/main contract test. No process exists, so ownership
+    # operations are observed rather than signalling fabricated fixture PIDs.
+    monkeypatch.setattr(run,'Execution',lambda *args:obj)
+    code=run.main(['--policy','unused','--request','unused','--out',str(obj.out)]);result=json.loads(capsys.readouterr().out)
+    assert code==3 and result['status']=='decision_required' and result['accepted'] is False
+    assert result['options']==['stop','manual'] and result['evidence_refs'] and result['remaining_owned_pids'] is None
+    assert calls==(['second'] if fault in ('registry-json','registry-read','registry-type','registry-event','registry-shape','registry-remaining') else ['first','second'])
+    facts=json.loads(Path(result['evidence_refs'][0]['path']).read_text());assert facts['errors'] and facts['previous_result']['accepted'] is True
+    phase={'first-stop':'owned-stop','ps':'ps-observation','counter':'counter-audit'}.get(fault,'registry-read')
+    error_type={'first-stop':'RuntimeError','ps':'RuntimeError','counter':'ValueError','registry-json':'JSONDecodeError','registry-read':'PermissionError'}.get(fault,'ValueError')
+    assert any(e['phase']==phase and e['error_type']==error_type for e in facts['errors'])
+    if fault in ('registry-type','registry-event','registry-shape'):assert any(e['error']=='Malformed process registry record' for e in facts['errors'])
+    if fault=='registry-remaining':assert any(e['error']=='Unproven process registry remaining list' for e in facts['errors'])
+    assert [p.read_bytes() for p in registries]==original and provider_calls==[]
+
+@pytest.mark.parametrize('when',['before','after'])
+def test_oracle_source_drift_cannot_publish_receipt(tmp_path,when):
+    from executor import run
+    obj=run.Execution.__new__(run.Execution);obj.out=tmp_path/'run';obj.out.mkdir();obj.task=obj.out/'task';obj.task.mkdir();obj.private=tmp_path/'private';obj.private.mkdir();obj.python=str(Path(sys.executable).resolve());obj.oracle=obj.private/'oracle.py';obj.p={'limits':{'per_call_seconds':10}};obj.oracle_summary=None
+    code=obj.task/'summarize.py';code.write_text('def summarize(values): return values\n')
+    script="from pathlib import Path\nimport hashlib,json,sys\np=Path(__file__)\np.write_text(p.read_text()+'# changed during oracle execution\\n')\nprint(json.dumps({'status':'PASS','candidate_sha256':hashlib.sha256((Path(sys.argv[1])/'summarize.py').read_bytes()).hexdigest(),'count':1}))\n"
+    obj.oracle.write_text(script);obj.binding={'oracle':{'sha256':sha(obj.oracle)}}
+    def ledger():return [{'event':'worker-artifact','sha256':sha(code)}]
+    obj.ledger=ledger
+    if when=='before':obj.oracle.write_text(script+'# host change before invocation\n')
+    with pytest.raises(run.Decision,match='Oracle source drift '+when):obj.run_oracle()
+    assert not (obj.task/'.validation/receipt.json').exists() and not (obj.out/'oracle-ready-input.json').exists()
+    if when=='before':assert not list(obj.out.glob('oracle-*'))
+    else:
+        result=json.loads(next(obj.out.glob('oracle-*/result.json')).read_text());assert result['stopped'] is True and result['exit']==0

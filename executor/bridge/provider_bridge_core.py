@@ -64,12 +64,13 @@ def load_policy(path,expected_sha256=None):
 class BudgetCounters:
  """Append-only reservation facts; never edits the existing provider ledgers."""
  fields={'version','seq','prev_sha256','record_sha256','kind','goal_id','run_id','attempt_id','policy_sha256','source_refs','utc'}
- def __init__(self,path,goal_id,run_id,policy_sha256):
-  self.path=Path(path);self.goal=goal_id;self.run=run_id;self.policy_sha256=policy_sha256
+ def __init__(self,path,goal_id,run_id,policy_sha256,*,require_history=False):
+  self.path=Path(path);self.goal=goal_id;self.run=run_id;self.policy_sha256=policy_sha256;self.historical_required=require_history
   if not self.path.is_absolute() or self.path.is_symlink() or not isinstance(run_id,str) or not run_id:raise ValueError('Counter identity/path invalid')
  def _read(self,f):
   f.seek(0);rows=[];previous='0'*64
   for line in f:
+   if not line.endswith('\n'):raise ValueError('Counter incomplete tail: LF required before append')
    if not line.strip():raise ValueError('Counter blank/incomplete record')
    row=json.loads(line)
    if not isinstance(row,dict) or set(row)!=self.fields or type(row['version']) is not int or row['version']!=1 or type(row['seq']) is not int or row['seq']!=len(rows)+1 or row['prev_sha256']!=previous or row['kind'] not in ('baseline','reserve','outcome') or not isinstance(row['source_refs'],list):raise ValueError('Counter chain/shape invalid')
@@ -94,7 +95,7 @@ class BudgetCounters:
   rows=[json.loads(x) for x in data.decode().splitlines() if x]
   if any(not isinstance(r,dict) or set(r)!={'monotonic','actor','native'} or type(r['monotonic']) not in (int,float) or not 0<=r['monotonic']<float('inf') or not isinstance(r['actor'],str) or not r['actor'] or not isinstance(r['native'],str) or not Path(r['native']).is_absolute() for r in rows):raise ValueError('Actual admission records required')
   return len(rows)
- def initialize(self,refs):
+ def _normalize_baseline(self,refs):
   normalized=[];seen=set()
   for ref in refs:
    path=Path(ref['path']);resolved=str(path.resolve())
@@ -102,8 +103,26 @@ class BudgetCounters:
    seen.update([resolved,ref['sha256']]);data=path.read_bytes();count=self._admissions(data)
    if hashlib.sha256(data).hexdigest()!=ref['sha256'] or type(ref.get('rows')) is not int or ref['rows']!=count:raise ValueError('Baseline file hash/count mismatch')
    normalized.append(dict(ref,path=resolved,goal_id=ref.get('goal_id') if ref.get('goal_id')=='d1-summarize' else 'unmapped',run_id=ref.get('run_id') or 'unmapped'))
+  return normalized
+ def _check_history(self,rows,normalized):
+  refs=normalized+[ref for row in rows if row['kind']=='baseline' for ref in row['source_refs']]
+  if not any(ref['rows']>0 for ref in refs):raise ValueError('Verified historical admission baseline required before live auth/provider')
+ def validate_history(self,refs):
+  normalized=self._normalize_baseline(refs);rows=[]
+  if self.path.exists():
+   if self.path.is_symlink() or not self.path.is_file():raise ValueError('Counter must be singly linked regular file')
+   with os.fdopen(os.open(self.path,os.O_RDONLY|os.O_NOFOLLOW),'r') as f:
+    fcntl.flock(f,fcntl.LOCK_SH)
+    if os.fstat(f.fileno()).st_nlink!=1:raise ValueError('Counter must be singly linked regular file')
+    rows=self._read(f)
+  self._check_history(rows,normalized)
+  return {'baseline_source_refs':normalized+[ref for row in rows if row['kind']=='baseline' for ref in row['source_refs']]}
+ def initialize(self,refs):
+  normalized=self._normalize_baseline(refs)
   with self._open() as f:
-   rows=self._read(f);existing={r['source_refs'][0]['path']:r for r in rows if r['kind']=='baseline' and r['source_refs']}
+   rows=self._read(f)
+   if self.historical_required:self._check_history(rows,normalized)
+   existing={r['source_refs'][0]['path']:r for r in rows if r['kind']=='baseline' and r['source_refs']}
    for ref in normalized:
     if ref['path'] in existing:
      old=existing[ref['path']]
@@ -111,6 +130,7 @@ class BudgetCounters:
     else:self._append(f,rows,'baseline',[ref],goal=ref['goal_id'],run=ref['run_id'])
    if not rows:self._append(f,rows,'baseline',[])
  def _counts(self,rows):
+  if self.historical_required:self._check_history(rows,[])
   result={'run':0,'goal':0,'total':0};reserved={};finished=set()
   for row in rows:
    count=sum(ref['rows'] for ref in row['source_refs']) if row['kind']=='baseline' else 1 if row['kind']=='reserve' else 0
@@ -161,7 +181,7 @@ def install(config_path):
  receipt=archive/('root-'+hashlib.sha256(str(state.resolve()).encode()).hexdigest()+'.json')
  if not receipt.exists():save(receipt,{'path':str(state.resolve()),'inode':state.stat().st_ino})
  PreservationObserver(archive,[state],[candidate]).install()
- budgets=BudgetCounters(policy['budget']['counters_path'],cfg['goal_id'],cfg['run_id'],policy['approval']['policy_sha256']);budgets.initialize(policy['budget']['baseline_refs'])
+ budgets=BudgetCounters(policy['budget']['counters_path'],cfg['goal_id'],cfg['run_id'],policy['approval']['policy_sha256'],require_history=policy['mode']=='live');budgets.initialize(policy['budget']['baseline_refs'])
  raw=subprocess.Popen;ledger=run/'provider-ledger.jsonl';ledger.touch(exist_ok=True)
  def append(row,refs):
   row.update(candidate_sha256=cfg['candidate_sha256'],synthetic=bool(cfg.get('dry_run_binary')),raw_refs=[{'path':str(p),'sha256':sha(p)} for p in refs])

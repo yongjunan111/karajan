@@ -153,3 +153,35 @@ def test_install_mode_binding_rejects_before_counter_or_process(signed,mode,incl
 def test_positive_rework_requires_later_profile_contract(signed):
     path,p=signed;p['retry']['member_rework_max']=1;resave(path,p)
     with pytest.raises(ValueError,match='W-11c 이전'):load_policy(path)
+
+@pytest.mark.parametrize('operation',['initialize','reserve','snapshot'])
+def test_missing_final_lf_rejected_before_any_counter_append(tmp_path,operation):
+    c=counter(tmp_path);before=c.path.read_bytes()[:-1];c.path.write_bytes(before)
+    with pytest.raises(ValueError,match='incomplete tail: LF'):
+        if operation=='initialize':c.initialize([])
+        elif operation=='reserve':c.reserve('not-launched',{'per_run_sessions':3,'per_goal_sessions':9,'total_sessions':12},[])
+        else:c.snapshot()
+    assert c.path.read_bytes()==before
+
+
+def test_live_history_requires_verified_admissions_and_preserves_failed_consumption(tmp_path):
+    ref=admission_file(tmp_path,26)
+    c=BudgetCounters(tmp_path/'historical-counter.jsonl','d1-summarize','live-new','a'*64,require_history=True)
+    assert not c.path.exists();c.validate_history([ref]);assert not c.path.exists()
+    c.initialize([ref]);before=c.path.read_bytes();c.validate_history([]);assert c.path.read_bytes()==before
+    assert c.snapshot()=={'run':0,'goal':26,'total':26,'pending':[]}
+    assert min(15,40-c.snapshot()['goal'],50-c.snapshot()['total'])==14
+    c.reserve('failed',{'per_run_sessions':15,'per_goal_sessions':40,'total_sessions':50},[]);c.note_outcome('failed',outcome(tmp_path))
+    assert c.snapshot()=={'run':1,'goal':27,'total':27,'pending':[]}
+    data=c.path.read_bytes();c.initialize([ref]);assert c.path.read_bytes()==data
+    assert all(line.endswith(b'\n') for line in data.splitlines(keepends=True))
+
+
+@pytest.mark.parametrize('operation',['initialize','reserve','snapshot'])
+def test_live_counter_zero_history_never_mutates_or_reserves(tmp_path,operation):
+    path=tmp_path/'live-counter.jsonl';path.write_bytes(b'');c=BudgetCounters(path,'d1-summarize','live-new','a'*64,require_history=True)
+    with pytest.raises(ValueError,match='historical admission baseline required'):
+        if operation=='initialize':c.initialize([])
+        elif operation=='reserve':c.reserve('never-launched',{'per_run_sessions':3,'per_goal_sessions':9,'total_sessions':12},[])
+        else:c.snapshot()
+    assert path.read_bytes()==b''
