@@ -1,0 +1,6 @@
+{
+  "test_author": true,
+  "description": "D1 model-zero endpoint fixture; contains no private oracle data",
+  "code": "def summarize(numbers):\n    return {'count': len(numbers), 'sum': sum(numbers)}\n",
+  "bad_code": "def summarize(numbers):\n    return {'count': len(numbers), 'sum': 0}\n"
+}

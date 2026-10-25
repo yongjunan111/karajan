@@ -1,5 +1,7 @@
-# Illustrative request; replace placeholders only under a separately approved policy.
-goal: Example development task
-cwd: null
+# Inactive D1 request. The executor creates cwd under --out/task.
+version: 1
+request_id: example-d1
+goal_id: d1-summarize
+goal: Implement summarize.py from requirements
 requirements_file: null
 acceptance: []

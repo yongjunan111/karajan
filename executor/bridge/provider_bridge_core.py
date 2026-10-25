@@ -39,10 +39,13 @@ def load_policy(path,expected_sha256=None):
  try:stamp=datetime.fromisoformat(p['approval']['at'].replace('Z','+00:00'))
  except (TypeError,ValueError,AttributeError):raise ValueError('Policy approval UTC timestamp required')
  if stamp.utcoffset()!=timedelta(0) or stamp>datetime.now(timezone.utc)+timedelta(seconds=10):raise ValueError('Policy approval UTC timestamp invalid')
- exact(p['live'],'enabled binary models');exact(p['live']['binary'],'path sha256');exact(p['live']['models'],'cto lead member')
+ exact(p['live'],'enabled binary models');exact(p['live']['binary'],'path sha256 readiness_ref' if 'readiness_ref' in p['live']['binary'] else 'path sha256');exact(p['live']['models'],'cto lead member')
  if type(p['live']['enabled']) is not bool or p['mode'] not in ('live','dry_run') or p['live']['enabled']!=(p['mode']=='live'):raise ValueError('Live/synthetic policy mixed')
  binary=p['live']['binary']
  if not isinstance(binary['path'],str) or not Path(binary['path']).is_absolute() or not isinstance(binary['sha256'],str) or re.fullmatch('[0-9a-f]{64}',binary['sha256']) is None:raise ValueError('Bound binary path/hash required')
+ if 'readiness_ref' in binary:
+  r=binary['readiness_ref'];exact(r,'path sha256')
+  if not isinstance(r['path'],str) or not Path(r['path']).is_absolute() or not isinstance(r['sha256'],str) or re.fullmatch('[0-9a-f]{64}',r['sha256']) is None:raise ValueError('Bound readiness path/hash required')
  if any(not isinstance(x,str) or not x for x in p['live']['models'].values()):raise ValueError('Explicit role models required')
  exact(p['auth'],'max_age_minutes');positive(p['auth']['max_age_minutes'],60)
  exact(p['budget'],'per_run_sessions per_goal_sessions total_sessions counters_path baseline_refs')
@@ -53,7 +56,7 @@ def load_policy(path,expected_sha256=None):
  exact(p['limits'],'per_call_seconds overall_seconds max_tool_failures')
  for k,maximum in [('per_call_seconds',180),('overall_seconds',1800),('max_tool_failures',3)]:positive(p['limits'][k],maximum)
  exact(p['retry'],'member_rework_max same_cause_consecutive_max')
- if type(p['retry']['member_rework_max']) is not int or p['retry']['member_rework_max']<0:raise ValueError('Explicit rework ceiling required')
+ if type(p['retry']['member_rework_max']) is not int or p['retry']['member_rework_max']!=0:raise ValueError('W-11c 이전 member_rework_max must be integer 0')
  positive(p['retry']['same_cause_consecutive_max'])
  exact(p['validation'],'oracle');exact(p['validation']['oracle'],'path sha256')
  return p

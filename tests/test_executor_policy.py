@@ -14,7 +14,7 @@ def write_policy(root,binary,*,mode='dry_run'):
     p={'version':1,'mode':mode,'approval':{'by':'test-author','at':datetime.now(timezone.utc).isoformat(),'policy_sha256':''},'execution_profile':'d1-development-v1',
        'live':{'enabled':mode=='live','binary':{'path':str(binary),'sha256':hashlib.sha256(Path(binary).read_bytes()).hexdigest()},'models':{k:'synthetic-model' for k in ['cto','lead','member']}},
        'auth':{'max_age_minutes':60},'budget':{'per_run_sessions':3,'per_goal_sessions':9,'total_sessions':12,'counters_path':str(root/'counter.jsonl'),'baseline_refs':[]},
-       'limits':{'per_call_seconds':180,'overall_seconds':1800,'max_tool_failures':3},'retry':{'member_rework_max':1,'same_cause_consecutive_max':2},'validation':{'oracle':{'path':None,'sha256':None}}}
+       'limits':{'per_call_seconds':180,'overall_seconds':1800,'max_tool_failures':3},'retry':{'member_rework_max':0,'same_cause_consecutive_max':2},'validation':{'oracle':{'path':None,'sha256':None}}}
     p['approval']['policy_sha256']=policy_digest(p);path=root/'signed-policy.json';path.write_text(json.dumps(p,indent=2));return path,p
 
 
@@ -148,3 +148,8 @@ def test_install_mode_binding_rejects_before_counter_or_process(signed,mode,incl
     with pytest.raises(PermissionError,match='Live/synthetic bridge mixed'):install(config)
     assert not Path(p['budget']['counters_path']).exists()
     assert not (tmp_path/'provider-admissions.jsonl').exists()
+
+
+def test_positive_rework_requires_later_profile_contract(signed):
+    path,p=signed;p['retry']['member_rework_max']=1;resave(path,p)
+    with pytest.raises(ValueError,match='W-11c 이전'):load_policy(path)

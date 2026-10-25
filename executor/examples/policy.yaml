@@ -1,10 +1,14 @@
-# Illustrative only. No executor.run implementation or live authorization in W-10.
+# Inactive template. Complete references and sign content before any execution.
+version: 1
+mode: dry_run
+execution_profile: d1-development-v1
 approval: {by: null, at: null, policy_sha256: null}
 live:
   enabled: false
-  binary: {path: null, sha256: null}
+  binary: {path: null, sha256: null, readiness_ref: {path: null, sha256: null}}
   models: {cto: null, lead: null, member: null}
 auth: {max_age_minutes: 60}
-budget: {per_run_sessions: null, per_goal_sessions: null, total_sessions: null, counters_path: null}
+budget: {per_run_sessions: null, per_goal_sessions: null, total_sessions: null, counters_path: null, baseline_refs: []}
 limits: {per_call_seconds: 180, overall_seconds: 1800, max_tool_failures: 3}
-retry: {member_rework_max: null, same_cause_consecutive_max: 2}
+retry: {member_rework_max: 0, same_cause_consecutive_max: 2}
+validation: {oracle: {path: null, sha256: null}}
