@@ -36,7 +36,9 @@ def inspection(context,accept=True):
            'findings':[] if accept else [{'id':'fixture-rework','requirement':context['requirements'][0]['id'],'sources':sources,'observation':'Test-author requested rework fixture','requested_change':'Revise the implementation under the same owned target'}]}
     value['root_room' if context['scope']=='goal' else 'handoff_id']=context.get('root_room') if context['scope']=='goal' else context['handoff_id'];return value
 if not protocol:
-    code=SCENARIO['bad_code'] if CASE=='oracle-error' else SCENARIO['code'];target=Path(order['cwd'])/'summarize.py';write(target,code);artifacts=['summarize.py']
+    rework=order['execution']['hierarchy']['rework_depth']>0
+    code=SCENARIO['bad_code'] if CASE=='oracle-error' or CASE.startswith('rework-') and not rework else SCENARIO['code']
+    target=Path(order['cwd'])/('other.py' if CASE=='rework-outside' and rework else 'summarize.py');write(target,code);artifacts=['summarize.py']
 else:
     turn=Path(order['cwd']).name;context=protocol['context'];action=None;arguments={}
     if protocol['role']=='planning':
@@ -49,9 +51,12 @@ else:
         action='allocation-review';a=context['allocation'];arguments={'receipt':{'version':a['version'],'allocation_sha256':a['sha256'],'outcome':'accept','checks':[{'team':name,'team_sha256':digest(team),'scope':'Test-author inspected explicit scope','ownership':'Test-author inspected summarize.py ownership','interfaces':'Test-author inspected no cross-team interface','dependencies':'Test-author inspected no dependencies'} for name,team in a['snapshot']['teams'].items()],'conflicts':[]}}
     elif turn=='lead-delegate':
         action='delegate';arguments={'tasks':[{'id':'implement','description':'Implement the summarize function in summarize.py','acceptance_criteria':['Function is implemented'],'validation':['Read the implementation'],'covers_team':[1],'covers_validation':[1],'capabilities':['python'],'evidence_checks':[{'path':'summarize.py','contains':'def summarize','criterion':1,'validation':1}]}]}
-    elif turn=='lead-execute':action='execute';arguments={'handoff':next(iter(context['children']))}
-    elif turn=='lead-review':
-        action='review';hid=next(iter(protocol['member_inspection_contexts']));accept=CASE!='rework';arguments={'handoff':hid,'accept':accept,'inspection':inspection(protocol['member_inspection_contexts'][hid],accept)}
+    elif turn.startswith('lead-rework-delegate-'):
+        action='delegate';source=next(iter(context['children']));cycle=turn.rsplit('-',1)[1]
+        arguments={'tasks':[{'id':'fix'+cycle,'description':'Correct the rejected summarize implementation','acceptance_criteria':['Function is implemented'],'validation':['Read the corrected implementation'],'covers_team':[1],'covers_validation':[1],'capabilities':['python'],'rework_of':source,'evidence_checks':[{'path':'summarize.py','contains':'def summarize','criterion':1,'validation':1,'must_address':1}]}]}
+    elif turn=='lead-execute' or turn.startswith('lead-rework-execute-'):action='execute';arguments={'handoff':next(iter(context['children']))}
+    elif turn=='lead-review' or turn.startswith('lead-rework-review-'):
+        action='review';hid=next(iter(protocol['member_inspection_contexts']));accept=CASE not in ('rework','rework-repeat') and (not CASE.startswith('rework-') or turn.startswith('lead-rework-review-'));arguments={'handoff':hid,'accept':accept,'inspection':inspection(protocol['member_inspection_contexts'][hid],accept)}
     elif turn=='lead-submit':action='submit';arguments={'inspection':inspection(protocol['team_inspection_context'])}
     elif turn=='cto-evaluate':action='evaluate';arguments={'inspection':inspection(protocol['goal_inspection_context'])}
     elif turn=='cto-final-report':action='report'

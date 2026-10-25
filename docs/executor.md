@@ -194,3 +194,10 @@ Terminal acceptance rechecking creates new CLI capture/result/audit files while 
 
 
 검증기 상한은 정책값이며 코드 상수가 아니다.
+
+
+### W-11c preserved single-target rework
+
+Positive member_rework_max permits only independently rejected, native-linked member successors for summarize.py. Before the child starts, the host saves exact predecessor bytes under evidence/predecessors/<attempt>/summarize.py and appends a rework-predecessor receipt. Native member_rework_assigned, rework.source_handoff, one owned target and its recorded version are required. Only that existing target literal leaves the deny list; other denies, atomic temporary paths and unlink restrictions remain unchanged. Predecessors remain host-private. First-attempt golden bytes remain unchanged.
+
+Zero retains the W-11b decision_required behavior. Positive mode waits for accepted member inspection before publishing its first oracle receipt, so superseded versions never get a public oracle receipt. Strict execution failure never becomes an automatic semantic rework. Rework count and consecutive (requirement ID, exact target, finding ID) limits come from the same fixed policy snapshot; no text-summary cause matching or extra budget is created. Team-level rework, decision inboxes and live completion remain outside this stage.

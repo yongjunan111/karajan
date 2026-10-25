@@ -150,9 +150,10 @@ def test_install_mode_binding_rejects_before_counter_or_process(signed,mode,incl
     assert not (tmp_path/'provider-admissions.jsonl').exists()
 
 
-def test_positive_rework_requires_later_profile_contract(signed):
-    path,p=signed;p['retry']['member_rework_max']=1;resave(path,p)
-    with pytest.raises(ValueError,match='W-11c 이전'):load_policy(path)
+@pytest.mark.parametrize('maximum',[0,1,3])
+def test_reviewed_rework_policy_limit_is_explicit(signed,maximum):
+    path,p=signed;p['retry']['member_rework_max']=maximum;resave(path,p)
+    assert load_policy(path)['retry']['member_rework_max']==maximum
 
 @pytest.mark.parametrize('operation',['initialize','reserve','snapshot'])
 def test_missing_final_lf_rejected_before_any_counter_append(tmp_path,operation):

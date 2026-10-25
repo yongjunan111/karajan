@@ -110,10 +110,11 @@ def test_normal_error_branches_are_decisions_and_never_false_accept(tmp_path,cas
         stderr=(oracle.parent/'stderr.txt').read_text()
         assert 'ValueError: Independent fixture oracle result differs' in stderr
 
-def test_positive_rework_policy_is_rejected_before_any_run(tmp_path):
-    policy,p,request,out=setup_run(tmp_path);p['retry']['member_rework_max']=1;resave(policy,p)
+@pytest.mark.parametrize('invalid',[-1,True,'1',1.5])
+def test_invalid_rework_policy_is_rejected_before_any_run(tmp_path,invalid):
+    policy,p,request,out=setup_run(tmp_path);p['retry']['member_rework_max']=invalid;resave(policy,p)
     proc,result=invoke(policy,request,out)
-    assert proc.returncode==2 and result['status']=='REJECTED' and 'W-11c 이전' in result['error']
+    assert proc.returncode==2 and result['status']=='REJECTED' and 'member_rework_max must be a nonnegative integer' in result['error']
     assert not out.exists() and not (tmp_path/'counter.jsonl').exists()
 
 @pytest.mark.parametrize('kind',['empty','genesis','synthetic-only'])

@@ -59,7 +59,7 @@ class Execution:
         validate_slug(self.request['request_id'],'request_id')
         if not isinstance(self.request['goal'],str) or not self.request['goal'].strip() or not isinstance(self.request['acceptance'],list) or not self.request['acceptance'] or any(not isinstance(x,str) or not x for x in self.request['acceptance']):raise ValueError('Explicit goal/acceptance required')
         self.sid=self.request['request_id'];self.case=self.request.get('dry_run_case','normal')
-        if self.case not in ('normal','rework','provider-error','oracle-error','missing-receipt','stderr-error') or not self.synthetic and 'dry_run_case' in self.request:raise ValueError('Synthetic request cannot enter live')
+        if self.case not in ('normal','rework','provider-error','oracle-error','missing-receipt','stderr-error','rework-success','rework-repeat','rework-outside') or not self.synthetic and 'dry_run_case' in self.request:raise ValueError('Synthetic request cannot enter live')
         self.requirements=Path(self.request['requirements_file']).resolve();self.requirements.read_bytes()
         approved_oracle=reference(self.p['validation']['oracle'],'oracle')
         self.oracle=Path(approved_oracle['path']).resolve()
@@ -231,6 +231,41 @@ class Execution:
         if not ready.exists():save(ready,binding)
         elif json.loads(ready.read_text())!=binding:raise Decision('Oracle ready binding changed')
 
+
+    def rework_step(self,turn,action,team):
+        state=self.read_state()
+        for previous in state.get('turns',{}).values():require_completed(previous)
+        if state.get('status') in ('needs_user','needs_cto','stopped'):raise Decision('Native decision/stop pending')
+        if turn not in state.get('turns',{}):
+            self.check_budget();self.cli(['host','step',self.sid,'--turn',turn,'--by','wire-lead','--team',team,'--allow-live'])
+        actual=self.read_state()['turns'].get(turn);require_completed(actual);self.ledger()
+        if actual['proposal']['action']!=action:raise Decision('Unexpected native rework action; no automatic correction calls')
+        return actual
+
+    def member_rework(self,review,team):
+        while review['proposal']['arguments'].get('accept') is False:
+            if self.p['retry']['member_rework_max']==0:raise Decision(REWORK_QUESTION,[ref(self.state/'runtime/host-sessions'/(self.sid+'.yaml'))])
+            hid=review['proposal']['arguments']['handoff'];trail=[];seen=set()
+            while hid:
+                if hid in seen:raise Decision('Native rework lineage cycle')
+                seen.add(hid);validate_slug(hid,'rework handoff');path=self.state/'handoffs'/(hid+'.yaml');child=yaml.safe_load(path.read_text());inspection=child.get('internal_review') or {}
+                if inspection.get('outcome')!='rework' or not inspection.get('inspection',{}).get('findings'):raise Decision('Native independent rework findings missing',[ref(path)])
+                marker=child['execution']['hierarchy']
+                if marker.get('owned_files')!=['summarize.py'] or marker.get('team')!=team:raise Decision('Unsupported rework ownership',[ref(path)])
+                causes=tuple(sorted((f['requirement'],'summarize.py',f['id']) for f in inspection['inspection']['findings']))
+                trail.append({'handoff':hid,'path':path,'depth':marker['rework_depth'],'causes':causes});hid=(child.get('rework') or {}).get('source_handoff')
+            current=trail[0];streak=0
+            for prior in trail:
+                if prior['causes']!=current['causes']:break
+                streak+=1
+            if streak>=self.p['retry']['same_cause_consecutive_max']:raise Decision('Same cause consecutive rework limit reached',[ref(p['path']) for p in trail[:streak]])
+            if current['depth']>=self.p['retry']['member_rework_max']:raise Decision('Member rework policy limit reached',[ref(current['path'])])
+            cycle=current['depth']+1
+            self.rework_step('lead-rework-delegate-'+str(cycle),'delegate',team)
+            self.rework_step('lead-rework-execute-'+str(cycle),'execute',team)
+            review=self.rework_step('lead-rework-review-'+str(cycle),'review',team)
+        return review
+
     def execute(self):
         self.prepare()
         statepath=self.state/'runtime/host-sessions'/(self.sid+'.yaml')
@@ -268,9 +303,12 @@ class Execution:
             actual=self.read_state()['turns'].get(turn);require_completed(actual);self.ledger()
             proposal=actual['proposal']
             if proposal['action']!=action:raise Decision('Unexpected native action; no automatic correction calls')
-            if action=='review' and proposal['arguments'].get('accept') is False or action=='evaluate' and proposal['arguments'].get('rework_team'):
+            if action=='review' and proposal['arguments'].get('accept') is False:
+                self.member_rework(actual,team)
+            if action=='evaluate' and proposal['arguments'].get('rework_team'):
                 raise Decision(REWORK_QUESTION,[ref(statepath)])
-            if turn=='lead-execute':self.run_oracle()
+            if turn=='lead-execute' and self.p['retry']['member_rework_max']==0:self.run_oracle()
+            if turn=='lead-review' and self.p['retry']['member_rework_max']>0:self.run_oracle()
             if self.oracle_summary and sha(self.task/'summarize.py')!=self.oracle_summary['candidate_sha256']:raise Decision('Artifact changed after oracle')
             if turn=='cto-evaluate':
                 rows=self.ledger();receipt=self.task/'.validation/receipt.json'

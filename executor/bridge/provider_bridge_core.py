@@ -56,7 +56,7 @@ def load_policy(path,expected_sha256=None):
  exact(p['limits'],'per_call_seconds overall_seconds max_tool_failures')
  for k,maximum in [('per_call_seconds',180),('overall_seconds',1800),('max_tool_failures',3)]:positive(p['limits'][k],maximum)
  exact(p['retry'],'member_rework_max same_cause_consecutive_max')
- if type(p['retry']['member_rework_max']) is not int or p['retry']['member_rework_max']!=0:raise ValueError('W-11c 이전 member_rework_max must be integer 0')
+ if type(p['retry']['member_rework_max']) is not int or p['retry']['member_rework_max']<0:raise ValueError('member_rework_max must be a nonnegative integer')
  positive(p['retry']['same_cause_consecutive_max'])
  exact(p['validation'],'oracle');exact(p['validation']['oracle'],'path sha256')
  return p
@@ -161,6 +161,60 @@ class BudgetCounters:
    if not any(r['kind']=='reserve' and r['run_id']==self.run and r['attempt_id']==attempt_id for r in rows):raise ValueError('Outcome has no reservation')
    self._append(f,rows,'outcome',refs,attempt=attempt_id)
 
+REWORK_DENIAL='No overwrite/rework scope in first scenario'
+
+def rework_scope(order,task,run,attempt,rows,maximum):
+ """Read native authority only; never creates lineage or model judgments."""
+ import yaml
+ task=Path(task).resolve();run=Path(run).resolve();target=task/'summarize.py'
+ def regular(p):return p.is_file() and p.stat().st_nlink==1 and not any(x.is_symlink() for x in [p,*p.parents])
+ def state(kind,key):
+  if not isinstance(key,str) or len(key)>64 or re.fullmatch('[a-z0-9]+(?:-[a-z0-9]+)*',key) is None:raise ValueError('Native lineage ID invalid')
+  p=run/'state'/kind/(key+'.yaml' if kind=='handoffs' else key+'/state.yaml')
+  if not regular(p):raise ValueError('Native lineage file absent/linked')
+  value=yaml.safe_load(p.read_text())
+  if not isinstance(value,dict):raise ValueError('Native lineage mapping required')
+  return value
+ try:
+  marker=order['execution']['hierarchy'];depth=marker['rework_depth'];hid=order['handoff_id']
+  if order.get('host_protocol') or Path(order['cwd']).resolve()!=task or marker['scope']!='member' or marker['owned_files']!=['summarize.py'] or type(depth) is not int or not 1<=depth<=maximum or re.fullmatch('[0-9a-f]{32}',attempt) is None:raise ValueError('Exact bounded member rework required')
+  current=state('handoffs',hid);source_id=current['rework']['source_handoff'];prior=state('handoffs',source_id);root=state('rooms',marker['root']);org=root['context']['organization']
+  if current['handoff']['id']!=hid or current['handoff']['to']!=order['peer'] or current['task']!=order['task'] or current['execution']['hierarchy']!=marker:raise ValueError('Work order differs from native child')
+  current_runtime=current['execution']['cto']['runtime'];old_runtime=prior['execution']['cto']['runtime'];old_marker=prior['execution']['hierarchy']
+  if current_runtime['state']!='started' or current_runtime['attempt_id']!=attempt or old_runtime['state']!='returned' or old_runtime['result']['status']!='success' or old_runtime['result']['exit_code']!=0:raise ValueError('Strict failure is not a semantic rework')
+  if source_id==hid or prior.get('rework_children')!=[hid] or prior['internal_review']['outcome']!='rework' or prior['internal_review']['inspection']['receipt_sha256']!=current['rework']['inspection_source_sha256']:raise ValueError('Native predecessor/refusal missing')
+  if any(old_marker[k]!=marker[k] for k in ['root','team','parent','owned_files']) or old_marker['rework_depth']+1!=depth:raise ValueError('Native ownership/lineage differs')
+  team=org['teams'][marker['team']]
+  if hid not in team['children'] or team['handoff']!=marker['parent']:raise ValueError('Inactive member successor')
+  events=[e for e in org['events'] if e.get('kind')=='member_rework_assigned' and e.get('handoff')==hid and source_id in e.get('references',[]) and e.get('details',{}).get('rework')==current['rework'] and e.get('details',{}).get('owned_files')==['summarize.py']]
+  if len(events)!=1 or not regular(target):raise ValueError('Native assignment/regular predecessor missing')
+  artifacts=[r for r in rows if r.get('event')=='worker-artifact' and r.get('attempt')==old_runtime['attempt_id'] and r.get('path')==str(target)]
+  if not artifacts or artifacts[-1]['sha256']!=sha(target):raise ValueError('Predecessor differs from recorded worker artifact')
+  return {'attempt':attempt,'handoff':hid,'source_handoff':source_id,'source_attempt':old_runtime['attempt_id'],'assignment_event':events[0]['id'],'target':str(target),'sha256':artifacts[-1]['sha256'],'depth':depth,'lineage':{'order':order,'current':current,'source':prior,'assignment':events[0]}}
+ except (KeyError,TypeError,ValueError,OSError,yaml.YAMLError) as error:raise PermissionError(REWORK_DENIAL) from error
+
+def preserve_rework(scope,call,run):
+ """Exclusive host-private byte copy. No model read permission is added."""
+ target=Path(scope['target']);destination=Path(run)/'evidence/predecessors'/scope['attempt']/target.name
+ if not target.is_file() or target.stat().st_nlink!=1 or any(p.is_symlink() for p in [target,*target.parents]):raise PermissionError(REWORK_DENIAL)
+ destination.parent.mkdir(parents=True,exist_ok=False)
+ data=target.read_bytes()
+ if hashlib.sha256(data).hexdigest()!=scope['sha256']:raise PermissionError(REWORK_DENIAL)
+ fd=os.open(destination,os.O_WRONLY|os.O_CREAT|os.O_EXCL|os.O_NOFOLLOW,0o600)
+ with os.fdopen(fd,'wb') as stream:stream.write(data);stream.flush();os.fsync(stream.fileno())
+ if sha(destination)!=scope['sha256'] or sha(target)!=scope['sha256']:raise PermissionError(REWORK_DENIAL)
+ proof={k:v for k,v in scope.items() if k!='lineage'};proof['path']=str(destination)
+ save(Path(call)/'rework-lineage.json',scope['lineage']);save(Path(call)/'rework-predecessor.json',proof)
+ return proof
+
+def confirm_rework(proof,call,rows):
+ try:
+  record=Path(call)/'rework-predecessor.json';p=Path(proof['path']);target=Path(proof['target'])
+  if json.loads(record.read_text())!=proof or not p.is_file() or p.stat().st_nlink!=1 or not target.is_file() or target.stat().st_nlink!=1 or any(x.is_symlink() for q in [p,target] for x in [q,*q.parents]) or sha(p)!=proof['sha256'] or sha(target)!=proof['sha256']:raise ValueError('Preserved/current version differs')
+  events=[r for r in rows if r.get('event')=='rework-predecessor' and r.get('attempt')==proof['attempt']]
+  if len(events)!=1 or any(events[0].get(k)!=proof[k] for k in ['path','sha256','source_handoff','target']) or {'path':str(record),'sha256':sha(record)} not in events[0].get('raw_refs',[]):raise ValueError('Preservation ledger event absent/drift')
+ except (OSError,KeyError,TypeError,ValueError) as error:raise PermissionError(REWORK_DENIAL) from error
+
 def bound_policy(cfg):
  ref=cfg['policy_ref'];p=load_policy(ref['path'],ref['sha256'])
  if cfg.get('goal_id')!='d1-summarize' or cfg['binary']!=p['live']['binary']['path'] or cfg['binary_sha256']!=p['live']['binary']['sha256']:raise PermissionError('Policy goal/binary binding mismatch')
@@ -186,7 +240,7 @@ def install(config_path):
  def append(row,refs):
   row.update(candidate_sha256=cfg['candidate_sha256'],synthetic=bool(cfg.get('dry_run_binary')),raw_refs=[{'path':str(p),'sha256':sha(p)} for p in refs])
   with ledger.open('a') as f:fcntl.flock(f,fcntl.LOCK_EX);f.write(json.dumps(row)+'\n');f.flush();os.fsync(f.fileno())
- def prepare_files(call,order,attempt,tokens,kw,work_order_path):
+ def prepare_files(call,order,attempt,tokens,kw,work_order_path,rework=None):
   actor=order['peer'];model=cfg['models'][actor];protocol=order.get('host_protocol');role=protocol['role'] if protocol else 'member';cwd=Path(order['cwd']);target=cwd/'decision.json' if protocol else task/'summarize.py'
   from executor.bridge.stage_inputs import prepare_inputs
   outbound,stage=prepare_inputs(order,task,run,attempt)
@@ -201,7 +255,7 @@ def install(config_path):
   # Preserve existing exact-file + atomic temp pattern, including unlink exception only for its temp.
   expression='^'+re.escape(str(target)+'.tmp.')+'[0-9]+\\.[0-9a-f]+$';line=next(x for x in profile.splitlines() if x.startswith('(deny file-write* '));profile=profile.replace(line,line[:-3]+' (regex '+json.dumps(expression)+')'+line[-3:],1).replace('(deny file-write-unlink)\n','(deny file-write-unlink (require-not (regex '+json.dumps(expression)+')))\n')
   for p in task.rglob('*'):
-   if p.is_file():profile+='(deny file-write* (literal '+json.dumps(str(p))+'))\n'
+   if p.is_file() and not (rework and str(p)==rework['target']):profile+='(deny file-write* (literal '+json.dumps(str(p))+'))\n'
   allowed_paths=stage['readable_files']+[str(target)]
   allowed_paths+=[str(task),str(task/'.karajan-host-output'),str(cwd.parent),str(cwd)]
   allowed_reads='(require-any '+''.join('(literal '+json.dumps(p)+')' for p in allowed_paths)+')'
@@ -239,8 +293,16 @@ def install(config_path):
     if time.monotonic()-began>=policy['limits']['overall_seconds']:raise PermissionError('Overall policy deadline')
     f.seek(0,2);f.write(json.dumps({'monotonic':time.monotonic(),'actor':actor,'native':str(native)})+'\n');f.flush();os.fsync(f.fileno())
    attempt=native.name.split('-',1)[0];call=capture/attempt;call.mkdir(exist_ok=False);(call/'runtime-scratch').mkdir();protocol=order.get('host_protocol');role=protocol['role'] if protocol else 'member';cwd=Path(order['cwd']);target=cwd/'decision.json' if protocol else task/'summarize.py'
-   if target.exists():raise PermissionError('No overwrite/rework scope in first scenario')
-   actual,kw,command=prepare_files(call,order,attempt,tokens,kw,native/'work-order.json')
+   rework=None
+   if target.exists():
+    try:
+     scope=rework_scope(order,task,run,attempt,prior_ledger,policy['retry']['member_rework_max'])
+     rework=preserve_rework(scope,call,run)
+     append({'event':'rework-predecessor',**rework},[call/'rework-predecessor.json',call/'rework-lineage.json'])
+    except (OSError,ValueError,KeyError,TypeError) as error:
+     save(call/'rework-refused.json',{'reason':REWORK_DENIAL,'error_type':type(error).__name__,'error':str(error)})
+     raise PermissionError(REWORK_DENIAL) from error
+   actual,kw,command=prepare_files(call,order,attempt,tokens,kw,native/'work-order.json',rework=rework)
    if 'dry_run_binary' in cfg:
     fake=cfg['dry_run_binary']
     if policy['mode']!='dry_run':raise PermissionError('Synthetic execution requires explicit dry-run policy')
@@ -257,9 +319,12 @@ def install(config_path):
     if ref.is_symlink() or not ref.is_file():raise PermissionError('Missing/linked launch evidence: '+str(ref))
     sha(ref)
    with ledger.open('a') as ready:ready.flush();os.fsync(ready.fileno())
+   if rework:
+    confirm_rework(rework,call,[json.loads(x) for x in ledger.read_text().splitlines() if x])
    self.call=call;self.order=order;self.actor=actor;self.attempt=attempt;self.role=role;self.started=time.monotonic();self.group_registry=GroupRegistry(call);self.group=None;self.command=command;self.stopped=False;self.stop_lock=threading.Lock();self.watchdog=None;self.communication_error=False
    save(call/'launch-intent.json',{'attempt':attempt,'actor':actor,'reservation_count':len(prior)+1,'state':'reserved_before_spawn','start_refs':[{'path':str(r),'sha256':sha(r)} for r in start_refs]})
    try:
+    if rework:confirm_rework(rework,call,[json.loads(x) for x in ledger.read_text().splitlines() if x])
     super().__init__(actual,**kw);self.is_provider=True
     save(call/'spawned-pid.json',{'pid':self.pid,'attempt':attempt,'owner':actor+':'+attempt,'start_new_session':kw.get('start_new_session') is True})
     self.group=self.group_registry.register(self,'actual-Max-role',actor+':'+attempt)
