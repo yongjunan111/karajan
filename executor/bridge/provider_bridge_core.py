@@ -5,21 +5,150 @@ def sha(p):return hashlib.sha256(Path(p).read_bytes()).hexdigest()
 def save(p,value):
  with Path(p).open('w') as stream:
   stream.write(json.dumps(value,indent=2));stream.flush();os.fsync(stream.fileno())
-def session_limit(cfg,reservations):
- cap=cfg.get('max_sessions',11);spent=cfg.get('prior_reserved_sessions',0)
- if type(cap) is not int or type(spent) is not int or cap<1 or spent<0 or cap+spent>40:raise PermissionError('Scenario cap/baseline invalid')
- if spent:
-  refs=cfg['prior_admissions'];refs=[refs] if isinstance(refs,dict) else refs
-  if not isinstance(refs,list) or not refs:raise PermissionError('Prior reservation proofs required')
-  total=0;seen=set()
+def canonical_policy(value):
+ return json.dumps(value,sort_keys=True,separators=(',',':'),ensure_ascii=False).encode()
+def policy_digest(value):
+ import copy
+ value=copy.deepcopy(value);value['approval'].pop('policy_sha256',None)
+ return hashlib.sha256(canonical_policy(value)).hexdigest()
+def load_policy(path,expected_sha256=None):
+ import yaml
+ from datetime import datetime,timezone,timedelta
+ class UniqueLoader(yaml.SafeLoader):pass
+ def mapping(loader,node):
+  out={}
+  for key,value in node.value:
+   k=loader.construct_object(key)
+   if k in out:raise ValueError('Duplicate policy key')
+   out[k]=loader.construct_object(value)
+  return out
+ UniqueLoader.add_constructor(yaml.resolver.BaseResolver.DEFAULT_MAPPING_TAG,mapping)
+ path=Path(path)
+ if not path.is_absolute() or path.is_symlink():raise ValueError('Explicit regular policy path required')
+ raw=path.read_bytes()
+ if len(raw)>1048576 or expected_sha256 is not None and hashlib.sha256(raw).hexdigest()!=expected_sha256:raise ValueError('Policy source hash changed')
+ p=yaml.load(raw,Loader=UniqueLoader)
+ def exact(v,keys):
+  if not isinstance(v,dict) or set(v)!=set(keys.split()):raise ValueError('Exact policy fields required: '+keys)
+ def positive(v,maximum=None):
+  if type(v) is not int or v<1 or maximum is not None and v>maximum:raise ValueError('Policy limit invalid or looser than reviewed safety')
+ exact(p,'version mode approval execution_profile live auth budget limits retry validation')
+ if p['version']!=1 or type(p['version']) is not int or p['execution_profile']!='d1-development-v1':raise ValueError('Unsupported policy/profile')
+ exact(p['approval'],'by at policy_sha256')
+ if not isinstance(p['approval']['by'],str) or not p['approval']['by'].strip() or p['approval']['policy_sha256']!=policy_digest(p):raise ValueError('Signed policy content binding missing')
+ try:stamp=datetime.fromisoformat(p['approval']['at'].replace('Z','+00:00'))
+ except (TypeError,ValueError,AttributeError):raise ValueError('Policy approval UTC timestamp required')
+ if stamp.utcoffset()!=timedelta(0) or stamp>datetime.now(timezone.utc)+timedelta(seconds=10):raise ValueError('Policy approval UTC timestamp invalid')
+ exact(p['live'],'enabled binary models');exact(p['live']['binary'],'path sha256');exact(p['live']['models'],'cto lead member')
+ if type(p['live']['enabled']) is not bool or p['mode'] not in ('live','dry_run') or p['live']['enabled']!=(p['mode']=='live'):raise ValueError('Live/synthetic policy mixed')
+ binary=p['live']['binary']
+ if not isinstance(binary['path'],str) or not Path(binary['path']).is_absolute() or not isinstance(binary['sha256'],str) or re.fullmatch('[0-9a-f]{64}',binary['sha256']) is None:raise ValueError('Bound binary path/hash required')
+ if any(not isinstance(x,str) or not x for x in p['live']['models'].values()):raise ValueError('Explicit role models required')
+ exact(p['auth'],'max_age_minutes');positive(p['auth']['max_age_minutes'],60)
+ exact(p['budget'],'per_run_sessions per_goal_sessions total_sessions counters_path baseline_refs')
+ for k in ('per_run_sessions','per_goal_sessions','total_sessions'):positive(p['budget'][k])
+ if not isinstance(p['budget']['counters_path'],str) or not Path(p['budget']['counters_path']).is_absolute() or not isinstance(p['budget']['baseline_refs'],list):raise ValueError('Counter path/baseline required')
+ for ref in p['budget']['baseline_refs']:
+  if not isinstance(ref,dict) or not {'path','sha256','rows'}<=set(ref) or set(ref)-{'path','sha256','rows','goal_id','run_id'} or not isinstance(ref['path'],str) or not Path(ref['path']).is_absolute() or not isinstance(ref['sha256'],str) or re.fullmatch('[0-9a-f]{64}',ref['sha256']) is None or type(ref['rows']) is not int or ref['rows']<0:raise ValueError('Exact admission baseline reference required')
+ exact(p['limits'],'per_call_seconds overall_seconds max_tool_failures')
+ for k,maximum in [('per_call_seconds',180),('overall_seconds',1800),('max_tool_failures',3)]:positive(p['limits'][k],maximum)
+ exact(p['retry'],'member_rework_max same_cause_consecutive_max')
+ if type(p['retry']['member_rework_max']) is not int or p['retry']['member_rework_max']<0:raise ValueError('Explicit rework ceiling required')
+ positive(p['retry']['same_cause_consecutive_max'])
+ exact(p['validation'],'oracle');exact(p['validation']['oracle'],'path sha256')
+ return p
+
+class BudgetCounters:
+ """Append-only reservation facts; never edits the existing provider ledgers."""
+ fields={'version','seq','prev_sha256','record_sha256','kind','goal_id','run_id','attempt_id','policy_sha256','source_refs','utc'}
+ def __init__(self,path,goal_id,run_id,policy_sha256):
+  self.path=Path(path);self.goal=goal_id;self.run=run_id;self.policy_sha256=policy_sha256
+  if not self.path.is_absolute() or self.path.is_symlink() or not isinstance(run_id,str) or not run_id:raise ValueError('Counter identity/path invalid')
+ def _read(self,f):
+  f.seek(0);rows=[];previous='0'*64
+  for line in f:
+   if not line.strip():raise ValueError('Counter blank/incomplete record')
+   row=json.loads(line)
+   if not isinstance(row,dict) or set(row)!=self.fields or type(row['version']) is not int or row['version']!=1 or type(row['seq']) is not int or row['seq']!=len(rows)+1 or row['prev_sha256']!=previous or row['kind'] not in ('baseline','reserve','outcome') or not isinstance(row['source_refs'],list):raise ValueError('Counter chain/shape invalid')
+   digest=hashlib.sha256(canonical_policy({k:v for k,v in row.items() if k!='record_sha256'})).hexdigest()
+   if row['record_sha256']!=digest:raise ValueError('Counter hash invalid')
+   for ref in row['source_refs']:
+    data=Path(ref['path']).read_bytes()
+    if hashlib.sha256(data).hexdigest()!=ref['sha256']:raise ValueError('Counter evidence changed')
+    if row['kind']=='baseline' and (type(ref['rows']) is not int or ref['rows']!=self._admissions(data)):raise ValueError('Baseline admission row count changed')
+   rows.append(row);previous=digest
+  return rows
+ def _append(self,f,rows,kind,refs,attempt=None,goal=None,run=None):
+  from datetime import datetime,timezone
+  row={'version':1,'seq':len(rows)+1,'prev_sha256':rows[-1]['record_sha256'] if rows else '0'*64,'kind':kind,'goal_id':goal or self.goal,'run_id':run or self.run,'attempt_id':attempt,'policy_sha256':self.policy_sha256,'source_refs':refs,'utc':datetime.now(timezone.utc).isoformat()}
+  row['record_sha256']=hashlib.sha256(canonical_policy(row)).hexdigest();f.seek(0,2);f.write(json.dumps(row)+'\n');f.flush();os.fsync(f.fileno());rows.append(row);return row
+ def _open(self):
+  if self.path.is_symlink() or self.path.exists() and not self.path.is_file():raise ValueError('Counter must be singly linked regular file')
+  fd=os.open(self.path,os.O_RDWR|os.O_CREAT|os.O_APPEND|os.O_NOFOLLOW,0o600);f=os.fdopen(fd,'a+');fcntl.flock(f,fcntl.LOCK_EX)
+  if os.fstat(f.fileno()).st_nlink!=1:f.close();raise ValueError('Counter must be singly linked regular file')
+  return f
+ def _admissions(self,data):
+  rows=[json.loads(x) for x in data.decode().splitlines() if x]
+  if any(not isinstance(r,dict) or set(r)!={'monotonic','actor','native'} or type(r['monotonic']) not in (int,float) or not 0<=r['monotonic']<float('inf') or not isinstance(r['actor'],str) or not r['actor'] or not isinstance(r['native'],str) or not Path(r['native']).is_absolute() for r in rows):raise ValueError('Actual admission records required')
+  return len(rows)
+ def initialize(self,refs):
+  normalized=[];seen=set()
   for ref in refs:
-   path=Path(ref['path']);resolved=path.resolve()
-   if resolved in seen or resolved==Path(reservations).resolve() or sha(path)!=ref['sha256']:raise PermissionError('Prior reservation proof changed/double-counted')
-   seen.add(resolved);total+=len([x for x in path.read_text().splitlines() if x])
-  if total!=spent:raise PermissionError('Prior reservation total mismatch')
- return cap
+   path=Path(ref['path']);resolved=str(path.resolve())
+   if resolved in seen or ref['sha256'] in seen:raise ValueError('Duplicate baseline admission file')
+   seen.update([resolved,ref['sha256']]);data=path.read_bytes();count=self._admissions(data)
+   if hashlib.sha256(data).hexdigest()!=ref['sha256'] or type(ref.get('rows')) is not int or ref['rows']!=count:raise ValueError('Baseline file hash/count mismatch')
+   normalized.append(dict(ref,path=resolved,goal_id=ref.get('goal_id') if ref.get('goal_id')=='d1-summarize' else 'unmapped',run_id=ref.get('run_id') or 'unmapped'))
+  with self._open() as f:
+   rows=self._read(f);existing={r['source_refs'][0]['path']:r for r in rows if r['kind']=='baseline' and r['source_refs']}
+   for ref in normalized:
+    if ref['path'] in existing:
+     old=existing[ref['path']]
+     if old['source_refs']!=[ref] or old['goal_id']!=ref['goal_id']:raise ValueError('Existing baseline cannot be redefined')
+    else:self._append(f,rows,'baseline',[ref],goal=ref['goal_id'],run=ref['run_id'])
+   if not rows:self._append(f,rows,'baseline',[])
+ def _counts(self,rows):
+  result={'run':0,'goal':0,'total':0};reserved={};finished=set()
+  for row in rows:
+   count=sum(ref['rows'] for ref in row['source_refs']) if row['kind']=='baseline' else 1 if row['kind']=='reserve' else 0
+   result['total']+=count
+   if row['goal_id'] in (self.goal,'unmapped'):result['goal']+=count
+   if row['run_id']==self.run:result['run']+=count
+   key=(row['run_id'],row['attempt_id'])
+   if row['kind']=='reserve':
+    if key in reserved:raise ValueError('Duplicate reservation in counter')
+    reserved[key]=row
+   if row['kind']=='outcome':
+    if key not in reserved or key in finished:raise ValueError('Counter outcome without unique reservation')
+    finished.add(key)
+  result['pending']=[list(k) for k in reserved if k not in finished];return result
+ def snapshot(self):
+  with self._open() as f:return self._counts(self._read(f))
+ def reserve(self,attempt_id,limits,refs):
+  with self._open() as f:
+   rows=self._read(f);counts=self._counts(rows)
+   if counts['pending'] or any(r['kind']=='reserve' and r['run_id']==self.run and r['attempt_id']==attempt_id for r in rows):raise PermissionError('Pending/duplicate provider reservation; no replay')
+   for scope,key in [('run','per_run_sessions'),('goal','per_goal_sessions'),('total','total_sessions')]:
+    if counts[scope]>=limits[key]:raise PermissionError(scope+' provider session budget exhausted')
+   return self._append(f,rows,'reserve',refs,attempt=attempt_id)
+ def note_outcome(self,attempt_id,refs):
+  with self._open() as f:
+   rows=self._read(f);self._counts(rows)
+   if any(r['kind']=='outcome' and r['run_id']==self.run and r['attempt_id']==attempt_id for r in rows):return
+   if not any(r['kind']=='reserve' and r['run_id']==self.run and r['attempt_id']==attempt_id for r in rows):raise ValueError('Outcome has no reservation')
+   self._append(f,rows,'outcome',refs,attempt=attempt_id)
+
+def bound_policy(cfg):
+ ref=cfg['policy_ref'];p=load_policy(ref['path'],ref['sha256'])
+ if cfg.get('goal_id')!='d1-summarize' or cfg['binary']!=p['live']['binary']['path'] or cfg['binary_sha256']!=p['live']['binary']['sha256']:raise PermissionError('Policy goal/binary binding mismatch')
+ if set(cfg['models'].values())-set(p['live']['models'].values()):raise PermissionError('Policy role model binding mismatch')
+ if p['mode']=='live' and 'dry_run_binary' in cfg or p['mode']=='dry_run' and 'dry_run_binary' not in cfg:raise PermissionError('Live/synthetic bridge mixed')
+ return p
+
+def session_limit(cfg,reservations):
+ return bound_policy(cfg)['budget']['per_run_sessions']
 def install(config_path):
- cfg=json.loads(Path(config_path).read_text());candidate=Path(cfg['candidate']);task=Path(cfg['task']);private=Path(cfg['oracle_private']);run=task.parent;capture=run/'private-provider-capture';capture.mkdir(exist_ok=True)
+ cfg=json.loads(Path(config_path).read_text());policy=bound_policy(cfg);candidate=Path(cfg['candidate']);task=Path(cfg['task']);private=Path(cfg['oracle_private']);run=task.parent;capture=run/'private-provider-capture';capture.mkdir(exist_ok=True)
  sys.path.insert(0,str(candidate/'executor'/'runtime'))
  from runtime_profile import build
  from process_groups_frozen import GroupRegistry,birth
@@ -29,6 +158,7 @@ def install(config_path):
  receipt=archive/('root-'+hashlib.sha256(str(state.resolve()).encode()).hexdigest()+'.json')
  if not receipt.exists():save(receipt,{'path':str(state.resolve()),'inode':state.stat().st_ino})
  PreservationObserver(archive,[state],[candidate]).install()
+ budgets=BudgetCounters(policy['budget']['counters_path'],cfg['goal_id'],cfg['run_id'],policy['approval']['policy_sha256']);budgets.initialize(policy['budget']['baseline_refs'])
  raw=subprocess.Popen;ledger=run/'provider-ledger.jsonl';ledger.touch(exist_ok=True)
  def append(row,refs):
   row.update(candidate_sha256=cfg['candidate_sha256'],synthetic=bool(cfg.get('dry_run_binary')),raw_refs=[{'path':str(p),'sha256':sha(p)} for p in refs])
@@ -62,10 +192,10 @@ def install(config_path):
    tokens=list(argv);self.is_provider=False
    if tokens[0]!=cfg['binary']:
     super().__init__(argv,*args,**kw);return
-   if cfg.get('live_hold',True):raise PermissionError('Actual provider held; no model start')
+   if bound_policy(cfg)!=policy:raise PermissionError('Policy changed during run')
    from executor.bridge.evidence_contract import validate
    prior_ledger=[json.loads(x) for x in ledger.read_text().splitlines() if x]
-   validate(prior_ledger,capture,cfg['candidate_sha256'],require_real=True)
+   validate(prior_ledger,capture,cfg['candidate_sha256'],require_real=policy['mode']=='live')
    if list(capture.glob('*/lifecycle-abort.json')):raise PermissionError('Unresolved bridge lifecycle failure; no new admission')
    if args or kw.get('shell') or '--print' not in tokens or any(x in tokens for x in ['--max-budget-usd','--fallback-model']):raise PermissionError('Only exact Max provider command')
    if sha(cfg['binary'])!=cfg['binary_sha256']:raise PermissionError('Provider binary drift')
@@ -77,19 +207,20 @@ def install(config_path):
    if str(private) in json.dumps(order) or cfg['oracle_canary'] in json.dumps(order):raise PermissionError('Private oracle leaked to work-order')
    # Reserve globally before spawning. No reset/replay after any failed admission.
    reservations=run/'provider-admissions.jsonl'
+   budgets.reserve(native.name.split('-',1)[0],policy['budget'],[{'path':str(native/'work-order.json'),'sha256':sha(native/'work-order.json')}])
    with reservations.open('a+') as f:
     fcntl.flock(f,fcntl.LOCK_EX);f.seek(0);prior=[json.loads(x) for x in f if x]
     if len(prior)!=len([r for r in prior_ledger if r['event']=='start']):raise PermissionError('Admission/launch ledger incomplete; no new admission')
     if len(prior)>=session_limit(cfg,reservations):raise PermissionError('Remaining scenario session cap')
     began=prior[0]['monotonic'] if prior else time.monotonic()
-    if time.monotonic()-began>=1800:raise PermissionError('30-minute cap')
+    if time.monotonic()-began>=policy['limits']['overall_seconds']:raise PermissionError('Overall policy deadline')
     f.seek(0,2);f.write(json.dumps({'monotonic':time.monotonic(),'actor':actor,'native':str(native)})+'\n');f.flush();os.fsync(f.fileno())
    attempt=native.name.split('-',1)[0];call=capture/attempt;call.mkdir(exist_ok=False);(call/'runtime-scratch').mkdir();protocol=order.get('host_protocol');role=protocol['role'] if protocol else 'member';cwd=Path(order['cwd']);target=cwd/'decision.json' if protocol else task/'summarize.py'
    if target.exists():raise PermissionError('No overwrite/rework scope in first scenario')
    actual,kw,command=prepare_files(call,order,attempt,tokens,kw,native/'work-order.json')
    if 'dry_run_binary' in cfg:
     fake=cfg['dry_run_binary']
-    if cfg.get('live_hold') is not False:raise PermissionError('Actual provider held; no model start')
+    if policy['mode']!='dry_run':raise PermissionError('Synthetic execution requires explicit dry-run policy')
     if not isinstance(fake,str) or not Path(fake).is_absolute() or not Path(fake).is_file():raise ValueError('Explicit dry-run fake binary required')
     if Path(fake).resolve()==Path(cfg['binary']).resolve() or sha(fake)==cfg['binary_sha256']:raise PermissionError('Dry-run must never execute the live binary')
     if sha(fake)!=cfg['dry_run_binary_sha256']:raise PermissionError('Dry-run binary checksum drift')
@@ -110,7 +241,7 @@ def install(config_path):
     save(call/'spawned-pid.json',{'pid':self.pid,'attempt':attempt,'owner':actor+':'+attempt,'start_new_session':kw.get('start_new_session') is True})
     self.group=self.group_registry.register(self,'actual-Max-role',actor+':'+attempt)
     save(call/'registered-group.json',self.group)
-    self.watchdog=threading.Timer(min(180,1800-(time.monotonic()-began)),self.stop_owned);self.watchdog.daemon=True;self.watchdog.start()
+    self.watchdog=threading.Timer(min(policy['limits']['per_call_seconds'],policy['limits']['overall_seconds']-(time.monotonic()-began)),self.stop_owned);self.watchdog.daemon=True;self.watchdog.start()
     append({'event':'start','attempt':attempt,'role':role},start_refs+[call/'launch-intent.json',call/'spawned-pid.json',call/'registered-group.json'])
    except BaseException as error:
     self.abort_lifecycle('constructor',error)
@@ -139,15 +270,19 @@ def install(config_path):
      except BaseException:pass
    finally:
     fact={'phase':phase,'pid':pid,'attempt':self.attempt,'error_type':type(error).__name__,'error':str(error),'stop_proven':self.stopped,'cleanup_error':cleanup_error,'reservation_preserved':True,'retry_allowed':False}
-    try:save(self.call/'lifecycle-abort.json',fact)
+    try:
+     save(self.call/'lifecycle-abort.json',fact)
+     budgets.note_outcome(self.attempt,[{'path':str(self.call/'lifecycle-abort.json'),'sha256':sha(self.call/'lifecycle-abort.json')}])
     except BaseException:sys.stderr.write('BRIDGE_LIFECYCLE_ABORT '+json.dumps(fact)+'\n');sys.stderr.flush()
   def stop_owned(self):
    with self.stop_lock:
     if not self.stopped:self.stopped=self.group_registry.stop(self.group,'provider-watchdog-or-finally',self)
   def communicate(self,*args,**kw):
    if not self.is_provider:return super().communicate(*args,**kw)
-   kw['timeout']=min(kw.get('timeout',180),180)
    try:
+    limit=policy['limits']['per_call_seconds'];timeout=kw.get('timeout',limit)
+    if type(timeout) not in (int,float) or not 0<timeout<=limit:raise PermissionError('Requested timeout looser than policy')
+    kw['timeout']=timeout
     if kw.get('input') is not None:
      prefix,payload=kw['input'].split('\n',1);envelope=json.loads(payload)
      if envelope.get('work_order')!=self.order:raise PermissionError('Original native work order drift before input presentation')
@@ -166,12 +301,13 @@ def install(config_path):
     self.stop_owned();hooks=[(p,json.loads(p.read_text())) for p in self.call.glob('hook-*.json')]
     denials=[r for p,r in hooks if r.get('denied')]
     tool_failures=[r for p,r in hooks if r.get('hook_event')=='PostToolUseFailure']
-    try:envelope=json.loads((Path(self.order_capture())/'stdout.log').read_text());worker=envelope.get('structured_output',{});success=not self.communication_error and self.returncode==0 and not envelope.get('is_error') and worker.get('status')=='success' and self.stopped and not denials and len(tool_failures)<cfg.get('max_tool_failures',3)
+    try:envelope=json.loads((Path(self.order_capture())/'stdout.log').read_text());worker=envelope.get('structured_output',{});success=not self.communication_error and self.returncode==0 and not envelope.get('is_error') and worker.get('status')=='success' and self.stopped and not denials and len(tool_failures)<policy['limits']['max_tool_failures']
     except Exception:success=False
     end=self.call/'finished.json';save(end,{'exit':self.returncode,'stopped':self.stopped,'seconds':time.monotonic()-self.started,'success':success,'hook_denials':denials,'tool_failures':tool_failures})
     registry=self.call/'own-process-groups.jsonl'
     stop_snapshot=self.call/'stopped-group.json';save(stop_snapshot,{'raw_registry':str(registry),'sha256_at_stop':sha(registry),'raw_records':[json.loads(x) for x in registry.read_text().splitlines() if x]})
     append({'event':'finish','attempt':self.attempt,'seconds':time.monotonic()-self.started,'success':success,'stopped':self.stopped,'tool_failures':len(tool_failures),'denials':len(denials)},[end,stop_snapshot])
+    budgets.note_outcome(self.attempt,[{'path':str(end),'sha256':sha(end)}])
     if success:
      writes=[(p,json.loads(p.read_text())) for p in self.call.glob('write-*.json')]
      for p,w in writes:

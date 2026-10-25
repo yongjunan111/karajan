@@ -67,6 +67,8 @@ def exercise(tmp_path, mode):
     assert facts['real_group_registry'] and facts['real_validator'], facts
     assert facts['operating_account_config_read'] is False
     assert facts['model_calls'] == 0
+    assert facts['counter_snapshot']['pending']==[]
+    assert facts['counter_snapshot']['total']==len(facts['fake_processes'])
     assert facts['driver_loaded_modules'] and facts['hook_loaded_modules']
     for child in facts['fake_processes']:
         command=child['command']
@@ -165,9 +167,13 @@ def run_case(root, mode):
         task=str(task), oracle_private=str(run/'oracle-private'),
         oracle_canary='SYNTHETIC_PRIVATE_CANARY_NOT_A_CREDENTIAL',
         binary=str(fake), binary_sha256=digest(fake),
-        models={'r4-member': 'synthetic-model'}, live_hold=False,
+        models={'r4-member': 'synthetic-model'},
         account_config_path=str(account), session_env_root=str(session_root),
         max_tool_failures=3)
+    identity=root/'identity-only';identity.write_text('test-author identity, never execute\n')
+    from tests.test_executor_policy import write_policy
+    policy_path,approved=write_policy(root,identity)
+    cfg.update(binary=str(identity),binary_sha256=digest(identity),dry_run_binary=str(fake),dry_run_binary_sha256=digest(fake),goal_id='d1-summarize',run_id=root.name,policy_ref={'path':str(policy_path),'sha256':digest(policy_path)})
     config = root/'test-config.json'
     save(config, cfg)
     # Execute the actual startup entry, preserving its hard-stop behavior.
@@ -203,7 +209,7 @@ def run_case(root, mode):
         save(native/'work-order.json', order)
         stdout = (native/'stdout.log').open('w')
         stderr = (native/'stderr.log').open('w')
-        argv = [str(fake), '--print', '--model', 'synthetic-model']
+        argv = [cfg['binary'], '--print', '--model', 'synthetic-model']
         env = {**os.environ, 'FAKE_MODE': 'ok',
                'PATH': '/Library/Frameworks/Python.framework/Versions/3.12/bin:/usr/bin:/bin'}
         try:
@@ -290,7 +296,7 @@ def run_case(root, mode):
     ledger_path = run/'provider-ledger.jsonl'
     ledger = [json.loads(x) for x in ledger_path.read_text().splitlines()]
     try:
-        facts['validator'] = validate(ledger, capture, cfg['candidate_sha256'], require_real=True)
+        facts['validator'] = validate(ledger, capture, cfg['candidate_sha256'], require_real=False)
     except InvalidEvidence as error:
         facts['validator_error'] = str(error)
     facts['next_admission'] = 'not_attempted'
@@ -310,6 +316,9 @@ def run_case(root, mode):
             raise AssertionError('Failed session allowed another admission')
         assert len(ledger_path.read_text().splitlines()) == count_before
     ledger = [json.loads(x) for x in ledger_path.read_text().splitlines()]
+    assert all(row['synthetic'] is True for row in ledger)
+    from executor.bridge.provider_bridge_core import BudgetCounters
+    facts['counter_snapshot']=BudgetCounters(approved['budget']['counters_path'],'d1-summarize',root.name,approved['approval']['policy_sha256']).snapshot()
     facts['ledger'] = ledger
     facts['ledger_rows'] = len(ledger)
     facts['write_records'] = sorted(
@@ -318,7 +327,7 @@ def run_case(root, mode):
     facts['hook_record_files'] = [
         dict(path=str(p), sha256=digest(p)) for p in sorted(proc.call.glob('hook-*.json'))]
     if facts['first_finished']['success']:
-        facts['validator'] = validate(ledger, capture, cfg['candidate_sha256'], require_real=True)
+        facts['validator'] = validate(ledger, capture, cfg['candidate_sha256'], require_real=False)
     save(root/'CASE-RESULT.json', facts)
 
 
