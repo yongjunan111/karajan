@@ -296,7 +296,7 @@ def run_case(root, mode):
     ledger_path = run/'provider-ledger.jsonl'
     ledger = [json.loads(x) for x in ledger_path.read_text().splitlines()]
     try:
-        facts['validator'] = validate(ledger, capture, cfg['candidate_sha256'], require_real=False)
+        facts['validator'] = validate(ledger, capture, cfg['candidate_sha256'], limits={'per_run_sessions':approved['budget']['per_run_sessions'],'per_call_seconds':approved['limits']['per_call_seconds']}, require_real=False)
     except InvalidEvidence as error:
         facts['validator_error'] = str(error)
     facts['next_admission'] = 'not_attempted'
@@ -327,7 +327,7 @@ def run_case(root, mode):
     facts['hook_record_files'] = [
         dict(path=str(p), sha256=digest(p)) for p in sorted(proc.call.glob('hook-*.json'))]
     if facts['first_finished']['success']:
-        facts['validator'] = validate(ledger, capture, cfg['candidate_sha256'], require_real=False)
+        facts['validator'] = validate(ledger, capture, cfg['candidate_sha256'], limits={'per_run_sessions':approved['budget']['per_run_sessions'],'per_call_seconds':approved['limits']['per_call_seconds']}, require_real=False)
     save(root/'CASE-RESULT.json', facts)
 
 

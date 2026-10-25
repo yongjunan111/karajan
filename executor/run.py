@@ -191,7 +191,7 @@ class Execution:
     def ledger(self):
         path=self.out/'provider-ledger.jsonl'
         rows=[json.loads(x) for x in path.read_text().splitlines() if x]
-        validate_ledger(rows,self.capture,self.identity['sha256'],require_real=not self.synthetic)
+        validate_ledger(rows,self.capture,self.identity['sha256'],limits={'per_run_sessions':self.p['budget']['per_run_sessions'],'per_call_seconds':self.p['limits']['per_call_seconds']},require_real=not self.synthetic)
         for start in [r for r in rows if r['event']=='start']:
             attempts=list((self.state/'runtime/cto-invocations').glob(start['attempt']+'-*'))
             if len(attempts)!=1:raise Decision('Native capture missing/ambiguous')

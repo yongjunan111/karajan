@@ -218,7 +218,7 @@ def install(config_path):
    if bound_policy(cfg)!=policy:raise PermissionError('Policy changed during run')
    from executor.bridge.evidence_contract import validate
    prior_ledger=[json.loads(x) for x in ledger.read_text().splitlines() if x]
-   validate(prior_ledger,capture,cfg['candidate_sha256'],require_real=policy['mode']=='live')
+   validate(prior_ledger,capture,cfg['candidate_sha256'],limits={'per_run_sessions':policy['budget']['per_run_sessions'],'per_call_seconds':policy['limits']['per_call_seconds']},require_real=policy['mode']=='live')
    if list(capture.glob('*/lifecycle-abort.json')):raise PermissionError('Unresolved bridge lifecycle failure; no new admission')
    if args or kw.get('shell') or '--print' not in tokens or any(x in tokens for x in ['--max-budget-usd','--fallback-model']):raise PermissionError('Only exact Max provider command')
    if sha(cfg['binary'])!=cfg['binary_sha256']:raise PermissionError('Provider binary drift')

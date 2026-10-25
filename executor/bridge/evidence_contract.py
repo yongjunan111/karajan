@@ -3,7 +3,11 @@ from pathlib import Path
 import json,hashlib,math
 class InvalidEvidence(ValueError):pass
 def sha(p):return hashlib.sha256(Path(p).read_bytes()).hexdigest()
-def validate(rows,capture,candidate_sha,*,require_real=True):
+def validate(rows,capture,candidate_sha,*,limits,require_real=True):
+ if not isinstance(limits,dict) or set(limits)!={'per_run_sessions','per_call_seconds'}:raise InvalidEvidence('Explicit policy limits required')
+ if type(limits['per_run_sessions']) is not int or limits['per_run_sessions']<1:raise InvalidEvidence('Invalid policy session limit')
+ n=limits['per_call_seconds']
+ if type(n) not in (int,float) or n<=0 or type(n) is float and not math.isfinite(n):raise InvalidEvidence('Invalid policy call limit')
  capture=Path(capture).resolve();starts={};finished={};refs=[]
  for r in rows:
   if require_real and r.get('synthetic') is not False:raise InvalidEvidence('Real receipt required')
@@ -12,11 +16,11 @@ def validate(rows,capture,candidate_sha,*,require_real=True):
   if r.get('event')=='start':
    if attempt in starts:raise InvalidEvidence('Duplicate reservation')
    starts[attempt]=r
-   if len(starts)>11:raise InvalidEvidence('Session cap')
+   if len(starts)>limits['per_run_sessions']:raise InvalidEvidence('Session cap')
   elif r.get('event')=='finish':
    if attempt not in starts or attempt in finished:raise InvalidEvidence('Unknown/duplicate completion')
    n=r.get('seconds')
-   if type(n) not in (int,float) or not math.isfinite(n) or not 0<=n<=180 or r.get('stopped') is not True or r.get('success') is not True:raise InvalidEvidence('Timeout/failure/stop unproven')
+   if type(n) not in (int,float) or not math.isfinite(n) or not 0<=n<=limits['per_call_seconds'] or r.get('stopped') is not True or r.get('success') is not True:raise InvalidEvidence('Timeout/failure/stop unproven')
    finished[attempt]=r
   elif r.get('event') in ('worker-artifact','review-read'):
    if attempt not in finished:raise InvalidEvidence('Artifact/read lacks completed native attempt')

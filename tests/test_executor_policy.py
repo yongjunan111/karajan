@@ -185,3 +185,80 @@ def test_live_counter_zero_history_never_mutates_or_reserves(tmp_path,operation)
         elif operation=='reserve':c.reserve('never-launched',{'per_run_sessions':3,'per_goal_sessions':9,'total_sessions':12},[])
         else:c.snapshot()
     assert path.read_bytes()==b''
+
+
+def validator_rows(root,count,seconds):
+    capture=root/'evidence-capture';capture.mkdir();rows=[]
+    for i in range(count):
+        proof=capture/(str(i)+'.json');proof.write_text(json.dumps({'test_author':True,'component_fixture':i}));r={'path':str(proof),'sha256':hashlib.sha256(proof.read_bytes()).hexdigest()}
+        rows.extend([{'event':'start','attempt':'attempt-'+str(i),'candidate_sha256':'a'*64,'synthetic':True,'raw_refs':[r]}, {'event':'finish','attempt':'attempt-'+str(i),'candidate_sha256':'a'*64,'synthetic':True,'raw_refs':[r],'seconds':seconds,'success':True,'stopped':True}])
+    return capture,rows
+
+
+@pytest.mark.parametrize('n',[3,11,12,14,15])
+def test_same_signed_policy_cap_controls_reserve_and_ledger(tmp_path,monkeypatch,n):
+    from executor.bridge.evidence_contract import validate,InvalidEvidence
+    from executor.bridge import provider_bridge_core as core
+    binary=tmp_path/'identity-only';binary.write_text('test-author identity, never executed')
+    policy,p=write_policy(tmp_path,binary);p['budget'].update(per_run_sessions=n,per_goal_sessions=2*n,total_sessions=3*n);p['limits']['per_call_seconds']=3;resave(policy,p);approved=load_policy(policy)
+    limits={'per_run_sessions':approved['budget']['per_run_sessions'],'per_call_seconds':approved['limits']['per_call_seconds']}
+    capture,allrows=validator_rows(tmp_path,n+1,limits['per_call_seconds']);ledger=tmp_path/'provider-ledger-test-only.jsonl';ledger.write_bytes(b'')
+    c=BudgetCounters(Path(approved['budget']['counters_path']),'d1-summarize','test-only',approved['approval']['policy_sha256']);c.initialize([]);simulated_starts=[];unexpected_processes=[]
+    def no_process(*args,**kwargs):unexpected_processes.append(args);raise AssertionError('Component admission/validator test must not spawn')
+    monkeypatch.setattr(core.subprocess,'Popen',no_process)
+    def reserve_then_record(index):
+        pair=allrows[index*2:index*2+2];c.reserve(pair[0]['attempt'],approved['budget'],pair[0]['raw_refs']);simulated_starts.append(pair[0]['attempt'])
+        with ledger.open('a') as out:
+            for row in pair:out.write(json.dumps(row)+'\n')
+        c.note_outcome(pair[0]['attempt'],pair[1]['raw_refs'])
+    for i in range(n):reserve_then_record(i)
+    rows=[json.loads(line) for line in ledger.read_text().splitlines()]
+    observed=validate(rows,capture,'a'*64,limits=limits,require_real=False);assert observed=={'sessions':n,'raw_refs':2*n,'all_finished':True}
+    before_counter=c.path.read_bytes();before_ledger=ledger.read_bytes()
+    with pytest.raises(PermissionError,match='run provider session budget exhausted'):reserve_then_record(n)
+    assert c.path.read_bytes()==before_counter and ledger.read_bytes()==before_ledger and len(simulated_starts)==n and unexpected_processes==[]
+    with pytest.raises(InvalidEvidence,match='Session cap'):validate(allrows,capture,'a'*64,limits=limits,require_real=False)
+    (tmp_path/'policy-cap-observation.json').write_text(json.dumps({'test_author':True,'policy':{'path':str(policy),'sha256':hashlib.sha256(policy.read_bytes()).hexdigest()},'limits':limits,'n_completed_ledger':observed,'n_plus_one_reserve_rejected_before_record':True,'persisted_starts':len(simulated_starts),'injected_n_plus_one_ledger_rejected':True,'actual_processes':unexpected_processes},indent=2))
+
+
+@pytest.mark.parametrize('limit',[0.25,3,180])
+def test_call_seconds_bound_is_exact_policy_value(tmp_path,limit):
+    from executor.bridge.evidence_contract import validate,InvalidEvidence
+    capture,rows=validator_rows(tmp_path,1,limit);limits={'per_run_sessions':1,'per_call_seconds':limit}
+    assert validate(rows,capture,'a'*64,limits=limits,require_real=False)['sessions']==1
+    rows[1]['seconds']=limit+0.01
+    with pytest.raises(InvalidEvidence,match='Timeout/failure/stop unproven'):validate(rows,capture,'a'*64,limits=limits,require_real=False)
+
+
+def test_validator_limits_keyword_has_no_default(tmp_path):
+    import inspect
+    from executor.bridge.evidence_contract import validate
+    assert inspect.signature(validate).parameters['limits'].default is inspect.Parameter.empty
+    with pytest.raises(TypeError):validate([],tmp_path,'a'*64)
+
+
+@pytest.mark.parametrize('limits',[None,{}, {'per_run_sessions':1}, {'per_call_seconds':3}, {'per_run_sessions':1,'per_call_seconds':3,'extra':1}, {'per_run_sessions':True,'per_call_seconds':3}, {'per_run_sessions':0,'per_call_seconds':3}, {'per_run_sessions':-1,'per_call_seconds':3}, {'per_run_sessions':1.5,'per_call_seconds':3}, {'per_run_sessions':'3','per_call_seconds':3}, {'per_run_sessions':1,'per_call_seconds':True}, {'per_run_sessions':1,'per_call_seconds':0}, {'per_run_sessions':1,'per_call_seconds':-1}, {'per_run_sessions':1,'per_call_seconds':float('nan')}, {'per_run_sessions':1,'per_call_seconds':float('inf')}, {'per_run_sessions':1,'per_call_seconds':'3'}])
+def test_validator_rejects_absent_or_invalid_policy_limits(tmp_path,limits):
+    from executor.bridge.evidence_contract import validate,InvalidEvidence
+    with pytest.raises(InvalidEvidence,match='policy .*limit'):validate([],tmp_path,'a'*64,limits=limits)
+
+
+@pytest.mark.parametrize('change,reason',[('candidate','Candidate drift'),('duplicate','Duplicate reservation'),('missing-finish','Uncertain provider call'),('unknown-finish','Unknown/duplicate completion'),('failed','Timeout/failure/stop unproven'),('stop','Timeout/failure/stop unproven'),('missing-raw','No underlying evidence'),('raw-drift','Raw evidence absent/drift/outside capture'),('outside','Raw evidence absent/drift/outside capture'),('synthetic','Real receipt required'),('unfinished-artifact','Artifact/read lacks completed native attempt'),('nan','Timeout/failure/stop unproven'),('bool-seconds','Timeout/failure/stop unproven')])
+def test_other_evidence_rules_still_reject_beyond_old_eleven(tmp_path,change,reason):
+    from executor.bridge.evidence_contract import validate,InvalidEvidence
+    capture,rows=validator_rows(tmp_path,12,3);require_real=False
+    if change=='candidate':rows[0]['candidate_sha256']='b'*64
+    elif change=='duplicate':rows.append(dict(rows[0]))
+    elif change=='missing-finish':rows.pop()
+    elif change=='unknown-finish':rows.append(dict(rows[-1],attempt='unknown'))
+    elif change=='failed':rows[-1]['success']=False
+    elif change=='stop':rows[-1]['stopped']=False
+    elif change=='missing-raw':rows[0]['raw_refs']=[]
+    elif change=='raw-drift':Path(rows[0]['raw_refs'][0]['path']).write_text('changed test-author proof')
+    elif change=='outside':
+        p=tmp_path/'outside.json';p.write_text('{}');rows[0]['raw_refs']=[{'path':str(p),'sha256':hashlib.sha256(p.read_bytes()).hexdigest()}]
+    elif change=='synthetic':require_real=True
+    elif change=='unfinished-artifact':rows.append(dict(rows[0],event='worker-artifact',attempt='unfinished'))
+    elif change=='nan':rows[-1]['seconds']=float('nan')
+    else:rows[-1]['seconds']=True
+    with pytest.raises(InvalidEvidence,match=reason):validate(rows,capture,'a'*64,limits={'per_run_sessions':14,'per_call_seconds':3},require_real=require_real)
