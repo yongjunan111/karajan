@@ -49,7 +49,8 @@ def owned_register(process,registry,label):
 class Execution:
     def __init__(self,policy_path,request_path,out):
         self.policy_path=Path(policy_path).resolve();self.request_path=Path(request_path).resolve();self.out=Path(out).resolve()
-        self.p=load_policy(self.policy_path);self.synthetic=self.p['mode']=='dry_run';self.commands=[];self.started=time.monotonic();self.oracle_summary=None;self.prepared=False
+        self.policy_ref=ref(self.policy_path)
+        self.p=load_policy(self.policy_path,self.policy_ref['sha256']);self.synthetic=self.p['mode']=='dry_run';self.commands=[];self.started=time.monotonic();self.oracle_summary=None;self.prepared=False
         self.task=self.out/'task';self.state=self.out/'state';self.control=self.out/'control';self.capture=self.out/'private-provider-capture'
         self.python=str(Path(sys.executable).resolve());self.request=yaml.safe_load(self.request_path.read_text())
         needed={'version','request_id','goal_id','goal','requirements_file','acceptance'}
@@ -76,11 +77,16 @@ class Execution:
         configure_execution(self.pin)  # Actual unchanged gate; no metadata subprocess.
         self.identity=source()
         if not self.synthetic and self.identity['dirty']:raise ValueError('Live requires a committed clean source')
-        self.binding={'source_sha256':self.identity['sha256'],'head':self.identity['head'],'policy':ref(self.policy_path),'request':ref(self.request_path),'requirements':ref(self.requirements),'oracle':dict(approved_oracle,path=str(self.oracle)),'mode':self.p['mode']}
+        self.binding={'source_sha256':self.identity['sha256'],'head':self.identity['head'],'policy':dict(self.policy_ref),'request':ref(self.request_path),'requirements':ref(self.requirements),'oracle':dict(approved_oracle,path=str(self.oracle)),'mode':self.p['mode']}
         # The approval is the expectation; later host bytes never become a new baseline.
         if sha(self.oracle)!=approved_oracle['sha256']:raise ValueError('Oracle source hash mismatch during initialization')
+        if ref(self.policy_path)!=self.policy_ref:raise ValueError('Policy source hash changed during initialization')
+
+    def check_policy(self):
+        if ref(self.policy_path)!=self.policy_ref:raise Decision('Signed policy source changed')
 
     def prepare(self):
+        self.check_policy()
         self.out.parent.mkdir(parents=True,exist_ok=True)
         lockpath=self.out.parent/(self.out.name+'.executor-lock')
         if lockpath.resolve()==self.budgets.path.resolve():raise ValueError('Counter/run lock scopes overlap')
@@ -132,6 +138,7 @@ class Execution:
         return stdout
 
     def observe_auth(self):
+        self.check_policy()
         self.check_budget();max_environment(os.environ)
         folder=self.out/('auth-'+uuid.uuid4().hex);folder.mkdir();(folder/'runtime-scratch').mkdir()
         settings=folder/'settings.json';save(settings,{'env':{'DISABLE_AUTOUPDATER':'1','DISABLE_UPDATES':'1'},'cleanupPeriodDays':999999})
@@ -163,8 +170,9 @@ class Execution:
         self.route=ref(folder/'route.json');return self.route
 
     def configure(self):
+        self.check_policy()
         models={'wire-'+role:self.p['live']['models'][role] for role in ['cto','lead','member']}
-        cfg={'candidate':str(ROOT),'candidate_sha256':self.identity['sha256'],'task':str(self.task),'oracle_private':str(self.private),'oracle_canary':self.p['validation']['oracle']['sha256'],'binary':self.p['live']['binary']['path'],'binary_sha256':self.p['live']['binary']['sha256'],'models':models,'account_config_path':str(self.account),'session_env_root':str(self.control/'sessions'),'policy_ref':ref(self.policy_path),'goal_id':'d1-summarize','run_id':self.out.name}
+        cfg={'candidate':str(ROOT),'candidate_sha256':self.identity['sha256'],'task':str(self.task),'oracle_private':str(self.private),'oracle_canary':self.p['validation']['oracle']['sha256'],'binary':self.p['live']['binary']['path'],'binary_sha256':self.p['live']['binary']['sha256'],'models':models,'account_config_path':str(self.account),'session_env_root':str(self.control/'sessions'),'policy_ref':dict(self.policy_ref),'goal_id':'d1-summarize','run_id':self.out.name}
         if self.synthetic:cfg.update(dry_run_binary=str(self.fake),dry_run_binary_sha256=sha(self.fake))
         config=self.control/('bridge-'+uuid.uuid4().hex+'.json');save(config,cfg);self.config=config
         native={'failure_policy':'strict','budget_mode':'overall','limits':{'max_dispatches':self.p['budget']['per_run_sessions'],'max_minutes':max(1,self.p['limits']['overall_seconds']//60)},'actors':[]}

@@ -41,6 +41,13 @@ def verify_synthetic(out,result,count):
     assert sum(r['kind']=='reserve' for r in counters)==sum(r['kind']=='outcome' for r in counters)==count
     assert {r['attempt_id'] for r in counters if r['kind']=='reserve'}=={r['attempt_id'] for r in counters if r['kind']=='outcome'}
     config=json.loads(next((out/'control').glob('bridge-*.json')).read_text());fake=Path(config['dry_run_binary'])
+    from executor.bridge.provider_bridge_core import load_policy
+    bound=json.loads((out/'manifest.json').read_text())['binding']['policy'];approved=load_policy(bound['path'],bound['sha256'])
+    assert config['policy_ref']==bound and sha(bound['path'])==bound['sha256']
+    assert all(row['policy_sha256']==approved['approval']['policy_sha256'] for row in counters if row['kind']=='reserve')
+    native=json.loads(next((out/'control').glob('native-policy-*.json')).read_text())
+    assert native['limits']['max_dispatches']==approved['budget']['per_run_sessions']
+    assert all(actor['adapter']['timeout_seconds']==approved['limits']['per_call_seconds'] for actor in native['actors'])
     assert fake!=Path(BINARY) and sha(fake)==config['dry_run_binary_sha256'] and sha(fake)!=CHECKSUM
     for command in (out/'private-provider-capture').glob('*/command.json'):
         c=json.loads(command.read_text());assert c['original'][0]==BINARY and c['executed'][3]==str(fake) and c['dry_run'] is True
@@ -210,7 +217,7 @@ def test_constructor_never_adopts_changed_oracle_as_approved(tmp_path,monkeypatc
         return value
     def reference(path):
         value=actual_ref(path)
-        if window=='binding' and Path(path).resolve()==policy.resolve():change_oracle()
+        if window=='binding' and Path(path).resolve()==request.resolve():change_oracle()
         return value
     def observe_process(argv,*args,**kwargs):
         git_calls.append(list(argv))
@@ -225,3 +232,65 @@ def test_constructor_never_adopts_changed_oracle_as_approved(tmp_path,monkeypatc
     assert not out.exists() and not Path(p['budget']['counters_path']).exists()
     observation={'window':window,'approved_sha256':approved,'changed_sha256':sha(oracle),'rejection':str(error.value),'actual_read_only_git_argv':git_calls,'normal_pin_route_functions_not_replaced':True,'oracle_provider_auth_executions':0,'run_created':False,'receipt_created':False,'ready_created':False}
     (tmp_path/'constructor-observation.json').write_text(json.dumps(observation,indent=2))
+
+
+@pytest.mark.parametrize('window',['reference-load','source','binding'])
+def test_constructor_rejects_valid_resigned_policy_replacement(tmp_path,monkeypatch,window):
+    from executor import run
+    policy,p,request,out=setup_run(tmp_path);approved=run.ref(policy);original=policy.read_bytes();(tmp_path/'approved-policy-A.json').write_bytes(original)
+    actual_load,actual_source,actual_ref,actual_popen=run.load_policy,run.source,run.ref,run.subprocess.Popen
+    mutations=[];git_calls=[];loads=[]
+    def change_policy():
+        replacement=json.loads(json.dumps(p));replacement['budget']['per_run_sessions']=3;replacement['limits']['per_call_seconds']=2;resave(policy,replacement)
+        loaded=actual_load(policy);assert loaded['budget']['per_run_sessions']==3 and loaded['limits']['per_call_seconds']==2
+        assert loaded['live']==p['live'] and loaded['budget']['counters_path']==p['budget']['counters_path'] and loaded['mode']==p['mode']
+        mutations.append(actual_ref(policy))
+    def load(path,*args,**kwargs):
+        expected=kwargs.get('expected_sha256',args[0] if args else None);loads.append(expected)
+        if window=='reference-load':change_policy()
+        return actual_load(path,*args,**kwargs)
+    def source():
+        value=actual_source()
+        if window=='source':change_policy()
+        return value
+    def reference(path):
+        value=actual_ref(path)
+        if window=='binding' and Path(path).resolve()==request.resolve():change_policy()
+        return value
+    def observe_process(argv,*args,**kwargs):
+        git_calls.append(list(argv))
+        assert list(argv[:4])==['git','--no-optional-locks','-C',str(ROOT)] and argv[4] in ('ls-files','rev-parse','status'),'No provider/auth/oracle process allowed'
+        return actual_popen(argv,*args,**kwargs)
+    inputs={str(f):sha(f) for f in [request,Path(p['validation']['oracle']['path']),Path(p['live']['binary']['readiness_ref']['path'])]}
+    monkeypatch.setattr(run,'load_policy',load);monkeypatch.setattr(run,'source',source);monkeypatch.setattr(run,'ref',reference);monkeypatch.setattr(run.subprocess,'Popen',observe_process)
+    message='Policy source hash changed'+('' if window=='reference-load' else ' during initialization')
+    with pytest.raises(ValueError,match='^'+message+'$') as error:run.Execution(policy,request,out)
+    assert loads==[approved['sha256']] and len(mutations)==1 and mutations[0]!=approved
+    assert [argv[4] for argv in git_calls]==([] if window=='reference-load' else ['ls-files','rev-parse','status'])
+    assert all(sha(path)==digest for path,digest in inputs.items()) and not out.exists() and not Path(p['budget']['counters_path']).exists()
+    (tmp_path/'policy-constructor-observation.json').write_text(json.dumps({'window':window,'approved_A':approved,'valid_replacement_B':mutations[0],'load_expected_sha256':loads,'rejection':str(error.value),'read_only_git':git_calls,'provider_auth_oracle_executions':0,'run_created':False,'counter_created':False,'other_inputs_unchanged':inputs},indent=2))
+
+
+@pytest.mark.parametrize('entry',['prepare','observe_auth','configure'])
+def test_policy_drift_stops_before_stage_side_effects(tmp_path,monkeypatch,entry):
+    from executor import run
+    policy,p,request,out=setup_run(tmp_path);obj=run.Execution(policy,request,out);approved=dict(obj.policy_ref)
+    if entry!='prepare':obj.prepare()
+    # The direct configure-negative case never queries auth or creates a route.
+    # A None field keeps unrelated missing-attribute errors from masking drift.
+    obj.route=None
+    replacement=json.loads(json.dumps(p));replacement['budget']['per_run_sessions']=3;replacement['limits']['per_call_seconds']=2;resave(policy,replacement)
+    assert run.load_policy(policy)['budget']['per_run_sessions']==3
+    before={str(f.relative_to(tmp_path)):sha(f) for f in tmp_path.rglob('*') if f.is_file()}
+    calls=[]
+    def no_process(*args,**kwargs):calls.append(args);raise AssertionError('No process after policy drift')
+    monkeypatch.setattr(run.subprocess,'Popen',no_process)
+    try:
+        with pytest.raises(run.Decision,match='^Signed policy source changed$') as error:getattr(obj,entry)()
+    finally:
+        if getattr(obj,'run_lock',None) is not None:obj.run_lock.close()
+    after={str(f.relative_to(tmp_path)):sha(f) for f in tmp_path.rglob('*') if f.is_file()}
+    assert before==after and calls==[] and obj.policy_ref==approved and obj.binding['policy']==approved
+    assert obj.p['budget']['per_run_sessions']==15 and obj.p['limits']['per_call_seconds']==p['limits']['per_call_seconds']
+    assert not list(out.glob('auth-*')) and not list(out.glob('control/bridge-*.json')) and not (out/'provider-ledger.jsonl').exists()
+    (tmp_path/'policy-stage-observation.json').write_text(json.dumps({'entry':entry,'approved_A':approved,'replacement_B':run.ref(policy),'rejection':str(error.value),'before':before,'after':after,'process_calls':calls,'prepared_before_change':entry!='prepare','route_issued':False},indent=2))
