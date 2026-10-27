@@ -27,6 +27,9 @@ Sol/Astra/Claude may be configured as replaceable choices. Both policy and regis
 must allow a peer. These are operator/runtime-supplied snapshots, not live presence
 or subscription discovery. The caller must refresh allowance before preparation.
 
+A fixed strict policy may set `user_authority: true` and explicitly register a user actor to enable native user-answer resume; absent/false keeps the existing refusal, and options policies retain user authority.
+User answers close the referenced pending question without resetting budgets or accepting quality (`quality_decision: not_performed`).
+
 ## Command flow
 
 ```sh

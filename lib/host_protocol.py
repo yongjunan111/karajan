@@ -206,6 +206,7 @@ def prepare(seed,policy,by):
     questions=org._texts(seed.get('open_questions',[]),'open_questions')
     if not isinstance(policy,dict) or ('options' not in policy and not isinstance(policy.get('actors'),list)) or not isinstance(policy.get('limits'),dict):
         raise ValueError('Explicit actor policy and shared limits required')
+    org._user_authority(policy)  # Validate before options_policy can register actors.
     strict(policy)
     for key in limit_keys(policy):
         n=policy['limits'].get(key)
@@ -223,7 +224,7 @@ def prepare(seed,policy,by):
         validate_slug(actor.get('peer'),'actor peer')
         if actor['peer'] in seen:raise ValueError('Duplicate actor')
         seen.add(actor['peer'])
-        if not isinstance(actor.get('roles'),list) or not actor['roles'] or set(actor['roles'])-({'cto','lead','member','user'} if 'options' in policy else {'cto','lead','member'}):raise ValueError('Invalid roles')
+        if not isinstance(actor.get('roles'),list) or not actor['roles'] or set(actor['roles'])-({'cto','lead','member','user'} if org._user_authority(policy) else {'cto','lead','member'}):raise ValueError('Invalid roles')
         org._texts(actor.get('capabilities'),'capabilities')
         if actor.get('tier') not in ('judgment','small') or type(actor.get('available')) is not bool or type(actor.get('remaining_minutes')) is not int or actor['remaining_minutes']<0:
             raise ValueError('Explicit actor tier/availability/allowance required')

@@ -84,6 +84,12 @@ def _actor(org, peer, role=None):
     return item, current
 
 
+def _user_authority(policy):
+    if 'user_authority' in policy and type(policy['user_authority']) is not bool:
+        raise ValueError('user_authority must be a boolean')
+    return 'options' in policy or policy.get('user_authority') is True
+
+
 def execution_profile(policy, tier, value):
     """Validate the declaration against operator choices without ranking models."""
     options = policy['options'][tier]
@@ -324,6 +330,7 @@ def prepare_goal(request, policy, by, planning_reservation=None):
     with storage.transaction():
         if not isinstance(request, dict) or not isinstance(policy, dict):
             raise ValueError('Goal and policy must be mappings')
+        _user_authority(policy)  # Validate the optional flag before any actor/state mutation.
         key = request.get('request_id'); validate_slug(key, 'request_id')
         rid = 'goal-' + key; validate_slug(rid, 'root_room')
         task = _contract(request)
@@ -351,7 +358,7 @@ def prepare_goal(request, policy, by, planning_reservation=None):
             validate_slug(a.get('peer'), 'actor peer')
             if a['peer'] in peers:raise ValueError('Duplicate actor')
             peers.add(a['peer'])
-            if not isinstance(a.get('roles'), list) or not a['roles'] or set(a['roles']) - ({'cto','lead','member','user'} if 'options' in policy else {'cto','lead','member'}):
+            if not isinstance(a.get('roles'), list) or not a['roles'] or set(a['roles']) - ({'cto','lead','member','user'} if _user_authority(policy) else {'cto','lead','member'}):
                 raise ValueError('Invalid actor roles')
             _texts(a.get('capabilities'), 'actor capabilities')
             if a.get('tier') not in ('judgment','small') or type(a.get('available')) is not bool or type(a.get('remaining_minutes')) is not int:
@@ -1187,7 +1194,7 @@ def escalate(rid, by, note, tid=None):
         org['status']='needs_'+target
         event=_event(rid,root,'decision_required',by,note,team=tid,refs=[target],details=details)
         item.update(event_id=event['id'],at=event['at']);_save(rid,root)
-        if target=='user' and 'options' in org['policy']:
+        if target=='user' and _user_authority(org['policy']):
             org['pending_question']=event['id'];_save(rid,root)
         return {'status':org['status'],'decision':item}
 
@@ -1401,7 +1408,7 @@ def resume_goal(rid,by,note,approach_review=None,user_answer=None,answer_to=None
         return _legacy_resume_goal(rid,by,note)
     with storage.transaction():
         root,org=_root(rid);_note(note)
-        if org['status']=='needs_user' and 'options' in org['policy']:
+        if org['status']=='needs_user' and _user_authority(org['policy']):
             _actor(org,by,'user')
             answer=next((e for e in org.get('user_directives',[]) if e['id']==user_answer),None)
             if not org.get('pending_question') or not answer or answer.get('reply_to')!=org['pending_question'] or answer['by']!=by:
