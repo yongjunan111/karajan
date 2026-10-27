@@ -27,7 +27,7 @@ def digest(value):return hashlib.sha256(json.dumps(value,sort_keys=True,ensure_a
 hook('SessionStart')
 protocol=order.get('host_protocol')
 for index,row in enumerate(order['runtime_inputs']['readable_inputs']):
-    if CASE=='missing-receipt' and Path(order['cwd']).name=='cto-evaluate' and row['path'].endswith('.validation/receipt.json'):continue
+    if (CASE=='missing-receipt' and Path(order['cwd']).name=='cto-evaluate' or CASE=='inspection-missing-read' and Path(order['cwd']).name.startswith('cto-evaluate-answer-')) and row['path'].endswith('.validation/receipt.json'):continue
     read(row['path'],index)
 def inspection(context,accept=True):
     sources=sorted(context['sources'])
@@ -40,8 +40,11 @@ if not protocol:
     code=SCENARIO['bad_code'] if CASE=='oracle-error' or CASE.startswith('rework-') and not rework else SCENARIO['code']
     target=Path(order['cwd'])/('other.py' if CASE=='rework-outside' and rework else 'summarize.py');write(target,code);artifacts=['summarize.py']
 else:
-    turn=Path(order['cwd']).name;context=protocol['context'];action=None;arguments={}
-    if protocol['role']=='planning':
+    turn=Path(order['cwd']).name;logical=turn.split('-answer-')[0];context=protocol['context'];action=None;arguments={}
+    if CASE=='planning-question' and protocol['role']=='planning':action='escalate'
+    elif CASE in ('inspection-question','inspection-missing-read') and turn=='cto-evaluate':action='escalate'
+    elif CASE=='report-question' and turn=='cto-final-report':action='escalate'
+    elif protocol['role']=='planning':
         action='prepare';sid=protocol['user_request']['request_id'];cwd=protocol['project_cwd']
         goal={'request_id':sid,'cwd':cwd,'description':'Synthetic D1 development fixture','acceptance_criteria':['A working summarize function'],'validation':['Independent host oracle'],
               'teams':[{'id':'dev','description':'Implement summarize.py','acceptance_criteria':['Function is implemented'],'validation':['Read the current implementation'],'covers_goal':[1],'capabilities':['python'],'depends_on':[],'scope':'Own summarize.py only','owned_files':['summarize.py']}],
@@ -58,8 +61,8 @@ else:
     elif turn=='lead-review' or turn.startswith('lead-rework-review-'):
         action='review';hid=next(iter(protocol['member_inspection_contexts']));accept=CASE not in ('rework','rework-repeat') and (not CASE.startswith('rework-') or turn.startswith('lead-rework-review-'));arguments={'handoff':hid,'accept':accept,'inspection':inspection(protocol['member_inspection_contexts'][hid],accept)}
     elif turn=='lead-submit':action='submit';arguments={'inspection':inspection(protocol['team_inspection_context'])}
-    elif turn=='cto-evaluate':action='evaluate';arguments={'inspection':inspection(protocol['goal_inspection_context'])}
-    elif turn=='cto-final-report':action='report'
+    elif logical=='cto-evaluate':action='evaluate';arguments={'inspection':inspection(protocol['goal_inspection_context'])}
+    elif logical=='cto-final-report':action='report'
     else:raise RuntimeError('Unsupported test-author turn: '+turn)
     decision={'attempt_id':attempt,'action':action,'arguments':arguments,'note':'Test-author synthetic judgment, not model quality'}
     write(Path(order['cwd'])/'decision.json',json.dumps(decision));artifacts=['decision.json']

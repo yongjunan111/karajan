@@ -1,11 +1,11 @@
 """Policy-bound D1 entry. Synthetic mode never executes the configured live binary."""
 from pathlib import Path
-from datetime import datetime,timezone
+from datetime import datetime,timezone,timedelta
 import argparse,fcntl,hashlib,json,os,re,shlex,subprocess,sys,time,uuid
 import yaml
 from executor.bridge.provider_bridge_core import load_policy,BudgetCounters
 from executor.bridge.evidence_contract import validate as validate_ledger
-from executor.bridge.stage_inputs import ready_receipt
+from executor.bridge.stage_inputs import ready_receipt,CONTINUATION_PHASES
 from executor.runtime.process_groups_frozen import GroupRegistry,snapshot
 from executor.runtime.runtime_profile import build
 from lib.execution_context import reference,max_route,max_environment
@@ -23,11 +23,68 @@ def read_ref(r):
     if p.is_symlink() or sha(p)!=r['sha256']:raise ValueError('Execution input changed')
     return json.loads(p.read_text())
 def save(p,value):
-    with Path(p).open('x') as f:json.dump(value,f,ensure_ascii=False,indent=2);f.write('\n')
+    with Path(p).open('x') as f:json.dump(value,f,ensure_ascii=False,indent=2);f.write('\n');f.flush();os.fsync(f.fileno())
 def source():
     names=subprocess.check_output(['git','--no-optional-locks','-C',str(ROOT),'ls-files','--cached','--others','--exclude-standard','-z']).decode().split('\0')
     rows=[{'relative_path':n,'sha256':sha(ROOT/n),'size':(ROOT/n).stat().st_size} for n in sorted(set(filter(None,names)))]
     return {'rows':rows,'sha256':hashlib.sha256(json.dumps(rows,sort_keys=True,separators=(',',':')).encode()).hexdigest(),'head':subprocess.check_output(['git','--no-optional-locks','-C',str(ROOT),'rev-parse','HEAD']).decode().strip(),'dirty':bool(subprocess.check_output(['git','--no-optional-locks','-C',str(ROOT),'status','--porcelain']))}
+
+def read_evidence(value):
+    value=reference(value,'decision input');path=Path(value['path'])
+    if any(p.is_symlink() for p in [path,*path.parents]) or not path.is_file() or path.stat().st_nlink!=1 or path.stat().st_size>1048576:raise ValueError('Decision input must be a bounded singly linked regular file')
+    raw=path.read_bytes()
+    if hashlib.sha256(raw).hexdigest()!=value['sha256']:raise ValueError('Decision input hash changed')
+    return raw
+
+def apply_native_answer(state_root,packet_path,packet_sha,answer_path,answer_sha):
+    """Only called in a fresh, state-root-bound control subprocess; no provider."""
+    from lib import hierarchy as org,storage,host_protocol as host
+    packet_ref={'path':packet_path,'sha256':packet_sha};answer_ref={'path':answer_path,'sha256':answer_sha}
+    packet=json.loads(read_evidence(packet_ref));answer=json.loads(read_evidence(answer_ref));native=packet['native']
+    expected=Path(packet['run'])/'state'
+    if Path(state_root)!=expected or Path(storage.ORCHESTRATOR_DIR)!=expected or Path(packet_path).parent!=Path(packet['run'])/'decisions':raise ValueError('Native answer state/run scope mismatch')
+    if not packet['resumable'] or answer['option']!='resume' or answer['decision_id']!=packet['id'] or answer['decision_sha256']!=packet_sha:raise ValueError('Native answer binding mismatch')
+    if datetime.now(timezone.utc)>datetime.fromisoformat(packet['deadline']):raise ValueError('Decision deadline expired')
+    source={'decision_ref':packet_ref,'answer_ref':answer_ref}
+    with storage.transaction():
+        root,organization=org._root(native['room'])
+        if host._read(packet['session'])['root_room']!=native['room']:raise ValueError('Native session/room mismatch')
+        prior=[d for d in organization.get('user_directives',[]) if d.get('input_source')==source]
+        if prior:
+            if len(prior)!=1:raise ValueError('Ambiguous consumed native answer')
+            directive=prior[0]
+            resumed=[e for e in organization['events'] if e['kind']=='goal_resumed' and e['references']==[directive['id'],native['question_id']]]
+            if len(resumed)!=1:raise ValueError('Consumed answer has no unique native resume')
+            event=resumed[0]
+        else:
+            for item in packet['guard_refs']:read_evidence(item)
+            if organization['status']!='needs_user' or organization.get('pending_question')!=native['question_id']:raise ValueError('Native question is no longer pending')
+            directive=org.user_directive(native['room'],answer['answer'],{'scope':'cto'},reply_to=native['question_id'],by='executor-inbox',input_source=source)
+            org.resume_goal(native['room'],'executor-inbox',answer['answer'],user_answer=directive['id'])
+            event=org._root(native['room'])[1]['events'][-1]
+        if event['details'].get('budget_reset') is not False or event['details'].get('quality_decision')!='not_performed':raise ValueError('Unexpected native resume semantics')
+        return {'source':source,'room':native['room'],'question_id':native['question_id'],'directive_id':directive['id'],'resumed_event':event}
+
+
+def install_continuation_writer(protected):
+    """Caller-installed writer runs after native reservation, before real Popen."""
+    def write(order,attempt):
+        from executor.bridge.stage_inputs import phase_continuation
+        config=json.loads(Path(os.environ['KJ_BRIDGE_CONFIG']).read_text());run=Path(config['task']).parent
+        path=run/'control/phase-intents'/(Path(order['cwd']).name+'.json')
+        if not path.exists():return
+        intent=json.loads(read_evidence(ref(path)));intent['utc']=datetime.now(timezone.utc).isoformat()
+        valid=phase_continuation(order,Path(config['task']),run,attempt,record=intent,indexed=False)
+        if not valid:return
+        policy=load_policy(config['policy_ref']['path'],config['policy_ref']['sha256'])
+        if intent['policy_sha256']!=policy['approval']['policy_sha256'] or intent['source_sha256']!=config['candidate_sha256']:raise ValueError('Continuation policy/source drift')
+        folder=run/'phase-continuation';folder.mkdir(exist_ok=True);target=folder/(attempt+'.json')
+        if target.exists():
+            if json.loads(read_evidence(ref(target)))!=intent:raise ValueError('Continuation attempt already bound')
+        else:save(target,intent)
+        counter=BudgetCounters(policy['budget']['counters_path'],config['goal_id'],config['run_id'],policy['approval']['policy_sha256'],require_history=policy['mode']=='live')
+        counter.note_continuation(attempt,ref(target))
+    protected.write_phase_continuation=staticmethod(write)
 
 class Decision(RuntimeError):
     def __init__(self,question,refs=()):super().__init__(question);self.refs=list(refs)
@@ -59,7 +116,7 @@ class Execution:
         validate_slug(self.request['request_id'],'request_id')
         if not isinstance(self.request['goal'],str) or not self.request['goal'].strip() or not isinstance(self.request['acceptance'],list) or not self.request['acceptance'] or any(not isinstance(x,str) or not x for x in self.request['acceptance']):raise ValueError('Explicit goal/acceptance required')
         self.sid=self.request['request_id'];self.case=self.request.get('dry_run_case','normal')
-        if self.case not in ('normal','rework','provider-error','oracle-error','missing-receipt','stderr-error','rework-success','rework-repeat','rework-outside') or not self.synthetic and 'dry_run_case' in self.request:raise ValueError('Synthetic request cannot enter live')
+        if self.case not in ('normal','rework','provider-error','oracle-error','missing-receipt','stderr-error','rework-success','rework-repeat','rework-outside','planning-question','inspection-question','inspection-missing-read','report-question') or not self.synthetic and 'dry_run_case' in self.request:raise ValueError('Synthetic request cannot enter live')
         self.requirements=Path(self.request['requirements_file']).resolve();self.requirements.read_bytes()
         approved_oracle=reference(self.p['validation']['oracle'],'oracle')
         self.oracle=Path(approved_oracle['path']).resolve()
@@ -95,11 +152,12 @@ class Execution:
         except BlockingIOError:self.run_lock.close();raise Decision('Run already active; no duplicate controller')
         if self.out.exists():
             if not (self.out/'manifest.json').is_file() or json.loads((self.out/'manifest.json').read_text())['binding']!=self.binding:raise Decision('Existing output is not the same bound run')
+            self.started=time.monotonic()-(datetime.now(timezone.utc)-datetime.fromisoformat(json.loads((self.out/'manifest.json').read_text())['started_utc'])).total_seconds()
             self.prepared=True
         else:
             self.out.mkdir();self.task.mkdir();self.state.mkdir();self.control.mkdir();(self.out/'cli').mkdir()
             (self.task/'REQUIREMENTS.md').write_bytes(self.requirements.read_bytes())
-            save(self.out/'manifest.json',{'binding':self.binding,'source':self.identity});self.prepared=True
+            save(self.out/'manifest.json',{'binding':self.binding,'source':self.identity,'started_utc':datetime.now(timezone.utc).isoformat()});self.prepared=True
         self.budgets.path.parent.mkdir(parents=True,exist_ok=True);self.budgets.initialize(self.p['budget']['baseline_refs'])
         self.fake=None
         if self.synthetic:
@@ -175,10 +233,11 @@ class Execution:
         cfg={'candidate':str(ROOT),'candidate_sha256':self.identity['sha256'],'task':str(self.task),'oracle_private':str(self.private),'oracle_canary':self.p['validation']['oracle']['sha256'],'binary':self.p['live']['binary']['path'],'binary_sha256':self.p['live']['binary']['sha256'],'models':models,'account_config_path':str(self.account),'session_env_root':str(self.control/'sessions'),'policy_ref':dict(self.policy_ref),'goal_id':'d1-summarize','run_id':self.out.name}
         if self.synthetic:cfg.update(dry_run_binary=str(self.fake),dry_run_binary_sha256=sha(self.fake))
         config=self.control/('bridge-'+uuid.uuid4().hex+'.json');save(config,cfg);self.config=config
-        native={'failure_policy':'strict','budget_mode':'overall','limits':{'max_dispatches':self.p['budget']['per_run_sessions'],'max_minutes':max(1,self.p['limits']['overall_seconds']//60)},'actors':[]}
+        native={'user_authority':True,'failure_policy':'strict','budget_mode':'overall','limits':{'max_dispatches':self.p['budget']['per_run_sessions'],'max_minutes':max(1,self.p['limits']['overall_seconds']//60)},'actors':[]}
         for role,caps in [('cto',['review']),('lead',['team-lead','python','review']),('member',['python'])]:
             adapter={'kind':'cli','enabled':True,'provider':'claude','cli_policy':'pinned_readiness','billing_mode':'oauth_max','binary':cfg['binary'],'model':models['wire-'+role],'pinned_readiness':self.pin,'oauth_route':self.route,'oauth_status_max_age_minutes':self.p['auth']['max_age_minutes'],'timeout_seconds':self.p['limits']['per_call_seconds'],'allowed_tools':['Read','Write']}
             native['actors'].append({'peer':'wire-'+role,'roles':[role],'tier':'small' if role=='member' else 'judgment','available':True,'remaining_minutes':native['limits']['max_minutes'],'capabilities':caps,'adapter':adapter})
+        native['actors'].append({'peer':'executor-inbox','roles':['user'],'tier':'judgment','available':True,'remaining_minutes':native['limits']['max_minutes'],'capabilities':[],'tools':[]})
         policy=self.control/('native-policy-'+uuid.uuid4().hex+'.json');save(policy,native);self.native_policy=policy
         with (self.out/'config-bindings.jsonl').open('a') as f:f.write(json.dumps({'bridge':ref(config),'native_policy':ref(policy)})+'\n');f.flush();os.fsync(f.fileno())
 
@@ -189,7 +248,7 @@ class Execution:
         index=len(list((self.out/'cli').iterdir()))+1;folder=self.out/'cli'/f'{index:04d}'
         # A fresh process for every public CLI call. Refuse to enter orchctl if
         # startup did not install the exact bridge; never fall through to live Popen.
-        guard="import sys,subprocess,runpy;from pathlib import Path;entry=Path(sys.argv[1]).resolve();assert subprocess.Popen.__name__=='Protected' and Path(subprocess.Popen.__init__.__code__.co_filename).resolve()==entry.parent/'executor/bridge/provider_bridge_core.py','Expected bridge not installed';sys.argv=sys.argv[1:];runpy.run_path(str(entry),run_name='__main__')"
+        guard="import sys,subprocess,runpy;from pathlib import Path;entry=Path(sys.argv[1]).resolve();assert subprocess.Popen.__name__=='Protected' and Path(subprocess.Popen.__init__.__code__.co_filename).resolve()==entry.parent/'executor/bridge/provider_bridge_core.py','Expected bridge not installed';sys.path.insert(0,str(entry.parent));from executor.run import install_continuation_writer;install_continuation_writer(subprocess.Popen);sys.argv=sys.argv[1:];runpy.run_path(str(entry),run_name='__main__')"
         argv=[self.python,'-B','-c',guard,str(ROOT/'orchctl'),*args];self.commands.append({'argv':argv,'public_entrypoint':str(ROOT/'orchctl'),'execution':'fresh-process-public-cli-with-startup-assertion','evidence':str(folder)})
         return self.process(argv,folder,cwd=self.task,env=env,timeout=max(.1,self.p['limits']['overall_seconds']-(time.monotonic()-self.started)))
 
@@ -268,8 +327,14 @@ class Execution:
 
     def execute(self):
         self.prepare()
+        waiting=self.consume_inbox()
+        if waiting is not None:return waiting
+        self.native_pause()
+        receipt=ready_receipt(self.task,self.out)
+        if receipt:self.oracle_summary=json.loads((self.task/'.validation/receipt.json').read_text())
         statepath=self.state/'runtime/host-sessions'/(self.sid+'.yaml')
-        if statepath.exists() and self.read_state().get('turns',{}).get('cto-final-report',{}).get('state')=='applied':
+        terminal=self.phase_turn('cto-final-report')
+        if statepath.exists() and self.read_state().get('turns',{}).get(terminal,{}).get('state')=='applied' and (self.read_state()['turns'][terminal].get('proposal',{}).get('action')=='report' or self.advisory_terminal(self.read_state()['turns'][terminal])):
             bindings=[json.loads(x) for x in (self.out/'config-bindings.jsonl').read_text().splitlines() if x];bound=bindings[-1];read_ref(bound['bridge']);self.config=Path(bound['bridge']['path'])
             state=self.read_state()
             for turn in state['turns'].values():require_completed(turn)
@@ -277,19 +342,23 @@ class Execution:
             if not receipt:raise Decision('Existing acceptance evidence changed')
             self.oracle_summary=json.loads((self.task/'.validation/receipt.json').read_text())
             report=yaml.safe_load(self.cli(['org','report',state['root_room']]))
+            terminal_turn=state['turns'][terminal]
+            if self.advisory_terminal(terminal_turn):self.publish_advisory(terminal_turn)
             rows=self.ledger()
-            if report.get('accepted') is not True or report.get('evidence_current') is not True or report.get('issues') or not any(r.get('event')=='review-read' and r.get('artifact_sha256')==receipt['candidate_sha256'] and r.get('oracle_receipt_sha256')==receipt['sha256'] for r in rows):raise Decision('Existing acceptance is not current')
-            return {'status':'DRY_RUN_ACCEPTED' if self.synthetic else 'ACCEPTED','accepted':True,'existing':True,'oracle':self.oracle_summary}
+            if report.get('accepted') is not True or report.get('evidence_current') is not True or report.get('issues') or not any(r.get('event')=='review-read' and r.get('attempt')==state['turns'][self.phase_turn('cto-evaluate')]['attempt_id'] and r.get('artifact_sha256')==receipt['candidate_sha256'] and r.get('oracle_receipt_sha256')==receipt['sha256'] for r in rows):raise Decision('Existing acceptance is not current')
+            return {'status':'DRY_RUN_ACCEPTED' if self.synthetic else 'ACCEPTED','accepted':True,'existing':True,'oracle':self.oracle_summary,'terminal_turn_state':terminal_turn['state'],'terminal_action':terminal_turn['proposal']['action'],'advisories':getattr(self,'advisory_refs',[])}
         self.observe_auth();self.configure()
         if not statepath.exists():
             if list(self.state.iterdir()):raise Decision('Prepared native state has no matching session')
             self.cli(['init'])
             for role,kind,caps in [('cto','reviewer','review'),('lead','worker','team-lead,python,review'),('member','worker','python')]:self.cli(['peer','add','wire-'+role,'--type',kind,'--name','wire-'+role,'--cwd',str(self.task),'--capabilities',caps])
+            self.cli(['peer','add','executor-inbox','--type','specialist','--name','executor-inbox','--cwd',str(self.task),'--capabilities',''])
             seed=self.control/'request.json';save(seed,{'request_id':self.sid,'cwd':str(self.task),'message':self.request['goal']+'\n'+(self.task/'REQUIREMENTS.md').read_text(),'constraints':self.request['acceptance']})
             self.cli(['host','prepare','--file',str(seed),'--policy',str(self.native_policy),'--by','wire-cto'])
         phases=[('cto-plan','wire-cto','prepare'),('lead-allocation','wire-lead','allocation-review'),('lead-delegate','wire-lead','delegate'),('lead-execute','wire-lead','execute'),('lead-review','wire-lead','review'),('lead-submit','wire-lead','submit'),('cto-evaluate','wire-cto','evaluate'),('cto-final-report','wire-cto','report')]
         team=None
-        for turn,actor,action in phases:
+        for phase,actor,action in phases:
+            self.phase=phase;turn=self.phase_turn(phase);self.active_turn=turn
             state=self.read_state()
             for previous in state.get('turns',{}).values():require_completed(previous)
             if state.get('status') in ('needs_user','needs_cto','stopped'):raise Decision('Native decision/stop pending')
@@ -302,20 +371,207 @@ class Execution:
                 self.check_budget();self.cli(['host','step',self.sid,'--turn',turn,'--by',actor,*(['--team',team] if actor=='wire-lead' else []),'--allow-live'])
             actual=self.read_state()['turns'].get(turn);require_completed(actual);self.ledger()
             proposal=actual['proposal']
-            if proposal['action']!=action:raise Decision('Unexpected native action; no automatic correction calls')
+            if proposal['action']!=action:
+                if phase=='cto-final-report' and self.advisory_terminal(actual):self.publish_advisory(actual)
+                else:raise Decision('Unexpected native action; no automatic correction calls')
             if action=='review' and proposal['arguments'].get('accept') is False:
                 self.member_rework(actual,team)
             if action=='evaluate' and proposal['arguments'].get('rework_team'):
                 raise Decision(REWORK_QUESTION,[ref(statepath)])
-            if turn=='lead-execute' and self.p['retry']['member_rework_max']==0:self.run_oracle()
-            if turn=='lead-review' and self.p['retry']['member_rework_max']>0:self.run_oracle()
+            if phase=='lead-execute' and self.p['retry']['member_rework_max']==0 and self.oracle_summary is None:self.run_oracle()
+            if phase=='lead-review' and self.p['retry']['member_rework_max']>0 and self.oracle_summary is None:self.run_oracle()
             if self.oracle_summary and sha(self.task/'summarize.py')!=self.oracle_summary['candidate_sha256']:raise Decision('Artifact changed after oracle')
-            if turn=='cto-evaluate':
+            if phase=='cto-evaluate':
                 rows=self.ledger();receipt=self.task/'.validation/receipt.json'
-                if not any(r.get('event')=='review-read' and r.get('phase')=='cto-evaluate' and r.get('artifact_sha256')==sha(self.task/'summarize.py') and r.get('oracle_receipt_sha256')==sha(receipt) for r in rows):raise Decision('Current CTO code/oracle receipt Read proof missing',[ref(self.out/'provider-ledger.jsonl'),ref(receipt)])
+                if not any(r.get('event')=='review-read' and r.get('phase')=='cto-evaluate' and r.get('attempt')==actual['attempt_id'] and r.get('artifact_sha256')==sha(self.task/'summarize.py') and r.get('oracle_receipt_sha256')==sha(receipt) for r in rows):raise Decision('Current CTO code/oracle receipt Read proof missing',[ref(self.out/'provider-ledger.jsonl'),ref(receipt)])
         state=self.read_state();report=yaml.safe_load(self.cli(['org','report',state['root_room']]))
         if report.get('accepted') is not True or report.get('evidence_current') is not True or report.get('issues'):raise Decision('Native final acceptance missing/stale')
-        save(self.out/'native-final-report.json',report);return {'status':'DRY_RUN_ACCEPTED' if self.synthetic else 'ACCEPTED','accepted':True,'oracle':self.oracle_summary}
+        save(self.out/'native-final-report.json',report);return {'status':'DRY_RUN_ACCEPTED' if self.synthetic else 'ACCEPTED','accepted':True,'oracle':self.oracle_summary,'terminal_turn_state':actual['state'],'terminal_action':actual['proposal']['action'],'advisories':getattr(self,'advisory_refs',[])}
+
+    def native_pause(self):
+        path=self.state/'runtime/host-sessions'/(self.sid+'.yaml')
+        if not path.exists():return
+        state=self.read_state()
+        if not state.get('root_room'):return
+        root=yaml.safe_load((self.state/'rooms'/state['root_room']/'state.yaml').read_text())['context']['organization']
+        if root['status']=='needs_user':
+            remaining=[phase for phase in ['cto-plan','lead-allocation','lead-delegate','lead-execute','lead-review','lead-submit','cto-evaluate','cto-final-report'] if phase not in state['turns']]
+            self.phase=remaining[0] if remaining else None;self.active_turn=self.phase
+            raise Decision('Native user question pending')
+
+    def inbox_files(self):
+        folder=self.out/'decisions'
+        if folder.is_symlink():raise Decision('Decision inbox cannot be a symlink')
+        folder.mkdir(exist_ok=True)
+        return folder
+
+    def phase_turn(self,phase):
+        turn=phase;seen=set();receipts=[json.loads(p.read_text()) for p in self.inbox_files().glob('*.consumed.json')]
+        while True:
+            matches=[{**r,**r['followups'][phase]} for r in receipts if phase in r.get('followups',{}) and r['followups'][phase]['previous_turn']==turn]
+            if not matches:return turn
+            if len(matches)!=1 or turn in seen:raise Decision('Ambiguous decision continuation')
+            seen.add(turn);row=matches[0];packet=read_ref(row['decision_ref']);observed=row['native']
+            root=yaml.safe_load((self.state/'rooms'/observed['room']/'state.yaml').read_text())['context']['organization']
+            event=next((e for e in root['events'] if e['id']==observed['resumed_event']['id']),None)
+            directive=next((d for d in root['user_directives'] if d['id']==observed['directive_id']),None)
+            if packet['binding']!=self.binding or event!=observed['resumed_event'] or not directive or directive.get('input_source')!=observed['source']:raise Decision('Consumed answer native proof changed')
+            turn=row['followup']
+
+    def advisory_terminal(self,turn):
+        if not isinstance(turn,dict) or turn.get('state')!='applied' or turn.get('actor')!='wire-cto' or turn.get('scope')!='cto' or turn.get('error') or turn.get('proposal',{}).get('action')!='escalate':return None
+        state=self.read_state();root=yaml.safe_load((self.state/'rooms'/state['root_room']/'state.yaml').read_text())['context']['organization']
+        result=turn.get('result',{});decision=result.get('decision',{})
+        item=next((d for d in root.get('decisions',[]) if d.get('event_id')==decision.get('event_id')),None)
+        event=next((e for e in root['events'] if e['id']==decision.get('event_id')),None)
+        if root['status']!='accepted' or root.get('pending_question') or result.get('status')!='accepted' or item!=decision or not item or item.get('target')!='user' or item.get('by')!='wire-cto' or item.get('advisory') is not True or item.get('post_acceptance') is not True:return None
+        if not event or event['kind']!='decision_required' or event['actor']!='wire-cto' or event.get('details',{}).get('target')!='user' or event['details'].get('advisory') is not True or event['details'].get('post_acceptance') is not True:return None
+        return {'room':state['root_room'],'decision':item,'event':event,'turn':{'id':turn['id'],'attempt_id':turn['attempt_id'],'actor':turn['actor'],'scope':turn['scope'],'state':turn['state'],'proposal':turn['proposal'],'result':result}}
+
+    def publish_advisory(self,turn):
+        native=self.advisory_terminal(turn)
+        if not native:raise Decision('Final-report question lacks native post-acceptance advisory proof')
+        folder=self.inbox_files();identity={'binding':self.binding,'kind':'post-acceptance-advisory','event':native['event']['id'],'turn':turn['id']}
+        ident=hashlib.sha256(json.dumps(identity,sort_keys=True,separators=(',',':')).encode()).hexdigest()[:32];path=folder/(ident+'.json')
+        if not path.exists():
+            evidence=folder/(ident+'.evidence');evidence.mkdir();facts=evidence/'native.json';save(facts,native)
+            started=datetime.fromisoformat(json.loads((self.out/'manifest.json').read_text())['started_utc'])
+            packet={'version':1,'run':str(self.out),'session':self.sid,'id':ident,'status':'advisory','question':native['decision']['reason'],'options':[],
+                'evidence_refs':[ref(facts)],'deadline':(started+timedelta(seconds=self.p['limits']['overall_seconds'])).isoformat(),'binding':self.binding,'native':native,
+                'phase':'cto-final-report','previous_turn':turn['id'],'resumable':False,'requires_new_goal':False,'advisory':True,'post_acceptance':True,'answer_expected':False}
+            save(path,packet);save(folder/(ident+'.published.json'),{'packet_ref':ref(path),'binding':self.binding})
+        published=read_ref(ref(folder/(ident+'.published.json')));packet=read_ref(published['packet_ref'])
+        if packet['native']!=native or packet['binding']!=self.binding or published['packet_ref']!=ref(path):raise Decision('Published advisory evidence changed')
+        self.advisory_refs=getattr(self,'advisory_refs',[])
+        if ref(path) not in self.advisory_refs:self.advisory_refs.append(ref(path))
+        return ref(path)
+
+    def observe_advisory_answer(self,path,published,packet):
+        if published['packet_ref']!=ref(path) or packet['binding']!=self.binding or published['binding']!=self.binding or packet.get('post_acceptance') is not True or packet.get('answer_expected') is not False or packet.get('resumable') is not False or packet.get('status')!='advisory':raise Decision('Invalid advisory publication')
+        turn=self.read_state()['turns'].get(packet['previous_turn']);native=self.advisory_terminal(turn)
+        if not native or packet['native']!=native:raise Decision('Advisory native proof changed')
+        for item in packet['evidence_refs']:read_evidence(item)
+        self.advisory_refs=getattr(self,'advisory_refs',[])
+        if ref(path) not in self.advisory_refs:self.advisory_refs.append(ref(path))
+        answer_path=path.with_name(path.stem+'.answer.json')
+        if answer_path.exists():
+            submitted=ref(answer_path);raw=read_evidence(submitted);archive=self.out/'answer-observations';archive.mkdir(exist_ok=True);copy=archive/(submitted['sha256']+'.json')
+            if copy.exists():read_evidence({'path':str(copy),'sha256':submitted['sha256']})
+            else:
+                with copy.open('xb') as f:f.write(raw);f.flush();os.fsync(f.fileno())
+            observed=path.with_name(path.stem+'.ignored-'+submitted['sha256']+'.json')
+            if not observed.exists():save(observed,{'decision_ref':ref(path),'submitted_answer_ref':submitted,'answer_ref':ref(copy),'ignored':True,'reason':'post-acceptance advisory; answer_expected=false','native_applied':False})
+
+    def publish_decision(self,result):
+        if result.get('status')!='decision_required':return result
+        if getattr(self,'pending_packet_ref',None):
+            packet=read_ref(self.pending_packet_ref)
+            result.update(answer_error=result['question'],question=packet['question'],options=packet['options'],evidence_refs=packet['evidence_refs'],decision_ref=self.pending_packet_ref)
+        if result.get('decision_ref'):
+            read_ref(result['decision_ref']);return result
+        folder=self.inbox_files();guard=[];native=None;statepath=self.state/'runtime/host-sessions'/(self.sid+'.yaml')
+        phase=getattr(self,'phase',None);turn=getattr(self,'active_turn',phase)
+        resumable=False;new_goal=False
+        if statepath.is_file():
+            state=self.read_state();guard.append(ref(statepath))
+            if state.get('root_room'):
+                rootpath=self.state/'rooms'/state['root_room']/'state.yaml';root=yaml.safe_load(rootpath.read_text());org=root['context']['organization'];guard.append(ref(rootpath))
+                qid=org.get('pending_question');question=next((e for e in org['events'] if e['id']==qid),None)
+                if org['status']=='needs_user' and question:
+                    native={'room':state['root_room'],'question_id':qid,'question':question['reason']}
+                    # Reserved inspection resumes require native-bound continuation;
+                    # report questions after acceptance are advisory, never pending.
+                    new_goal=False
+                    resumable=bool(phase and not new_goal and result.get('remaining_owned_pids')==[] and not result.get('finalization_errors') and result.get('counter',{}).get('pending')==[])
+                    if resumable:
+                        try:
+                            for previous in state.get('turns',{}).values():require_completed(previous)
+                            self.ledger()
+                        except Exception:resumable=False
+            elif state.get('status')=='needs_user':new_goal=True
+        options=['stop','resume'] if resumable else ['stop','new-goal'] if new_goal else ['stop','manual']
+        question=native['question'] if native else result['question']
+        identity={'binding':self.binding,'question':question,'native':native,'phase':phase,'turn':turn,'guard_refs':guard,'options':options}
+        ident=hashlib.sha256(json.dumps(identity,sort_keys=True,separators=(',',':')).encode()).hexdigest()[:32]
+        path=folder/(ident+'.json')
+        if not path.exists():
+            evidence=folder/(ident+'.evidence');evidence.mkdir()
+            frozen=[]
+            for index,item in enumerate(result.get('evidence_refs',[])):
+                original=reference(item,'decision evidence');source=Path(original['path']);raw=source.read_bytes()
+                if hashlib.sha256(raw).hexdigest()!=original['sha256']:raise Decision('Decision evidence changed before publication')
+                copy=evidence/str(index)
+                with copy.open('xb') as f:f.write(raw);f.flush();os.fsync(f.fileno())
+                frozen.append(ref(copy))
+            facts=evidence/'native.json';save(facts,{'native':native,'guard_refs':guard,'result':result});frozen.append(ref(facts))
+            started=datetime.fromisoformat(json.loads((self.out/'manifest.json').read_text())['started_utc'])
+            deadline=(started+timedelta(seconds=self.p['limits']['overall_seconds'])).isoformat()
+            packet={'version':1,'run':str(self.out),'session':self.sid,'id':ident,'status':'decision_required','question':question,'options':options,'evidence_refs':frozen,'deadline':deadline,
+                'binding':self.binding,'native':native,'guard_refs':guard,'phase':phase,'previous_turn':turn,'resumable':resumable,
+                'requires_new_goal':new_goal,'reason':'A new bound goal is required; existing state and budgets are preserved' if new_goal else result['question']}
+            save(path,packet)
+            save(folder/(ident+'.published.json'),{'packet_ref':ref(path),'binding':self.binding})
+        published=read_ref(ref(folder/(ident+'.published.json')))
+        packet=read_ref(published['packet_ref'])
+        result.update(question=packet['question'],options=packet['options'],evidence_refs=packet['evidence_refs'],decision_ref=ref(path),requires_new_goal=packet['requires_new_goal'])
+        return result
+
+    def consume_inbox(self):
+        folder=self.inbox_files();pending=[]
+        for p in sorted(folder.glob('*.json')):
+            if not re.fullmatch('[0-9a-f]{32}',p.stem) or (folder/(p.stem+'.consumed.json')).exists():continue
+            published=read_ref(ref(folder/(p.stem+'.published.json')))
+            try:packet=read_ref(published['packet_ref'])
+            except Exception:
+                self.pending_packet_ref=published['packet_ref'];raise
+            if packet.get('advisory') is True:self.observe_advisory_answer(p,published,packet)
+            else:pending.append(p)
+        if not pending:
+            stopped=[json.loads(p.read_text()) for p in folder.glob('*.consumed.json') if json.loads(p.read_text())['option']!='resume']
+            if stopped:return {'status':'STOPPED','accepted':False,'requires_new_goal':any(r['option']=='new-goal' for r in stopped),'consumed_answers':stopped}
+            return None
+        if len(pending)!=1:raise Decision('Ambiguous pending decisions; no automatic continuation')
+        path=pending[0];published=read_ref(ref(folder/(path.stem+'.published.json')));packet_ref=published['packet_ref'];self.pending_packet_ref=packet_ref;packet=read_ref(packet_ref)
+        if packet_ref['path']!=str(path) or published['binding']!=self.binding:raise Decision('Published decision reference changed')
+        if packet['binding']!=self.binding:raise Decision('Decision binding changed; no answer consumption')
+        for item in packet['evidence_refs']:read_evidence(item)
+        answer_path=folder/(path.stem+'.answer.json')
+        waiting={'status':'decision_required','accepted':False,'question':packet['question'],'options':packet['options'],'evidence_refs':packet['evidence_refs'],'decision_ref':packet_ref,'requires_new_goal':packet['requires_new_goal']}
+        if not answer_path.exists():return waiting
+        answer_ref=ref(answer_path);raw=read_evidence(answer_ref)
+        archive=self.out/'answer-observations';archive.mkdir(exist_ok=True);copy=archive/(answer_ref['sha256']+'.json')
+        if copy.exists():read_evidence({'path':str(copy),'sha256':answer_ref['sha256']})
+        else:
+            with copy.open('xb') as f:f.write(raw);f.flush();os.fsync(f.fileno())
+        submitted=answer_ref;answer_ref=ref(copy);answer=json.loads(raw)
+        if set(answer)!={'version','decision_id','decision_sha256','option','answer'} or type(answer['version']) is not int or answer['version']!=1 or answer['decision_id']!=packet['id'] or answer['decision_sha256']!=packet_ref['sha256'] or answer['option'] not in packet['options'] or not isinstance(answer['answer'],str) or not 1<=len(answer['answer'].strip())<=1000:raise Decision('Answer does not match the immutable decision contract',[packet_ref,answer_ref])
+        receipt={'decision_ref':packet_ref,'answer_ref':answer_ref,'submitted_answer_ref':submitted,'phase':packet['phase'],'previous_turn':packet['previous_turn'],'option':answer['option'],'followup':None}
+        if answer['option']!='resume':
+            save(folder/(path.stem+'.consumed.json'),receipt)
+            self.pending_packet_ref=None
+            return {'status':'STOPPED','accepted':False,'requires_new_goal':answer['option']=='new-goal','consumed_answers':[receipt]}
+        if not packet['resumable'] or not packet['native']:raise Decision('This decision cannot authorize native resume')
+        if datetime.now(timezone.utc)>datetime.fromisoformat(packet['deadline']):raise Decision('Decision deadline expired; no resume')
+        audit=self.finish(waiting.copy())
+        if audit.get('remaining_owned_pids')!=[] or audit.get('finalization_errors'):raise Decision('Answer cannot override unproven process stop',packet['evidence_refs'])
+        for previous in self.read_state().get('turns',{}).values():require_completed(previous)
+        self.ledger();self.check_policy();self.check_budget()
+        script='import json,sys;from executor.run import apply_native_answer;print(json.dumps(apply_native_answer(*sys.argv[1:])))'
+        env={**os.environ,'KARAJAN_STATE_ROOT':str(self.state),'PYTHONPATH':str(ROOT),'PYTHONDONTWRITEBYTECODE':'1'};env.pop('KJ_BRIDGE_CONFIG',None)
+        observed=json.loads(self.process([self.python,'-B','-c',script,str(self.state),str(path),packet_ref['sha256'],str(copy),answer_ref['sha256']],self.out/('answer-'+uuid.uuid4().hex),cwd=ROOT,env=env,timeout=self.p['limits']['per_call_seconds']))
+        receipt.update(native=observed,followup=None,followups={})
+        state=self.read_state();intents=self.control/'phase-intents';intents.mkdir(exist_ok=True)
+        phases=[packet['phase']] if packet['phase'] in CONTINUATION_PHASES and packet['previous_turn'] in state['turns'] else []
+        for phase in phases:
+            previous=self.phase_turn(phase);original=state['turns'][previous];require_completed(original)
+            new_turn=phase+'-answer-'+packet['id']
+            metadata={'logical_phase':phase,'original_attempt':original['attempt_id'],'original_turn':previous,'question_event_id':observed['question_id'],'directive_id':observed['directive_id'],'resumed_event_id':observed['resumed_event']['id'],'room':observed['room'],'host_session':self.sid,'run_id':self.out.name,'policy_sha256':self.p['approval']['policy_sha256'],'source_sha256':self.identity['sha256'],'actor':original['actor'],'role':original['scope'],'utc':datetime.now(timezone.utc).isoformat()}
+            save(intents/(new_turn+'.json'),metadata)
+            receipt['followups'][phase]={'previous_turn':previous,'followup':new_turn}
+
+        save(folder/(path.stem+'.consumed.json'),receipt)
+        self.pending_packet_ref=None
+        return None
 
     def failure(self,exc):
         refs=list(exc.refs) if isinstance(exc,Decision) else []
@@ -379,10 +635,13 @@ def main(argv=None):
         execution=Execution(args.policy,args.request,args.out)
         try:result=execution.execute()
         except Exception as exc:result=execution.failure(exc)
-        result=execution.finish(result);print(json.dumps(result));return 0 if result.get('accepted') is True else 3
+        result=execution.finish(result);result=execution.publish_decision(result);print(json.dumps(result));return 0 if result.get('accepted') is True else 3
     except Exception as exc:
         if execution is not None and execution.prepared:
-            print(json.dumps({'status':'decision_required','accepted':False,'question':'Unexpected post-start finalization failure','options':['stop','manual'],'evidence_refs':[],'finalization_errors':[type(exc).__name__+': '+str(exc)]}));return 3
+            result={'status':'decision_required','accepted':False,'question':'Unexpected post-start finalization failure','options':['stop','manual'],'evidence_refs':[],'finalization_errors':[type(exc).__name__+': '+str(exc)]}
+            try:result=execution.publish_decision(result)
+            except Exception as error:result['inbox_error']=type(error).__name__+': '+str(error)
+            print(json.dumps(result));return 3
         print(json.dumps({'status':'REJECTED','error':type(exc).__name__+': '+str(exc),'accepted':False}));return 2
     finally:
         if execution is not None and getattr(execution,'run_lock',None) is not None:execution.run_lock.close()

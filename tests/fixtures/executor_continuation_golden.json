@@ -1,0 +1,55 @@
+{
+  "manifest": {
+    "readable_inputs": [
+      {
+        "path": "${CASE}/run/stage-inputs/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/requirements.md",
+        "sha256": "11ad6aeb40d48c5d9fb99bf03d1f6433996dd379c4ebf7a4996f8db505763b05",
+        "kind": "requirements"
+      },
+      {
+        "path": "${CASE}/run/task/summarize.py",
+        "sha256": "7b4a50bcd8fd184b4369df9276064eec8bcb07eaf00262140c79d8bf985b0fc0",
+        "kind": "current-worker-artifact"
+      },
+      {
+        "path": "${CASE}/run/task/.validation/receipt.json",
+        "sha256": "14fbc552cdfaf0c4a1c4e727f028aa450e4400c8f0864bff0a9979ca21b2a1cb",
+        "kind": "independent-validation"
+      }
+    ],
+    "independent_validation_available": true,
+    "input_rule": "Read only verified readable_inputs. Planned outputs are not current inputs."
+  },
+  "binding": {
+    "actor": "wire-cto",
+    "role": "cto",
+    "attempt_id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "expected_session_id": "00000000-0000-0000-0000-000000000001",
+    "model": "synthetic-fixed-model",
+    "capture_root": "${CASE}/run/private-provider-capture/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "visible_roots": [
+      "${CASE}/run/task",
+      "${CASE}/run/stage-inputs/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    ],
+    "readable_files": [
+      "${CASE}/run/stage-inputs/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/requirements.md",
+      "${CASE}/run/task/summarize.py",
+      "${CASE}/run/task/.validation/receipt.json",
+      "${CASE}/run/task/.karajan-host-output/fixture-host/cto-evaluate-answer-cccccccccccccccccccccccccccccccc/decision.json"
+    ],
+    "readable_dirs": [
+      "${CASE}/run/task",
+      "${CASE}/run/task/.karajan-host-output/fixture-host/cto-evaluate-answer-cccccccccccccccccccccccccccccccc"
+    ],
+    "private_roots": [
+      "${CASE}/run/oracle-private",
+      "${CASE}/run/state",
+      "${CASE}/run/private-provider-capture",
+      "${REPO}/executor/bridge"
+    ],
+    "writable_files": [
+      "${CASE}/run/task/.karajan-host-output/fixture-host/cto-evaluate-answer-cccccccccccccccccccccccccccccccc/decision.json"
+    ],
+    "runtime_root": "${REPO}/executor/runtime"
+  }
+}

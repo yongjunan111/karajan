@@ -73,7 +73,7 @@ class BudgetCounters:
    if not line.endswith('\n'):raise ValueError('Counter incomplete tail: LF required before append')
    if not line.strip():raise ValueError('Counter blank/incomplete record')
    row=json.loads(line)
-   if not isinstance(row,dict) or set(row)!=self.fields or type(row['version']) is not int or row['version']!=1 or type(row['seq']) is not int or row['seq']!=len(rows)+1 or row['prev_sha256']!=previous or row['kind'] not in ('baseline','reserve','outcome') or not isinstance(row['source_refs'],list):raise ValueError('Counter chain/shape invalid')
+   if not isinstance(row,dict) or set(row)!=self.fields or type(row['version']) is not int or row['version']!=1 or type(row['seq']) is not int or row['seq']!=len(rows)+1 or row['prev_sha256']!=previous or row['kind'] not in ('baseline','reserve','outcome','continuation') or not isinstance(row['source_refs'],list):raise ValueError('Counter chain/shape invalid')
    digest=hashlib.sha256(canonical_policy({k:v for k,v in row.items() if k!='record_sha256'})).hexdigest()
    if row['record_sha256']!=digest:raise ValueError('Counter hash invalid')
    for ref in row['source_refs']:
@@ -147,6 +147,17 @@ class BudgetCounters:
   result['pending']=[list(k) for k in reserved if k not in finished];return result
  def snapshot(self):
   with self._open() as f:return self._counts(self._read(f))
+ def note_continuation(self,attempt_id,reference):
+  from executor.bridge.stage_inputs import CONTINUATION_FIELDS,CONTINUATION_PHASES
+  path=Path(reference['path']);data=path.read_bytes();value=json.loads(data)
+  if hashlib.sha256(data).hexdigest()!=reference['sha256'] or set(value)!=CONTINUATION_FIELDS or value['logical_phase'] not in CONTINUATION_PHASES or value['run_id']!=self.run or value['policy_sha256']!=self.policy_sha256 or re.fullmatch('[0-9a-f]{32}',attempt_id) is None:raise ValueError('Invalid continuation counter evidence')
+  with self._open() as f:
+   rows=self._read(f);prior=[r for r in rows if r['kind']=='continuation' and r['run_id']==self.run and r['attempt_id']==attempt_id]
+   if prior:
+    if len(prior)!=1 or prior[0]['source_refs']!=[reference]:raise ValueError('Conflicting continuation counter record')
+    return prior[0]
+   return self._append(f,rows,'continuation',[reference],attempt=attempt_id)
+
  def reserve(self,attempt_id,limits,refs):
   with self._open() as f:
    rows=self._read(f);counts=self._counts(rows)
@@ -282,6 +293,8 @@ def install(config_path):
    native=Path(kw['stdout'].name).parent;order=json.loads((native/'work-order.json').read_text());actor=order['peer'];model=cfg['models'][actor]
    if tokens[tokens.index('--model')+1]!=model:raise PermissionError('Actor model mismatch')
    if str(private) in json.dumps(order) or cfg['oracle_canary'] in json.dumps(order):raise PermissionError('Private oracle leaked to work-order')
+   attempt=native.name.split('-',1)[0];writer=getattr(type(self),'write_phase_continuation',None)
+   if writer is not None:writer(order,attempt)
    # Reserve globally before spawning. No reset/replay after any failed admission.
    reservations=run/'provider-admissions.jsonl'
    budgets.reserve(native.name.split('-',1)[0],policy['budget'],[{'path':str(native/'work-order.json'),'sha256':sha(native/'work-order.json')}])
@@ -401,10 +414,12 @@ def install(config_path):
      for p,w in writes:
       pre=next((q for q,v in writes if v['event']=='PreToolUse' and v['tool_use_id']==w['tool_use_id'] and v['session']==w['session'] and v['content_sha256']==w['content_sha256']),None)
       if self.role=='member' and w['event']=='PostToolUse' and pre and w['allowed'] and w['applied_sha256']==w['content_sha256'] and w['path']==str(task/'summarize.py'):append({'event':'worker-artifact','attempt':self.attempt,'role':'member','path':w['path'],'sha256':w['applied_sha256']},[pre,p,end])
-     if self.actor=='wire-cto' and Path(self.order['cwd']).name=='cto-evaluate':
-      matched=[]
+     from executor.bridge.stage_inputs import phase_continuation
+     continued=phase_continuation(self.order,task,run,self.attempt)
+     if self.actor=='wire-cto' and (Path(self.order['cwd']).name=='cto-evaluate' or continued and continued['record']['logical_phase']=='cto-evaluate'):
+      matched=[];expected_session=json.loads((self.call/'hook-binding.json').read_text())['expected_session_id']
       for name in ['summarize.py','.validation/receipt.json']:
-       target=task/name;post=next(((p,r) for p,r in hooks if r.get('tool')=='Read' and r.get('hook_event')=='PostToolUse' and r.get('observed')=={'path':str(target),'sha256':sha(target)}),None)
+       target=task/name;post=next(((p,r) for p,r in hooks if r.get('tool')=='Read' and r.get('hook_event')=='PostToolUse' and r.get('session_id')==expected_session and r.get('observed')=={'path':str(target),'sha256':sha(target)}),None)
        if post:
         pre=next((p for p,r in hooks if r.get('hook_event')=='PreToolUse' and r.get('tool_use_id')==post[1].get('tool_use_id') and r.get('session_id')==post[1].get('session_id') and r.get('observed')==post[1]['observed']),None)
         if pre:matched.extend([pre,post[0]])

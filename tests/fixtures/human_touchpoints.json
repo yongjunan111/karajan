@@ -1,0 +1,726 @@
+{
+  "manual_runtime_waits": 0,
+  "answer_absence_contract": "decision_required exit3; no auth/provider polling",
+  "sites": [
+    {
+      "owner": "__init__",
+      "kind": "file-input/evidence",
+      "fingerprint": "ea89937d7e024f75375bbd4ab6bb9add41db1279cd1e944a5a0040b72964e311",
+      "expression": "self.request_path.read_text()"
+    },
+    {
+      "owner": "__init__",
+      "kind": "file-input/evidence",
+      "fingerprint": "f4e8698e8a4770b4d29c5358d42d2ea5ce148324a113fba01c37a9f552d5dcbe",
+      "expression": "self.requirements.read_bytes()"
+    },
+    {
+      "owner": "advisory_terminal",
+      "kind": "file-input/evidence",
+      "fingerprint": "72f364ec1a574235b2d5dcaba4c10af01f9cf43f35dae901a40eb183ea8490e1",
+      "expression": "(self.state / 'rooms' / state['root_room'] / 'state.yaml').read_text()"
+    },
+    {
+      "owner": "check_budget",
+      "kind": "decision-required",
+      "fingerprint": "31d569c5f7ff636c3e84c1c07631e3424c7572896aede214c8c7241bdf447d54",
+      "expression": "Decision('Unresolved provider reservation; no replay')"
+    },
+    {
+      "owner": "check_budget",
+      "kind": "decision-required",
+      "fingerprint": "d09825a8933f00bd2f4981a5cf0a4180cc828b685d18e2c022bd70b0a1a62e81",
+      "expression": "Decision('Provider session budget exhausted')"
+    },
+    {
+      "owner": "check_policy",
+      "kind": "decision-required",
+      "fingerprint": "9559e3188edd62bd6b32943a3e97c8a1b31e993c051f80acf674b6fe31c96159",
+      "expression": "Decision('Signed policy source changed')"
+    },
+    {
+      "owner": "cli",
+      "kind": "decision-required",
+      "fingerprint": "22eea351cc5d5870eeaf93a3ec3b0f5145d1d4544adbb9705d947319aa0f1804",
+      "expression": "Decision('Source or signed policy changed')"
+    },
+    {
+      "owner": "cli",
+      "kind": "decision-required",
+      "fingerprint": "57e70a35f220bbd831745ba665b5fc570fef0d3e95758cd6b4e67c19bff37f2c",
+      "expression": "Decision('Overall policy deadline')"
+    },
+    {
+      "owner": "consume_inbox",
+      "kind": "file-input/evidence",
+      "fingerprint": "0094a5d8860581cd70f255c4a33550b29404570cbba744defc268a09aa23fcb9",
+      "expression": "(folder / (p.stem + '.consumed.json')).exists()"
+    },
+    {
+      "owner": "consume_inbox",
+      "kind": "decision-required",
+      "fingerprint": "56c8c40d9330b864447fab56e7103f3fb566ee3883664b96209270dbffd96888",
+      "expression": "Decision('Answer cannot override unproven process stop', packet['evidence_refs'])"
+    },
+    {
+      "owner": "consume_inbox",
+      "kind": "decision-required",
+      "fingerprint": "7060afc4941c00410774598a0a0b48b864bbbb421cb1c2aa8b0fbe6fda4713de",
+      "expression": "Decision('This decision cannot authorize native resume')"
+    },
+    {
+      "owner": "consume_inbox",
+      "kind": "decision-required",
+      "fingerprint": "881481aad011d2fa89c3b7d112b2d5c0b0c1fbd2b5124d27238700cbf41a14cc",
+      "expression": "Decision('Ambiguous pending decisions; no automatic continuation')"
+    },
+    {
+      "owner": "consume_inbox",
+      "kind": "file-input/evidence",
+      "fingerprint": "b5d390b3204a812698096430a3c49bf79844fd803751d642000cc00b0a01aa60",
+      "expression": "copy.exists()"
+    },
+    {
+      "owner": "consume_inbox",
+      "kind": "decision-required",
+      "fingerprint": "bc8a0d51bd7f7f55e907ebaff4bfc40aafd7e235ce64c71f4de5fac7119af852",
+      "expression": "Decision('Decision binding changed; no answer consumption')"
+    },
+    {
+      "owner": "consume_inbox",
+      "kind": "file-input/evidence",
+      "fingerprint": "cec58d290199739bde55922e1fa1d7e4e682e571c01186528bd443ffc7b7e9f1",
+      "expression": "p.read_text()"
+    },
+    {
+      "owner": "consume_inbox",
+      "kind": "file-input/evidence",
+      "fingerprint": "cec58d290199739bde55922e1fa1d7e4e682e571c01186528bd443ffc7b7e9f1",
+      "expression": "p.read_text()"
+    },
+    {
+      "owner": "consume_inbox",
+      "kind": "file-input/evidence",
+      "fingerprint": "d2cb356e9128b0a2677b80b95d47caca1da59d304ac11395fabd24f0c6d75749",
+      "expression": "answer_path.exists()"
+    },
+    {
+      "owner": "consume_inbox",
+      "kind": "decision-required",
+      "fingerprint": "ea89e2ff87209c3f292dc418bacf201b4cb490651b9fe6896daab8f24eee5088",
+      "expression": "Decision('Answer does not match the immutable decision contract', [packet_ref, answer_ref])"
+    },
+    {
+      "owner": "consume_inbox",
+      "kind": "decision-required",
+      "fingerprint": "fcabec089d22f4c19fe29be4ef86c13c0fd29df63226dd6a457ae946d7416452",
+      "expression": "Decision('Decision deadline expired; no resume')"
+    },
+    {
+      "owner": "consume_inbox",
+      "kind": "decision-required",
+      "fingerprint": "fde5fafa8c1f157137f4d87a168d0b8f0139f87764bf61b5e82d39599352f44b",
+      "expression": "Decision('Published decision reference changed')"
+    },
+    {
+      "owner": "execute",
+      "kind": "file-input/evidence",
+      "fingerprint": "02a210002f017dd2f5011291fa3aa77042a74dfd94bf30ca23f2c1e42ef9912b",
+      "expression": "(self.task / '.validation/receipt.json').read_text()"
+    },
+    {
+      "owner": "execute",
+      "kind": "file-input/evidence",
+      "fingerprint": "02a210002f017dd2f5011291fa3aa77042a74dfd94bf30ca23f2c1e42ef9912b",
+      "expression": "(self.task / '.validation/receipt.json').read_text()"
+    },
+    {
+      "owner": "execute",
+      "kind": "decision-required",
+      "fingerprint": "1c701b8ea894906ef0a292850e85470a7cda6f419f7a6c5c146f80650f02171c",
+      "expression": "Decision('Current CTO code/oracle receipt Read proof missing', [ref(self.out / 'provider-ledger.jsonl'), ref(receipt)])"
+    },
+    {
+      "owner": "execute",
+      "kind": "decision-required",
+      "fingerprint": "3cc5d3298a4c54c0030f3d67399e21cde93e457f05f1fc81cd4a27afffc26f48",
+      "expression": "Decision('Unsupported non-single-team assignment')"
+    },
+    {
+      "owner": "execute",
+      "kind": "decision-required",
+      "fingerprint": "4f937522352c2346e94d9ab42439b55063e8d8885095b2b5a5fee139b7f952b4",
+      "expression": "Decision('Artifact changed after oracle')"
+    },
+    {
+      "owner": "execute",
+      "kind": "decision-required",
+      "fingerprint": "5f6ee9db90be05bed37b8bac4e4142a63d6e9d94ffbf6ddb04a6c952f79b00e5",
+      "expression": "Decision('Native final acceptance missing/stale')"
+    },
+    {
+      "owner": "execute",
+      "kind": "decision-required",
+      "fingerprint": "72a70a8b91b791f4e669bbd6a67dcbfe3be3c0b47313c0d4cc3a8dca020071bf",
+      "expression": "Decision('Native lead differs from D1 profile')"
+    },
+    {
+      "owner": "execute",
+      "kind": "decision-required",
+      "fingerprint": "90bfd96861a867e049cbb03cd902f997210ed42009c67d461378222850361e00",
+      "expression": "Decision(REWORK_QUESTION, [ref(statepath)])"
+    },
+    {
+      "owner": "execute",
+      "kind": "file-input/evidence",
+      "fingerprint": "cf1bf72e0637e5e69635bd1915ae722eea62185a295fc8025a59629b5b8e49a2",
+      "expression": "(self.out / 'config-bindings.jsonl').read_text()"
+    },
+    {
+      "owner": "execute",
+      "kind": "file-input/evidence",
+      "fingerprint": "e2349486e6c919f0950d805e77b14faa9da28380c5d0fbd3df57b0ae2c9a16f8",
+      "expression": "(self.task / 'REQUIREMENTS.md').read_text()"
+    },
+    {
+      "owner": "execute",
+      "kind": "decision-required",
+      "fingerprint": "e37178ef6a7f5931e9497dd0edb465a61259f2ce642c05fba4170c52520a08bd",
+      "expression": "Decision('Existing acceptance evidence changed')"
+    },
+    {
+      "owner": "execute",
+      "kind": "decision-required",
+      "fingerprint": "e3cf22cc6a9918ed6853467b6ddc7dc718273a2adc022e2e885078359dca2242",
+      "expression": "Decision('Native decision/stop pending')"
+    },
+    {
+      "owner": "execute",
+      "kind": "file-input/evidence",
+      "fingerprint": "e752c4b3e25ad9c4cda85a10dac4fc41e11d4b5ec84dfd3b1da3f08c9ba6c104",
+      "expression": "statepath.exists()"
+    },
+    {
+      "owner": "execute",
+      "kind": "file-input/evidence",
+      "fingerprint": "e752c4b3e25ad9c4cda85a10dac4fc41e11d4b5ec84dfd3b1da3f08c9ba6c104",
+      "expression": "statepath.exists()"
+    },
+    {
+      "owner": "execute",
+      "kind": "decision-required",
+      "fingerprint": "f3b90a20380d296d3ff6f800d824eb07b32955724edd9b0fceacb176dbabaf7e",
+      "expression": "Decision('Existing acceptance is not current')"
+    },
+    {
+      "owner": "execute",
+      "kind": "decision-required",
+      "fingerprint": "f411c688080dd87d65ac7472c8f2a789f79d81de2ce7b2f28c6985a6ed1f0363",
+      "expression": "Decision('Prepared native state has no matching session')"
+    },
+    {
+      "owner": "execute",
+      "kind": "decision-required",
+      "fingerprint": "fd5ab7358a14349f343ba69d33d392495b8c83becfc3caf00975cd0105298e3c",
+      "expression": "Decision('Unexpected native action; no automatic correction calls')"
+    },
+    {
+      "owner": "finish",
+      "kind": "file-input/evidence",
+      "fingerprint": "b7d1f6a740918306c3f9eef4e5c571edfbd8f6b0340980812ea906878d3aca38",
+      "expression": "registry.read_text()"
+    },
+    {
+      "owner": "inbox_files",
+      "kind": "decision-required",
+      "fingerprint": "36de096fdd78a2c7167b1d736285e4a8a27a5a6fe04fff484d332338fec23c1f",
+      "expression": "Decision('Decision inbox cannot be a symlink')"
+    },
+    {
+      "owner": "ledger",
+      "kind": "file-input/evidence",
+      "fingerprint": "e222168fed71b1ffbf260f64117313512ff856a69cfac761ed6da04e754afbc3",
+      "expression": "path.read_text()"
+    },
+    {
+      "owner": "ledger",
+      "kind": "decision-required",
+      "fingerprint": "eeeb2ec8d1d8b4b7f1e650e7eff18b34b21632e51915a830bddf32f5f957768d",
+      "expression": "Decision('Provider stderr present', [ref(p)])"
+    },
+    {
+      "owner": "ledger",
+      "kind": "decision-required",
+      "fingerprint": "f2672f62774aa1d8906e5f9de3b30f0699e0ec02297822cdde995468bf3ce637",
+      "expression": "Decision('Native capture missing/ambiguous')"
+    },
+    {
+      "owner": "ledger",
+      "kind": "file-input/evidence",
+      "fingerprint": "f95584026bf65e35d19b8fac03c428d4065c6213786b98e67ea0a357ea61ee2a",
+      "expression": "p.read_bytes()"
+    },
+    {
+      "owner": "member_rework",
+      "kind": "decision-required",
+      "fingerprint": "0e9c17d41aee33754cddd894f8eef2c3e5ea473a7b3abb59ab87617b0884109b",
+      "expression": "Decision('Unsupported rework ownership', [ref(path)])"
+    },
+    {
+      "owner": "member_rework",
+      "kind": "decision-required",
+      "fingerprint": "111cbeb222ed942f516efa8745592dadc9504aec4b35148794d47d4d8a8e98ef",
+      "expression": "Decision(REWORK_QUESTION, [ref(self.state / 'runtime/host-sessions' / (self.sid + '.yaml'))])"
+    },
+    {
+      "owner": "member_rework",
+      "kind": "decision-required",
+      "fingerprint": "14e031ac8d9e22d83668a1c88deb63b0f6921099885729f4633fd475f872ade1",
+      "expression": "Decision('Member rework policy limit reached', [ref(current['path'])])"
+    },
+    {
+      "owner": "member_rework",
+      "kind": "decision-required",
+      "fingerprint": "6c0c0f4442d042e0ceaa7ed1717ee40617605b41e0a2dbe5f11548be8323754b",
+      "expression": "Decision('Native rework lineage cycle')"
+    },
+    {
+      "owner": "member_rework",
+      "kind": "decision-required",
+      "fingerprint": "a5142fe7a34ccaccbc4710e9e2061104b2bd7ba758ee841cdf8f067dc3252abe",
+      "expression": "Decision('Native independent rework findings missing', [ref(path)])"
+    },
+    {
+      "owner": "member_rework",
+      "kind": "decision-required",
+      "fingerprint": "b4e7851b0ce6cbc37a9ed534cdc8443f2a9e6cafbac2818e79e7494bfe3895c2",
+      "expression": "Decision('Same cause consecutive rework limit reached', [ref(p['path']) for p in trail[:streak]])"
+    },
+    {
+      "owner": "member_rework",
+      "kind": "file-input/evidence",
+      "fingerprint": "dcc50b644638a091dd4051740a4621e2d973d88276d9703e21d520845d5fc507",
+      "expression": "path.read_text()"
+    },
+    {
+      "owner": "native_pause",
+      "kind": "decision-required",
+      "fingerprint": "32f15cfe6081b90db8a2d998a18d5a0193a51f557c09ae6d3097255093fa83e3",
+      "expression": "Decision('Native user question pending')"
+    },
+    {
+      "owner": "native_pause",
+      "kind": "file-input/evidence",
+      "fingerprint": "51cea5a506ba98e1acee122e9205ea1be971c234699e92fd74d04d58c5b908c1",
+      "expression": "path.exists()"
+    },
+    {
+      "owner": "native_pause",
+      "kind": "file-input/evidence",
+      "fingerprint": "cbdb8802343d9250c37c3d87bab6c3bd7d699fa7d48261473a3e7c87faab24f0",
+      "expression": "(self.state / 'rooms' / state['root_room'] / 'state.yaml').read_text()"
+    },
+    {
+      "owner": "observe_advisory_answer",
+      "kind": "file-input/evidence",
+      "fingerprint": "7aca572998e5da7b366122c49ceec7a99656e255846ebc093ee4b755f0c76656",
+      "expression": "copy.exists()"
+    },
+    {
+      "owner": "observe_advisory_answer",
+      "kind": "decision-required",
+      "fingerprint": "a4894fde198221fa9a94daf963df5939a72da67150acf82dd1a3642bbd75c95e",
+      "expression": "Decision('Invalid advisory publication')"
+    },
+    {
+      "owner": "observe_advisory_answer",
+      "kind": "file-input/evidence",
+      "fingerprint": "a7ae351e039359e8db664e6890caa42ee100a2309173621b8a9b7ed5c6ec5817",
+      "expression": "observed.exists()"
+    },
+    {
+      "owner": "observe_advisory_answer",
+      "kind": "file-input/evidence",
+      "fingerprint": "abcf7a3a3b6bc5f0dd500b11b9f24ae1ddc4ed2bd9bf5f488a3aa6c532633118",
+      "expression": "answer_path.exists()"
+    },
+    {
+      "owner": "observe_advisory_answer",
+      "kind": "decision-required",
+      "fingerprint": "be3902130b930751e6cd5df12e47e3837e60dcae78b4f277eec16cd95fddae41",
+      "expression": "Decision('Advisory native proof changed')"
+    },
+    {
+      "owner": "observe_auth",
+      "kind": "decision-required",
+      "fingerprint": "5ac585f45aceefec2e2f26b6aae74b635db91a8626e9d861b5a5f99ecd8e1610",
+      "expression": "Decision('Readonly auth status failed or stop unproven', [ref(process_dir / 'result.json')])"
+    },
+    {
+      "owner": "observe_auth",
+      "kind": "decision-required",
+      "fingerprint": "9a8fd60066395e389d49ea23fc5a4964e5453e07196a2852366445d393742b89",
+      "expression": "Decision('Synthetic auth cannot enter live')"
+    },
+    {
+      "owner": "observe_auth",
+      "kind": "bounded-process/lock",
+      "fingerprint": "ad8840006d0e145228122a063b5e78a4fe994d484fb78b7fefb58c5493befb7d",
+      "expression": "p.communicate(timeout=min(20, self.p['limits']['per_call_seconds']))"
+    },
+    {
+      "owner": "observe_auth",
+      "kind": "file-input/evidence",
+      "fingerprint": "f0b855c7b8ffd03af0cc6a4002011df564aaaf2b0fb6820b7ed835e381712d0f",
+      "expression": "self.account.read_text()"
+    },
+    {
+      "owner": "observe_auth",
+      "kind": "bounded-process/lock",
+      "fingerprint": "fdd91404c877bf981be8091f505ff7490f00b6fc2436c69b3d2eb342d7aaeac8",
+      "expression": "p.communicate(timeout=2)"
+    },
+    {
+      "owner": "owned_register",
+      "kind": "bounded-process/lock",
+      "fingerprint": "5b502896686146029cbacaab85e00822304b9f17a22b38a42fa42822ad5e0fe8",
+      "expression": "process.wait(timeout=2)"
+    },
+    {
+      "owner": "owned_register",
+      "kind": "bounded-process/lock",
+      "fingerprint": "5b502896686146029cbacaab85e00822304b9f17a22b38a42fa42822ad5e0fe8",
+      "expression": "process.wait(timeout=2)"
+    },
+    {
+      "owner": "owned_register",
+      "kind": "decision-required",
+      "fingerprint": "d14f052e55ffa9f678737a5b573d79d30f82888adaf590b6bc18caf2e2c855db",
+      "expression": "Decision('Process registration/descendant stop unproven', [ref(path)])"
+    },
+    {
+      "owner": "phase_turn",
+      "kind": "decision-required",
+      "fingerprint": "2ca59c84cd1ea51d41d6aaa2ce4ab6d47e10e9724aef725c513a071e6e9e424e",
+      "expression": "Decision('Consumed answer native proof changed')"
+    },
+    {
+      "owner": "phase_turn",
+      "kind": "decision-required",
+      "fingerprint": "3dde2c85edaf2a8fdac42cff8f0acd56b3c8da6d110008a2e30f5ecbeafadf67",
+      "expression": "Decision('Ambiguous decision continuation')"
+    },
+    {
+      "owner": "phase_turn",
+      "kind": "file-input/evidence",
+      "fingerprint": "7d76274eecfc482e4d70354bf20392f354035667431570d13c247e261092ed64",
+      "expression": "p.read_text()"
+    },
+    {
+      "owner": "phase_turn",
+      "kind": "file-input/evidence",
+      "fingerprint": "d0c768e8c0259f8479098cf5d4866f9e66c2f21883cd97002d8d712a9025bb60",
+      "expression": "(self.state / 'rooms' / observed['room'] / 'state.yaml').read_text()"
+    },
+    {
+      "owner": "prepare",
+      "kind": "file-input/evidence",
+      "fingerprint": "09c8cffae5545be68f004909433c8ca3634ebcea7cf87833612c20c3cd90b50e",
+      "expression": "scenario.read_text()"
+    },
+    {
+      "owner": "prepare",
+      "kind": "file-input/evidence",
+      "fingerprint": "24bc17c187495eca34270657245e104cf1c8459124315e0100dbb5b4f31fc574",
+      "expression": "(self.out / 'manifest.json').is_file()"
+    },
+    {
+      "owner": "prepare",
+      "kind": "file-input/evidence",
+      "fingerprint": "3ba2b59ceff0743f70ee4ae478a5013ee754c2e606ae219e438fdab319eed6c7",
+      "expression": "account.exists()"
+    },
+    {
+      "owner": "prepare",
+      "kind": "decision-required",
+      "fingerprint": "4163b1d3f600eed0244f631ba21be6c7f129324a332de26e2a23a1b8db8f65ce",
+      "expression": "Decision('Existing output is not the same bound run')"
+    },
+    {
+      "owner": "prepare",
+      "kind": "file-input/evidence",
+      "fingerprint": "6a64860a1b1aebbdff7947a02ac39d177407419241038e7c612787a52e16bb59",
+      "expression": "self.requirements.read_bytes()"
+    },
+    {
+      "owner": "prepare",
+      "kind": "decision-required",
+      "fingerprint": "6ca3262b7a47dab2358566a542830a68a65827ca97752d1733ee66166b950277",
+      "expression": "Decision('Run already active; no duplicate controller')"
+    },
+    {
+      "owner": "prepare",
+      "kind": "file-input/evidence",
+      "fingerprint": "7ca1345a6524041468a06fe5f7684326bc129739601ea4c75b05b25ed9e7e61d",
+      "expression": "self.out.exists()"
+    },
+    {
+      "owner": "prepare",
+      "kind": "bounded-process/lock",
+      "fingerprint": "92a287422ce4a96d5684fe8b99daedd55345da318b075c43d2e7ebafd74e6324",
+      "expression": "fcntl.flock(self.run_lock, fcntl.LOCK_EX | fcntl.LOCK_NB)"
+    },
+    {
+      "owner": "prepare",
+      "kind": "file-input/evidence",
+      "fingerprint": "ba517023b274f32cbf81c7c8b1bd31dcccd2e8480fd924c818fb8526a0861669",
+      "expression": "(self.out / 'manifest.json').read_text()"
+    },
+    {
+      "owner": "prepare",
+      "kind": "file-input/evidence",
+      "fingerprint": "ba517023b274f32cbf81c7c8b1bd31dcccd2e8480fd924c818fb8526a0861669",
+      "expression": "(self.out / 'manifest.json').read_text()"
+    },
+    {
+      "owner": "prepare",
+      "kind": "file-input/evidence",
+      "fingerprint": "e294160c0ce2dfa867faff97bf5f161cf80084fd256b13271abe8131f7b9b9ac",
+      "expression": "fake.exists()"
+    },
+    {
+      "owner": "prepare",
+      "kind": "file-input/evidence",
+      "fingerprint": "e99497f37167d659cfd9b3c7580f645904dd3c7c70fe733f8a92d254f15bfeea",
+      "expression": "fixture.read_text()"
+    },
+    {
+      "owner": "process",
+      "kind": "file-input/evidence",
+      "fingerprint": "06c825236d86e68546f172c2a7364f23dc1d9e7b0b1c7edd30b046f43cb684e5",
+      "expression": "(folder / 'stdout.txt').read_text()"
+    },
+    {
+      "owner": "process",
+      "kind": "file-input/evidence",
+      "fingerprint": "30f4b0be3c55974fd60ea0705159edf6f40c775f1f56bf8afde165956541ba2d",
+      "expression": "(folder / 'stderr.txt').read_text()"
+    },
+    {
+      "owner": "process",
+      "kind": "bounded-process/lock",
+      "fingerprint": "d1ccaa1fc9700cb467a302a41a7eb390e17f062c4aa46b47db5f4dfc779184b5",
+      "expression": "p.wait(timeout=timeout)"
+    },
+    {
+      "owner": "process",
+      "kind": "decision-required",
+      "fingerprint": "efd0f5e08b2887a5b5a36b9bbb6f3d21012d0b1ab2e5878fb0d81e9b1328ca60",
+      "expression": "Decision('Process failed, stderr present or stop unproven', [ref(folder / 'result.json'), ref(folder / 'stderr.txt')])"
+    },
+    {
+      "owner": "publish_advisory",
+      "kind": "file-input/evidence",
+      "fingerprint": "3b87e0bdcbcb557a65c3554fba72103b21d40f4c4a4669973d2879d13a97272f",
+      "expression": "(self.out / 'manifest.json').read_text()"
+    },
+    {
+      "owner": "publish_advisory",
+      "kind": "decision-required",
+      "fingerprint": "5cb0d4279f01376edfa67cbca8d5a70adb4c7af469de5d7f217afb2e9eb68334",
+      "expression": "Decision('Published advisory evidence changed')"
+    },
+    {
+      "owner": "publish_advisory",
+      "kind": "decision-required",
+      "fingerprint": "acf936a18e675e3cf0b52f4b6abbf1849e5e8c634eaa6aa156e457427329fee5",
+      "expression": "Decision('Final-report question lacks native post-acceptance advisory proof')"
+    },
+    {
+      "owner": "publish_advisory",
+      "kind": "file-input/evidence",
+      "fingerprint": "e4a5636a9a3037f5b15b655dff5f4ad4476ea25f408221ab57f49950df77bfa7",
+      "expression": "path.exists()"
+    },
+    {
+      "owner": "publish_decision",
+      "kind": "file-input/evidence",
+      "fingerprint": "1fbf38fd47b15c436b7c489d7553ac5cf2b56d0ff7f720b19d0cf86eb8688930",
+      "expression": "(self.out / 'manifest.json').read_text()"
+    },
+    {
+      "owner": "publish_decision",
+      "kind": "file-input/evidence",
+      "fingerprint": "43ee5d2ebb5e0548265c000664fb374ac1c5993cc320d890d000f6832d735f1e",
+      "expression": "statepath.is_file()"
+    },
+    {
+      "owner": "publish_decision",
+      "kind": "file-input/evidence",
+      "fingerprint": "4e5a94723ae3268edc0cfa80d81cbe4b7814d11149bb8405ecd8482eed8010f7",
+      "expression": "source.read_bytes()"
+    },
+    {
+      "owner": "publish_decision",
+      "kind": "file-input/evidence",
+      "fingerprint": "b13ee68f5609977d9777d241d723d75bd839f12bd1f96d45f906eca4a2f47514",
+      "expression": "path.exists()"
+    },
+    {
+      "owner": "publish_decision",
+      "kind": "decision-required",
+      "fingerprint": "e6d7b9a4ae990188be86a48be9de995df77b279123e2426d309f5396a3db0a33",
+      "expression": "Decision('Decision evidence changed before publication')"
+    },
+    {
+      "owner": "publish_decision",
+      "kind": "file-input/evidence",
+      "fingerprint": "eb20acaf66059b73f057a6bebea13c1c690b377a8b74a98dfb813b50c2f3be42",
+      "expression": "rootpath.read_text()"
+    },
+    {
+      "owner": "read_evidence",
+      "kind": "file-input/evidence",
+      "fingerprint": "009589e415d375649898a32b730482ca91d9acde19e6112dcd60e2cdf5c7b7b4",
+      "expression": "path.is_file()"
+    },
+    {
+      "owner": "read_evidence",
+      "kind": "file-input/evidence",
+      "fingerprint": "b9ebd50317f19908184a1e86d5069d7f4a3d722e0a2bac2bb6a497a3514fdb76",
+      "expression": "path.read_bytes()"
+    },
+    {
+      "owner": "read_ref",
+      "kind": "file-input/evidence",
+      "fingerprint": "cc206deb4f306e2e9c793c22d1dafd270de12d789d1627439cfe36c20dbdc466",
+      "expression": "p.read_text()"
+    },
+    {
+      "owner": "read_state",
+      "kind": "file-input/evidence",
+      "fingerprint": "e49cd85e9a09f48fcdbda9421ccb7f0cc1e0079f96d6e7301147f992a6bea8f3",
+      "expression": "(self.state / 'runtime/host-sessions' / (self.sid + '.yaml')).read_text()"
+    },
+    {
+      "owner": "rework_step",
+      "kind": "decision-required",
+      "fingerprint": "55fb65e63bfc417eee3b277d1bbf82cc09277cd53f3f6cd0647717a1f2dba1ea",
+      "expression": "Decision('Unexpected native rework action; no automatic correction calls')"
+    },
+    {
+      "owner": "rework_step",
+      "kind": "decision-required",
+      "fingerprint": "8aa7bbf3163ff0928e3318171d8b8e79f6c446db2e6b8cbd6205a74c246d126f",
+      "expression": "Decision('Native decision/stop pending')"
+    },
+    {
+      "owner": "run_oracle",
+      "kind": "decision-required",
+      "fingerprint": "03c4a15f208a7a57a9ea0c717faf72fa1ffd673d06eed49b3db9b42ef1204450",
+      "expression": "Decision('Existing oracle evidence changed')"
+    },
+    {
+      "owner": "run_oracle",
+      "kind": "decision-required",
+      "fingerprint": "04e965250c5ae734d67145b527985919f6f240bf7f3ea09fb49f1f28d5e2a01e",
+      "expression": "Decision('Existing public oracle receipt changed')"
+    },
+    {
+      "owner": "run_oracle",
+      "kind": "file-input/evidence",
+      "fingerprint": "0951465d44c12e30c3599c8beaf259b5683e7ca0fdeecd3f46b5ccdef45f73dd",
+      "expression": "ready.read_text()"
+    },
+    {
+      "owner": "run_oracle",
+      "kind": "file-input/evidence",
+      "fingerprint": "1e19b38f260da950335f07faae3dbfc14df52ed31d0a1ccdd27ef69ec7c28038",
+      "expression": "receipt.exists()"
+    },
+    {
+      "owner": "run_oracle",
+      "kind": "decision-required",
+      "fingerprint": "2a509964038d6e7afb7c61f8c4641c2e3133c86ee0402993db0490bf5bbde54d",
+      "expression": "Decision('Oracle source drift after execution', [ref(self.oracle)])"
+    },
+    {
+      "owner": "run_oracle",
+      "kind": "decision-required",
+      "fingerprint": "380f642c5742f4f2b9902672c0a88e8ffc2bc5d5f3b0c80c41c4a0135682adf0",
+      "expression": "Decision('Oracle ready binding changed')"
+    },
+    {
+      "owner": "run_oracle",
+      "kind": "decision-required",
+      "fingerprint": "742dd21b8985a6771a48c6f256a84f242c0c6b0112f35e28cacea48032e23703",
+      "expression": "Decision('Oracle source drift before execution', [ref(self.oracle)])"
+    },
+    {
+      "owner": "run_oracle",
+      "kind": "file-input/evidence",
+      "fingerprint": "834c021a2d55b4783ee004e3907f88a917294dde5d0c149ea807c1f360ec68e4",
+      "expression": "ready.exists()"
+    },
+    {
+      "owner": "run_oracle",
+      "kind": "decision-required",
+      "fingerprint": "9ba26c6381baca5f61ba468b7dadae43fcbdd29f26ecc0002dc3aeaa3c13640e",
+      "expression": "Decision('Unbound oracle result')"
+    },
+    {
+      "owner": "run_oracle",
+      "kind": "file-input/evidence",
+      "fingerprint": "a2a8b8c50b5b73c7ca7ca03503254ae6a16e4dbf37429607ecc566f1fd827313",
+      "expression": "receipt.read_text()"
+    },
+    {
+      "owner": "run_oracle",
+      "kind": "decision-required",
+      "fingerprint": "c63a9a5ecd506ab320fb946a1f5a5cdecb8edd4b4cd047e2a2a2ba4f7f982536",
+      "expression": "Decision('Missing actual worker Write receipt')"
+    },
+    {
+      "owner": "run_oracle",
+      "kind": "file-input/evidence",
+      "fingerprint": "d04d0f5705d9d24eb5b6d3eb0e7bbef1f3be997e243371e7d64ec4b4972224ae",
+      "expression": "stdout.read_text()"
+    },
+    {
+      "owner": "run_oracle",
+      "kind": "file-input/evidence",
+      "fingerprint": "d1f783e1eba9d946bd12ef82885b8a2cb0be2d18cacb58cb57c7b64f7b33089a",
+      "expression": "target.is_file()"
+    },
+    {
+      "owner": "run_oracle",
+      "kind": "file-input/evidence",
+      "fingerprint": "ee44c1de00fcc54a110c97ec04d9dac7bbd5dbf755d2a79d26a678fb7e309426",
+      "expression": "stdout.exists()"
+    },
+    {
+      "owner": "sha",
+      "kind": "file-input/evidence",
+      "fingerprint": "c9695435763ff83bf7992b2a3c1338f2407d5a7bead61aa457f8e6abbd24b249",
+      "expression": "Path(p).read_bytes()"
+    },
+    {
+      "owner": "write",
+      "kind": "file-input/evidence",
+      "fingerprint": "0a73377e4779d73c86682fbe87bb684f8e28f0a70b4b343814b12d63380db579",
+      "expression": "Path(os.environ['KJ_BRIDGE_CONFIG']).read_text()"
+    },
+    {
+      "owner": "write",
+      "kind": "file-input/evidence",
+      "fingerprint": "a7c0257a8887177d03712b090ec96f8bb053583a3199701fc1f14dcb136c32ad",
+      "expression": "path.exists()"
+    },
+    {
+      "owner": "write",
+      "kind": "file-input/evidence",
+      "fingerprint": "a8d086d2f2893d301d0d302b1b9b039e42e92e113d81e9692f3e31a700d611a7",
+      "expression": "target.exists()"
+    }
+  ]
+}

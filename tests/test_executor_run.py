@@ -36,7 +36,8 @@ def verify_synthetic(out,result,count):
     assert result['synthetic'] is True and result['remaining_owned_pids']==[]
     assert result['counter']['run']==count and result['counter']['pending']==[]
     counters=rows(out.parent/'counter.jsonl')
-    assert len(counters)==1+2*count
+    assert len(counters)==1+2*count+sum(r['kind']=='continuation' for r in counters)
+    assert all(set(r)=={'version','seq','prev_sha256','record_sha256','kind','goal_id','run_id','attempt_id','policy_sha256','source_refs','utc'} for r in counters)
     assert counters[0]['kind']=='baseline' and counters[0]['source_refs']==[]
     assert sum(r['kind']=='reserve' for r in counters)==sum(r['kind']=='outcome' for r in counters)==count
     assert {r['attempt_id'] for r in counters if r['kind']=='reserve'}=={r['attempt_id'] for r in counters if r['kind']=='outcome'}
@@ -47,7 +48,10 @@ def verify_synthetic(out,result,count):
     assert all(row['policy_sha256']==approved['approval']['policy_sha256'] for row in counters if row['kind']=='reserve')
     native=json.loads(next((out/'control').glob('native-policy-*.json')).read_text())
     assert native['limits']['max_dispatches']==approved['budget']['per_run_sessions']
-    assert all(actor['adapter']['timeout_seconds']==approved['limits']['per_call_seconds'] for actor in native['actors'])
+    workers=[actor for actor in native['actors'] if actor['roles']!=['user']]
+    assert len(workers)==3 and all(actor['adapter']['timeout_seconds']==approved['limits']['per_call_seconds'] for actor in workers)
+    users=[actor for actor in native['actors'] if actor['roles']==['user']]
+    assert native['user_authority'] is True and len(users)==1 and users[0]['peer']=='executor-inbox' and users[0]['tools']==[] and 'adapter' not in users[0]
     assert fake!=Path(BINARY) and sha(fake)==config['dry_run_binary_sha256'] and sha(fake)!=CHECKSUM
     for command in (out/'private-provider-capture').glob('*/command.json'):
         c=json.loads(command.read_text());assert c['original'][0]==BINARY and c['executed'][3]==str(fake) and c['dry_run'] is True
@@ -139,6 +143,8 @@ def test_live_history_rejected_before_auth_with_counter_unchanged(tmp_path,kind)
 def test_finish_failures_continue_safe_cleanup_and_return_decision(tmp_path,monkeypatch,capsys,fault):
     from executor import run
     obj=run.Execution.__new__(run.Execution);obj.out=tmp_path/'run';obj.out.mkdir();obj.prepared=True;obj.synthetic=True;obj.commands=[];obj.identity={'sha256':'a'*64};obj.run_lock=None
+    obj.binding={'test_author':True};obj.sid='finalization-fixture';obj.state=obj.out/'state';obj.p={'limits':{'overall_seconds':1800}}
+    (obj.out/'manifest.json').write_text(json.dumps({'started_utc':run.datetime.now(run.timezone.utc).isoformat()}))
     registries=[]
     for name in ['first','second']:
         folder=obj.out/name;folder.mkdir();path=folder/'own-process-groups.jsonl';path.write_text(json.dumps({'event':'created','owner':name,'group':10000,'birth':'test-author-no-real-process','token':name})+'\n');registries.append(path)
