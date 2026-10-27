@@ -380,3 +380,5 @@ single-team case only: the prompt contained repair guidance and the lead supplie
 literal answer assertions. It does not isolate contract-only efficacy or prove
 an independently computed worker answer. Offline fixtures and fresh subprocess
 CLI checks establish mechanics only, not model judgment or project-wide acceptance.
+
+수용 이후의 사용자 질문은 권고로 기록되며 goal 상태·수용 결과를 바꾸지 않는다.

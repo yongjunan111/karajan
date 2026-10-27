@@ -1191,10 +1191,14 @@ def escalate(rid, by, note, tid=None):
             details={'target':'user','repeat_count':item['repeat_count']}
             if 'repeat_of' in item:details['repeat_of']=item['repeat_of']
         org.setdefault('decisions',[]).append(item)
-        org['status']='needs_'+target
+        advisory=target=='user' and org['status']=='accepted'
+        if advisory:
+            item.update(advisory=True,post_acceptance=True)
+            details.update(advisory=True,post_acceptance=True)
+        else:org['status']='needs_'+target
         event=_event(rid,root,'decision_required',by,note,team=tid,refs=[target],details=details)
         item.update(event_id=event['id'],at=event['at']);_save(rid,root)
-        if target=='user' and _user_authority(org['policy']):
+        if target=='user' and not advisory and _user_authority(org['policy']):
             org['pending_question']=event['id'];_save(rid,root)
         return {'status':org['status'],'decision':item}
 
