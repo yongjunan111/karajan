@@ -130,12 +130,6 @@
     },
     {
       "owner": "execute",
-      "kind": "file-input/evidence",
-      "fingerprint": "02a210002f017dd2f5011291fa3aa77042a74dfd94bf30ca23f2c1e42ef9912b",
-      "expression": "(self.task / '.validation/receipt.json').read_text()"
-    },
-    {
-      "owner": "execute",
       "kind": "decision-required",
       "fingerprint": "1c701b8ea894906ef0a292850e85470a7cda6f419f7a6c5c146f80650f02171c",
       "expression": "Decision('Current CTO code/oracle receipt Read proof missing', [ref(self.out / 'provider-ledger.jsonl'), ref(receipt)])"
@@ -155,8 +149,8 @@
     {
       "owner": "execute",
       "kind": "decision-required",
-      "fingerprint": "5f6ee9db90be05bed37b8bac4e4142a63d6e9d94ffbf6ddb04a6c952f79b00e5",
-      "expression": "Decision('Native final acceptance missing/stale')"
+      "fingerprint": "5ea71c0a3176faeb4b57b69b2fae55d09119a16c9482534bb554657d8db7e9d2",
+      "expression": "Decision('Final report turn was not observed')"
     },
     {
       "owner": "execute",
@@ -185,12 +179,6 @@
     {
       "owner": "execute",
       "kind": "decision-required",
-      "fingerprint": "e37178ef6a7f5931e9497dd0edb465a61259f2ce642c05fba4170c52520a08bd",
-      "expression": "Decision('Existing acceptance evidence changed')"
-    },
-    {
-      "owner": "execute",
-      "kind": "decision-required",
       "fingerprint": "e3cf22cc6a9918ed6853467b6ddc7dc718273a2adc022e2e885078359dca2242",
       "expression": "Decision('Native decision/stop pending')"
     },
@@ -209,12 +197,6 @@
     {
       "owner": "execute",
       "kind": "decision-required",
-      "fingerprint": "f3b90a20380d296d3ff6f800d824eb07b32955724edd9b0fceacb176dbabaf7e",
-      "expression": "Decision('Existing acceptance is not current')"
-    },
-    {
-      "owner": "execute",
-      "kind": "decision-required",
       "fingerprint": "f411c688080dd87d65ac7472c8f2a789f79d81de2ce7b2f28c6985a6ed1f0363",
       "expression": "Decision('Prepared native state has no matching session')"
     },
@@ -223,6 +205,36 @@
       "kind": "decision-required",
       "fingerprint": "fd5ab7358a14349f343ba69d33d392495b8c83becfc3caf00975cd0105298e3c",
       "expression": "Decision('Unexpected native action; no automatic correction calls')"
+    },
+    {
+      "owner": "final_native_result",
+      "kind": "decision-required",
+      "fingerprint": "21c5e9ab9846cf953ce697efb3319a98e175f0dd356a0b3aac81472c2ede47a0",
+      "expression": "Decision('Current oracle acceptance evidence missing or stale')"
+    },
+    {
+      "owner": "final_native_result",
+      "kind": "file-input/evidence",
+      "fingerprint": "7d9defec1b89a2520611a5c7bb557dbe39e830ae882d4c3dc5967db448939c53",
+      "expression": "(self.out / 'native-final-report.json').exists()"
+    },
+    {
+      "owner": "final_native_result",
+      "kind": "decision-required",
+      "fingerprint": "8863d7c9846bed0cba095e3e15e8d5588813eaff9633abb053b2e531331163a0",
+      "expression": "Decision('Current CTO code/oracle receipt Read proof missing')"
+    },
+    {
+      "owner": "final_native_result",
+      "kind": "decision-required",
+      "fingerprint": "98118fa430cc4f9d6747d32436e36f075b13b2946884f48d10219381b29c6a97",
+      "expression": "Decision('Native final acceptance missing/stale')"
+    },
+    {
+      "owner": "final_native_result",
+      "kind": "file-input/evidence",
+      "fingerprint": "e1dddf0705277137a4aba20b955e456ef13604b2298aa5cb9f71e9cff73132ad",
+      "expression": "(self.task / '.validation/receipt.json').read_text()"
     },
     {
       "owner": "finish",
@@ -703,6 +715,42 @@
       "kind": "file-input/evidence",
       "fingerprint": "c9695435763ff83bf7992b2a3c1338f2407d5a7bead61aa457f8e6abbd24b249",
       "expression": "Path(p).read_bytes()"
+    },
+    {
+      "owner": "terminal_report_observation",
+      "kind": "decision-required",
+      "fingerprint": "600b589159afe995d665c33c27cb6742cb609e1dd15d854cef282bbe0012dbb2",
+      "expression": "Decision('Terminal report outcome missing, unsafe or uncertain')"
+    },
+    {
+      "owner": "terminal_report_observation",
+      "kind": "decision-required",
+      "fingerprint": "97b23d70f0633b75adb633ef6c47dabf732d34e76d64c9a994a60e6684109c81",
+      "expression": "Decision('Terminal provider completion or reservation unproven')"
+    },
+    {
+      "owner": "terminal_report_observation",
+      "kind": "decision-required",
+      "fingerprint": "aa45245c5e1fbae5673f40bd4dde63900bdc6094fccda55908b9cf6652858402",
+      "expression": "Decision('Terminal provider failure or descendant stop unproven')"
+    },
+    {
+      "owner": "terminal_report_observation",
+      "kind": "file-input/evidence",
+      "fingerprint": "ab1756b9b6b49ebda51eccf74d8d0369de8151f3a185a3eb281744167e014d10",
+      "expression": "path.exists()"
+    },
+    {
+      "owner": "terminal_report_observation",
+      "kind": "decision-required",
+      "fingerprint": "f48ea9884b3476d73cd4699be9e6bf9d987a2e5604ebad420b0d3e46353ed14e",
+      "expression": "Decision('Ambiguous rejected terminal application')"
+    },
+    {
+      "owner": "terminal_report_observation",
+      "kind": "decision-required",
+      "fingerprint": "f6704f62d4d08f0bf2b85c0b259cfa4c00e87d01258954e22d44a1eb48c03ac3",
+      "expression": "Decision('Terminal observation changed')"
     },
     {
       "owner": "write",

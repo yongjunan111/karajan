@@ -116,7 +116,7 @@ class Execution:
         validate_slug(self.request['request_id'],'request_id')
         if not isinstance(self.request['goal'],str) or not self.request['goal'].strip() or not isinstance(self.request['acceptance'],list) or not self.request['acceptance'] or any(not isinstance(x,str) or not x for x in self.request['acceptance']):raise ValueError('Explicit goal/acceptance required')
         self.sid=self.request['request_id'];self.case=self.request.get('dry_run_case','normal')
-        if self.case not in ('normal','rework','provider-error','oracle-error','missing-receipt','stderr-error','rework-success','rework-repeat','rework-outside','planning-question','inspection-question','inspection-missing-read','report-question') or not self.synthetic and 'dry_run_case' in self.request:raise ValueError('Synthetic request cannot enter live')
+        if self.case not in ('normal','rework','provider-error','oracle-error','missing-receipt','stderr-error','rework-success','rework-repeat','rework-outside','planning-question','inspection-question','inspection-missing-read','report-question','terminal-rejected','terminal-provider-error','terminal-denial','terminal-tool-failure') or not self.synthetic and 'dry_run_case' in self.request:raise ValueError('Synthetic request cannot enter live')
         self.requirements=Path(self.request['requirements_file']).resolve();self.requirements.read_bytes()
         approved_oracle=reference(self.p['validation']['oracle'],'oracle')
         self.oracle=Path(approved_oracle['path']).resolve()
@@ -241,7 +241,7 @@ class Execution:
         policy=self.control/('native-policy-'+uuid.uuid4().hex+'.json');save(policy,native);self.native_policy=policy
         with (self.out/'config-bindings.jsonl').open('a') as f:f.write(json.dumps({'bridge':ref(config),'native_policy':ref(policy)})+'\n');f.flush();os.fsync(f.fileno())
 
-    def cli(self,args):
+    def cli(self,args,*,terminal_report=False):
         if time.monotonic()-self.started>=self.p['limits']['overall_seconds']:raise Decision('Overall policy deadline')
         if source()['sha256']!=self.identity['sha256'] or ref(self.policy_path)!=self.binding['policy']:raise Decision('Source or signed policy changed')
         env={**os.environ,'KARAJAN_STATE_ROOT':str(self.state),'PYTHONDONTWRITEBYTECODE':'1','DISABLE_AUTOUPDATER':'1','DISABLE_UPDATES':'1','KJ_BRIDGE_CONFIG':str(self.config),'PYTHONPATH':os.pathsep.join([str(ROOT/'executor/bridge'),str(Path(yaml.__file__).resolve().parents[1])])}
@@ -250,7 +250,17 @@ class Execution:
         # startup did not install the exact bridge; never fall through to live Popen.
         guard="import sys,subprocess,runpy;from pathlib import Path;entry=Path(sys.argv[1]).resolve();assert subprocess.Popen.__name__=='Protected' and Path(subprocess.Popen.__init__.__code__.co_filename).resolve()==entry.parent/'executor/bridge/provider_bridge_core.py','Expected bridge not installed';sys.path.insert(0,str(entry.parent));from executor.run import install_continuation_writer;install_continuation_writer(subprocess.Popen);sys.argv=sys.argv[1:];runpy.run_path(str(entry),run_name='__main__')"
         argv=[self.python,'-B','-c',guard,str(ROOT/'orchctl'),*args];self.commands.append({'argv':argv,'public_entrypoint':str(ROOT/'orchctl'),'execution':'fresh-process-public-cli-with-startup-assertion','evidence':str(folder)})
-        return self.process(argv,folder,cwd=self.task,env=env,timeout=max(.1,self.p['limits']['overall_seconds']-(time.monotonic()-self.started)))
+        try:return self.process(argv,folder,cwd=self.task,env=env,timeout=max(.1,self.p['limits']['overall_seconds']-(time.monotonic()-self.started)))
+        except Decision:
+            expected=['host','step',self.sid,'--turn','cto-final-report','--by','wire-cto','--allow-live']
+            if not terminal_report or args!=expected:raise
+            result=json.loads(read_evidence(ref(folder/'result.json')));stderr=read_evidence(ref(folder/'stderr.txt'));stdout=read_evidence(ref(folder/'stdout.txt')).decode()
+            if type(result.get('exit')) is not int or result['exit']!=2 or result.get('stopped') is not True or result.get('timed_out') is not False or stderr:raise
+            turn=self.read_state()['turns'].get('cto-final-report');decoded=yaml.safe_load(stdout)
+            if not isinstance(turn,dict) or turn.get('state')!='rejected' or not isinstance(decoded,dict) or any(decoded.get(k)!=turn.get(k) for k in ['id','attempt_id','actor','scope','state']):raise
+            observation=self.terminal_report_observation(turn)
+            save(folder/'terminal-application-observation.json',{'classification':'native application rejected; provider/lifecycle verified','process_result':ref(folder/'result.json'),'stdout':ref(folder/'stdout.txt'),'stderr':ref(folder/'stderr.txt'),'terminal':observation})
+            return stdout
 
     def read_state(self):
         return yaml.safe_load((self.state/'runtime/host-sessions'/(self.sid+'.yaml')).read_text())
@@ -325,6 +335,39 @@ class Execution:
             review=self.rework_step('lead-rework-review-'+str(cycle),'review',team)
         return review
 
+    def terminal_report_observation(self,turn,*,record=True):
+        """Final presentation application is optional; execution safety is not."""
+        if not isinstance(turn,dict) or turn.get('id')!='cto-final-report' or turn.get('actor')!='wire-cto' or turn.get('scope')!='cto' or turn.get('team') is not None or turn.get('state') not in ('applied','rejected') or turn.get('stop_unproven') or turn.get('budget_exhaustion'):raise Decision('Terminal report outcome missing, unsafe or uncertain')
+        for name,previous in self.read_state().get('turns',{}).items():
+            if name!='cto-final-report':require_completed(previous)
+        observation=turn.get('adapter_observation') or {};descendants=observation.get('descendants') or {}
+        if observation.get('status')!='success' or type(observation.get('exit_code')) is not int or observation['exit_code']!=0 or observation.get('attempt_id')!=turn.get('attempt_id') or observation.get('timed_out') or observation.get('stop_unproven') or descendants.get('observed') is not True or descendants.get('remaining')!=[] or descendants.get('final_sample')!='ok':raise Decision('Terminal provider failure or descendant stop unproven')
+        if turn['state']=='applied':require_completed(turn)
+        elif turn.get('result') is not None or not isinstance(turn.get('rejection'),dict) or turn['rejection'].get('attempt_id')!=turn['attempt_id']:raise Decision('Ambiguous rejected terminal application')
+        ledger=self.ledger();starts=[r for r in ledger if r['event']=='start' and r['attempt']==turn['attempt_id']];ends=[r for r in ledger if r['event']=='finish' and r['attempt']==turn['attempt_id']]
+        if len(starts)!=1 or len(ends)!=1 or ends[0].get('success') is not True or ends[0].get('stopped') is not True or self.budgets.snapshot()['pending']:raise Decision('Terminal provider completion or reservation unproven')
+        proposal=turn.get('proposal') or turn.get('public_proposal') or {};value={'turn':'cto-final-report','state':turn['state'],'error':turn.get('error'),'attempt_id':turn['attempt_id'],'action':proposal.get('action'),'application_required_for_acceptance':False,'provider_finish':ends[0],'native_adapter_observation':observation,'rejection':turn.get('rejection')}
+        if record:
+            folder=self.out/'terminal-observations';folder.mkdir(exist_ok=True);path=folder/(turn['attempt_id']+'.json')
+            if path.exists():
+                if read_ref(ref(path))!=value:raise Decision('Terminal observation changed')
+            else:save(path,value)
+        return value
+
+    def final_native_result(self,state,turn,*,existing=False,record=True):
+        terminal=self.terminal_report_observation(turn,record=record)
+        if self.advisory_terminal(turn):self.publish_advisory(turn)
+        receipt=ready_receipt(self.task,self.out)
+        if not receipt:raise Decision('Current oracle acceptance evidence missing or stale')
+        self.oracle_summary=json.loads((self.task/'.validation/receipt.json').read_text());ledger=self.ledger();evaluation=state['turns'].get(self.phase_turn('cto-evaluate'));require_completed(evaluation)
+        if not any(r.get('event')=='review-read' and r.get('attempt')==evaluation['attempt_id'] and r.get('phase')=='cto-evaluate' and r.get('artifact_sha256')==receipt['candidate_sha256'] and r.get('oracle_receipt_sha256')==receipt['sha256'] for r in ledger):raise Decision('Current CTO code/oracle receipt Read proof missing')
+        report=yaml.safe_load(self.cli(['org','report',state['root_room']]))
+        if report.get('accepted') is not True or report.get('evidence_current') is not True or report.get('issues'):raise Decision('Native final acceptance missing/stale')
+        if record and not (self.out/'native-final-report.json').exists():save(self.out/'native-final-report.json',report)
+        result={'status':'DRY_RUN_ACCEPTED' if self.synthetic else 'ACCEPTED','accepted':True,'oracle':self.oracle_summary,'terminal_turn_state':terminal['state'],'terminal_action':terminal['action'],'terminal_error':terminal['error'],'terminal_observation':terminal,'advisories':getattr(self,'advisory_refs',[])}
+        if existing:result['existing']=True
+        return result
+
     def execute(self):
         self.prepare()
         waiting=self.consume_inbox()
@@ -334,19 +377,10 @@ class Execution:
         if receipt:self.oracle_summary=json.loads((self.task/'.validation/receipt.json').read_text())
         statepath=self.state/'runtime/host-sessions'/(self.sid+'.yaml')
         terminal=self.phase_turn('cto-final-report')
-        if statepath.exists() and self.read_state().get('turns',{}).get(terminal,{}).get('state')=='applied' and (self.read_state()['turns'][terminal].get('proposal',{}).get('action')=='report' or self.advisory_terminal(self.read_state()['turns'][terminal])):
+        if statepath.exists() and terminal in self.read_state().get('turns',{}):
             bindings=[json.loads(x) for x in (self.out/'config-bindings.jsonl').read_text().splitlines() if x];bound=bindings[-1];read_ref(bound['bridge']);self.config=Path(bound['bridge']['path'])
             state=self.read_state()
-            for turn in state['turns'].values():require_completed(turn)
-            receipt=ready_receipt(self.task,self.out)
-            if not receipt:raise Decision('Existing acceptance evidence changed')
-            self.oracle_summary=json.loads((self.task/'.validation/receipt.json').read_text())
-            report=yaml.safe_load(self.cli(['org','report',state['root_room']]))
-            terminal_turn=state['turns'][terminal]
-            if self.advisory_terminal(terminal_turn):self.publish_advisory(terminal_turn)
-            rows=self.ledger()
-            if report.get('accepted') is not True or report.get('evidence_current') is not True or report.get('issues') or not any(r.get('event')=='review-read' and r.get('attempt')==state['turns'][self.phase_turn('cto-evaluate')]['attempt_id'] and r.get('artifact_sha256')==receipt['candidate_sha256'] and r.get('oracle_receipt_sha256')==receipt['sha256'] for r in rows):raise Decision('Existing acceptance is not current')
-            return {'status':'DRY_RUN_ACCEPTED' if self.synthetic else 'ACCEPTED','accepted':True,'existing':True,'oracle':self.oracle_summary,'terminal_turn_state':terminal_turn['state'],'terminal_action':terminal_turn['proposal']['action'],'advisories':getattr(self,'advisory_refs',[])}
+            return self.final_native_result(state,state['turns'][terminal],existing=True)
         self.observe_auth();self.configure()
         if not statepath.exists():
             if list(self.state.iterdir()):raise Decision('Prepared native state has no matching session')
@@ -368,12 +402,12 @@ class Execution:
                 team,assigned=next(iter(report['teams'].items()))
                 if assigned['lead']!=actor:raise Decision('Native lead differs from D1 profile')
             if turn not in state.get('turns',{}):
-                self.check_budget();self.cli(['host','step',self.sid,'--turn',turn,'--by',actor,*(['--team',team] if actor=='wire-lead' else []),'--allow-live'])
-            actual=self.read_state()['turns'].get(turn);require_completed(actual);self.ledger()
+                self.check_budget();self.cli(['host','step',self.sid,'--turn',turn,'--by',actor,*(['--team',team] if actor=='wire-lead' else []),'--allow-live'],terminal_report=phase=='cto-final-report')
+            actual=self.read_state()['turns'].get(turn)
+            if phase=='cto-final-report':return self.final_native_result(self.read_state(),actual)
+            require_completed(actual);self.ledger()
             proposal=actual['proposal']
-            if proposal['action']!=action:
-                if phase=='cto-final-report' and self.advisory_terminal(actual):self.publish_advisory(actual)
-                else:raise Decision('Unexpected native action; no automatic correction calls')
+            if proposal['action']!=action:raise Decision('Unexpected native action; no automatic correction calls')
             if action=='review' and proposal['arguments'].get('accept') is False:
                 self.member_rework(actual,team)
             if action=='evaluate' and proposal['arguments'].get('rework_team'):
@@ -384,9 +418,7 @@ class Execution:
             if phase=='cto-evaluate':
                 rows=self.ledger();receipt=self.task/'.validation/receipt.json'
                 if not any(r.get('event')=='review-read' and r.get('phase')=='cto-evaluate' and r.get('attempt')==actual['attempt_id'] and r.get('artifact_sha256')==sha(self.task/'summarize.py') and r.get('oracle_receipt_sha256')==sha(receipt) for r in rows):raise Decision('Current CTO code/oracle receipt Read proof missing',[ref(self.out/'provider-ledger.jsonl'),ref(receipt)])
-        state=self.read_state();report=yaml.safe_load(self.cli(['org','report',state['root_room']]))
-        if report.get('accepted') is not True or report.get('evidence_current') is not True or report.get('issues'):raise Decision('Native final acceptance missing/stale')
-        save(self.out/'native-final-report.json',report);return {'status':'DRY_RUN_ACCEPTED' if self.synthetic else 'ACCEPTED','accepted':True,'oracle':self.oracle_summary,'terminal_turn_state':actual['state'],'terminal_action':actual['proposal']['action'],'advisories':getattr(self,'advisory_refs',[])}
+        raise Decision('Final report turn was not observed')
 
     def native_pause(self):
         path=self.state/'runtime/host-sessions'/(self.sid+'.yaml')

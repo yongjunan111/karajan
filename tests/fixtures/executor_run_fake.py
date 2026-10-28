@@ -7,13 +7,15 @@ args=sys.argv[1:]
 if args[-2:]==['auth','status']:
     print(json.dumps({'loggedIn':True,'authMethod':'claude.ai','subscriptionType':'max','apiProvider':'firstParty','test_author':True,'email':'synthetic-not-an-account@example.invalid','accountUuid':uuid.uuid4().hex}));sys.exit(0)
 prompt=sys.stdin.read();envelope=json.loads(prompt[prompt.index('{'):]);order=envelope['work_order'];attempt=envelope['attempt_id']
+if CASE=='terminal-provider-error' and Path(order['cwd']).name=='cto-final-report':sys.stderr.write('synthetic terminal provider failure\n');sys.exit(1)
 if CASE=='provider-error':sys.stderr.write('synthetic provider failure\n');sys.exit(1)
 settings=json.loads(Path(args[args.index('--settings')+1]).read_text());session=args[args.index('--session-id')+1];model=args[args.index('--model')+1]
-def hook(kind,tool=None,path=None,content=None,ident=None):
+def hook(kind,tool=None,path=None,content=None,ident=None,error=None):
     event={'hook_event_name':kind,'session_id':session,'cwd':order['cwd'],'model':model}
     if tool:
         event.update(tool_name=tool,tool_use_id=ident,tool_input={'file_path':str(path)})
         if content is not None:event['tool_input']['content']=content
+    if error is not None:event['error']=error
     command=settings['hooks'][kind][0]['hooks'][0]['command']
     p=subprocess.run(shlex.split(command),input=json.dumps(event),capture_output=True,text=True)
     if p.returncode or p.stderr:sys.stderr.write('synthetic actual hook failed: '+p.stdout+p.stderr);sys.exit(1)
@@ -26,6 +28,9 @@ def write(path,content):
 def digest(value):return hashlib.sha256(json.dumps(value,sort_keys=True,ensure_ascii=False).encode()).hexdigest()
 hook('SessionStart')
 protocol=order.get('host_protocol')
+if Path(order['cwd']).name=='cto-final-report' and CASE=='terminal-denial':hook('PreToolUse','Read',Path(protocol['project_cwd'])/'undeclared-terminal-input.txt',ident='terminal-denied')
+if Path(order['cwd']).name=='cto-final-report' and CASE=='terminal-tool-failure':
+    for i in range(3):hook('PostToolUseFailure','Read',order['runtime_inputs']['readable_inputs'][0]['path'],ident='terminal-failure-'+str(i),error='SYNTHETIC terminal Read failure')
 for index,row in enumerate(order['runtime_inputs']['readable_inputs']):
     if (CASE=='missing-receipt' and Path(order['cwd']).name=='cto-evaluate' or CASE=='inspection-missing-read' and Path(order['cwd']).name.startswith('cto-evaluate-answer-')) and row['path'].endswith('.validation/receipt.json'):continue
     read(row['path'],index)
@@ -62,7 +67,9 @@ else:
         action='review';hid=next(iter(protocol['member_inspection_contexts']));accept=CASE not in ('rework','rework-repeat') and (not CASE.startswith('rework-') or turn.startswith('lead-rework-review-'));arguments={'handoff':hid,'accept':accept,'inspection':inspection(protocol['member_inspection_contexts'][hid],accept)}
     elif turn=='lead-submit':action='submit';arguments={'inspection':inspection(protocol['team_inspection_context'])}
     elif logical=='cto-evaluate':action='evaluate';arguments={'inspection':inspection(protocol['goal_inspection_context'])}
-    elif logical=='cto-final-report':action='report'
+    elif logical=='cto-final-report':
+        action='report'
+        if CASE=='terminal-rejected':arguments={'unexpected':'Test-author safely rejected presentation'}
     else:raise RuntimeError('Unsupported test-author turn: '+turn)
     decision={'attempt_id':attempt,'action':action,'arguments':arguments,'note':'Test-author synthetic judgment, not model quality'}
     write(Path(order['cwd'])/'decision.json',json.dumps(decision));artifacts=['decision.json']
