@@ -92,7 +92,7 @@ Final local verification on 2026-09-16:
 | Real isolated tmux smoke | 12 checks passed, including exec failure/dead-pane retry |
 | Python compile check | Passed |
 | `git diff --check` | Clean |
-| Original checkout | Still clean at baseline `f7c80d8` |
+| Original checkout | Still clean at the pre-publication baseline of 2026-09-16 |
 
 The real tmux test first exposed a gap hidden by mocks: `display-message` can
 return success with empty output for a vanished target. The fixed presence

@@ -19,28 +19,38 @@ This V1 approve gate adds role-enforcement evidence at approve time for
 
 For a `delegate_required` handoff to pass approve, all of the following must hold:
 
-1. `handoff.to` is not `cto` and `resolution.completed_by` is not `cto`. CTO is
-   reviewer, not delegate owner or completer.
+1. Neither `handoff.to` nor `resolution.completed_by` is a peer of type
+   `reviewer` in `peer_registry.yaml`. The gate checks the peer type, not the
+   name `cto`: a reviewer such as the CTO is not delegate owner or completer.
 2. The assignee peer in `peer_registry.yaml` has `team-lead` in its
    `capabilities` list. `team-lead` is a *capability*, not a peer type.
 3. `execution.child_handoffs` has at least one entry with `status: completed`
-   (V1 ledger gate, preserved). This is worker evidence, not a plan artifact.
+   (V1 ledger gate, preserved), and each completed entry has non-empty
+   `owned_files` and `evidence`. This is worker evidence, not a plan artifact.
 4. An adversarial review markdown artifact exists at
-   `.orchestrator/runtime/adversarial-reviews/<handoff-id>/<UTC-iso-ts>.md`
-   matching all five strict conditions:
+   `<state-root>/runtime/adversarial-reviews/<handoff-id>/<UTC-iso-ts>.md`
+   matching all of these strict conditions:
    - frontmatter `handoff_id` equals the current handoff id
    - frontmatter `verdict` equals exactly `ship-as-is` (no other value passes)
    - frontmatter `review_target_completed_at` equals exactly
      `timestamps.completed_at` of the handoff (primary freshness check)
+   - frontmatter `review_target_evidence_revision` equals the handoff's
+     `resolution.evidence_revision` (`handoff complete` sets 1,
+     `handoff supplement-evidence` adds 1)
    - artifact filesystem `st_mtime` must be strictly greater than the handoff's
      `timestamps.completed_at` (UTC; rework-2 hardening — stale or equal mtime
      fails the gate; the helper always writes with a fresh mtime satisfying this)
-   - frontmatter `reviewer` is not the assignee and not the completer
+   - frontmatter `reviewer` is a peer in `peer_registry.yaml` and is not the
+     assignee and not the completer
    - the file path is under
-     `.orchestrator/runtime/adversarial-reviews/<handoff-id>/`
+     `<state-root>/runtime/adversarial-reviews/<handoff-id>/`
 
 If any condition fails, the gate prints a structured `missing: ...` message
 naming the violation and exits 1.
+
+Team handoffs created by `orchctl org` are `delegate_required` too, but they are
+approved through `orchctl org evaluate`; there the CTO's recorded whole-goal
+inspection replaces the artifact in condition 4.
 
 ## Artifact format
 
@@ -50,7 +60,8 @@ Markdown with YAML frontmatter:
 ---
 findings_count: <non-negative integer>
 handoff_id: <handoff-id>
-review_target_completed_at: <UTC iso timestamp copied from handoff timestamps.completed_at>
+review_target_completed_at: '<UTC iso timestamp copied from handoff timestamps.completed_at>'
+review_target_evidence_revision: <integer copied from handoff resolution.evidence_revision>
 reviewer: <reviewer-peer-id>
 verdict: ship-as-is | needs-fix | reject
 ---
@@ -69,8 +80,9 @@ orchctl handoff add-adversarial-review <handoff-id> \
 ```
 
 The helper validates that the handoff exists and has a `timestamps.completed_at`,
-copies that value into the frontmatter, and writes atomically under
-`.orchestrator/runtime/adversarial-reviews/<handoff-id>/<UTC-now-ts>.md`.
+copies that value and `resolution.evidence_revision` into the frontmatter, and
+writes atomically under
+`<state-root>/runtime/adversarial-reviews/<handoff-id>/<UTC-now-ts>.md`.
 
 ## Role boundaries (enforced by this gate)
 
@@ -107,11 +119,11 @@ defended against by this gate.
 
 ### Filesystem permissions tampering
 
-If an attacker has write access to `.orchestrator/runtime/adversarial-reviews/`,
+If an attacker has write access to `<state-root>/runtime/adversarial-reviews/`,
 they can create or overwrite any artifact with arbitrary frontmatter. The gate
 reads and validates file contents, but cannot detect content that was written by
 a privileged attacker who bypassed the helper. Filesystem permissions on the
-`.orchestrator/` tree are the ultimate authority; the gate is only as strong as
+`<state-root>/` tree are the ultimate authority; the gate is only as strong as
 the OS-level access control enforcing who can write to that directory.
 
 ### `peer_registry.yaml` tampering
@@ -121,14 +133,14 @@ The gate validates that the artifact's `reviewer` field exists in
 unauthorized actor modifies `peer_registry.yaml` directly — adding a fake peer
 with `team-lead` capability, or inserting a `team-lead` capability onto an
 existing peer — the gate is defeated. The integrity of `peer_registry.yaml`
-itself is upstream of this gate and is enforced by repository access control and
-git history, not by the gate logic.
+itself is upstream of this gate and depends on filesystem access control on the
+state root (the live registry is not tracked in git), not on the gate logic.
 
 ### Reviewer-as-approver collusion
 
 The gate enforces `reviewer != assignee` and `reviewer != completer`, but does
 NOT enforce `reviewer != the peer invoking orchctl handoff approve` (the
-`--by` argument). An adversarial reviewer who also holds `team-lead` capability
+`--by` argument). An adversarial reviewer whose peer type is `reviewer`
 can write a `ship-as-is` artifact for a handoff they reviewed and then call
 `handoff approve --by <themselves>` to approve it. The approve command's
 `_enforce_review_authority` check independently limits who can call approve, but
@@ -141,8 +153,9 @@ capability-gating is deferred to a future gate version.
 Between the gate's read of the artifact file and the actual write of the
 approved state to the handoff YAML, an attacker with filesystem write access
 could mutate the artifact (e.g., change `verdict` from `needs-fix` back to
-`ship-as-is` after a failed gate run, then retry). The gate does not hold a
-file lock or re-verify the artifact after writing state. Defending against this
+`ship-as-is` after a failed gate run, then retry). The gate holds only the
+cooperative state-root lock, which direct filesystem writers ignore, and does
+not re-verify the artifact after writing state. Defending against this
 race is out of scope for V1; it requires either file locking across the gate
 or a cryptographic commitment scheme.
 

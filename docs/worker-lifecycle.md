@@ -32,7 +32,7 @@ tmux/Claude/Codex subprocesses.
 
 The orchestrator should not treat every delegated task the same way. Some tasks are short-lived and should be handled by an ephemeral subagent. Others benefit from a persistent tmux-backed worker with deeper project context. This document defines the lifecycle rules for worker execution so the orchestrator can make that decision consistently.
 
-The current reference deployment runs on an always-on host with Telegram as the operator channel, tmux as the runtime, and Claude Code as the worker. That setup is supported as the first real deployment. The lifecycle rules below describe worker execution policy without making that one transport/runtime/worker stack the core product identity.
+The author's reference deployment (README, "Example setup") runs on an always-on host with Telegram as the operator channel, tmux as the runtime, and Claude Code as the worker. That setup is supported as the first real deployment. The lifecycle rules below describe worker execution policy without making that one transport/runtime/worker stack the core product identity.
 
 ---
 
@@ -136,7 +136,7 @@ Markdown can hold the human-readable summary, but authoritative worker metadata 
 - report blockers early
 
 ### Communication style
-- user-facing reports may remain in Korean
+- user-facing reports may use the operator's language
 - peer-to-peer communication should optimize for compactness and precision
 - English or a compact protocol format is preferred between sessions
 
@@ -158,6 +158,9 @@ The following fields should eventually exist in authoritative worker state such 
 - `lease_until`
 - `last_active_at`
 - `archive_summary`
+
+Runtime session YAML already has fields for all of these except `program_id`,
+`worktree` and `archive_summary`.
 
 This document defines the lifecycle policy. The exact schema can evolve in later versions of the toolkit.
 

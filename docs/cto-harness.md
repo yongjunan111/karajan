@@ -1,384 +1,211 @@
-# CTO execution harness — leaf and hierarchical control
+# CTO execution harness: task, org and host
 
-Read [기획서](기획서.md) and [요구사항 정의서](요구사항정의서.md) first. `org` now connects scoped CTO → judgment team lead → small member control over existing rooms/handoffs. The leaf commands below remain appropriate for simple work. Host agents own goal interpretation, proposals and judgment; the control layer enforces contracts, authority, current artifacts and budgets. Offline mechanics do not prove real model quality.
+This guide explains how to run work through Karajan's command line:
 
-`dot` interprets the user request, decomposes it when necessary, selects capabilities,
-and decides whether design/review is warranted. A request YAML is dot's output,
-not a questionnaire the human must fill in. The harness does not autonomously
-invent goals, teams or acceptance criteria. It persists the contract, selects
-eligible peers, delegates via a small adapter seam, collects results, checks
-artifacts, enforces review/rework and produces an evidence report.
+- **Single task** (`orchctl task`): one contract, one worker and one independent reviewer, with file-based evidence checks and rework. Use it for simple work.
+- **Hierarchical control** (`orchctl org`): a CTO, team leads and small members working on linked rooms and handoffs, with allocation review, member and team inspection, CTO evaluation and rework.
+- **Host model protocol** (`orchctl host`): the same `org` actions, proposed by models one bounded turn at a time and applied by the core.
+- **CLI worker adapter**: Claude Code CLI or Codex CLI as a subprocess, behind explicit opt-in and identity and version gates.
 
-Project-wide design and acceptance follow [KJ-GATE-001](요구사항정의서.md#project-first-acceptance). Leaf/host commands and offline examples below are implementation evidence for their stated scope; they do not establish the full cross-team allocation/reallocation and linked-Room workflow. The complete functioning workflow is the first gate before cost/speed/quality superiority comparisons.
+Read the [기획서](기획서.md) (product purpose and role responsibilities) and the [요구사항 정의서](요구사항정의서.md) (requirements and their status) first. Project-wide design and acceptance follow [KJ-GATE-001](요구사항정의서.md#project-first-acceptance). The commands below are implementation evidence for their own scope; they do not establish the full cross-team allocation, reallocation and linked-Room workflow, which is the first gate before any cost, speed or quality comparison. Offline mechanics show control and verification, not model quality.
 
-## Input and setup
+## Roles, inputs and identities
 
-Use an external `KARAJAN_STATE_ROOT`, `orchctl init` and registered worker/reviewer
-peers. `examples/cto/request.yaml` and `policy.yaml` show the complete input.
-Replace cwd with an existing absolute directory. Required fields are request_id,
-message, cwd, acceptance_criteria, validation and evidence_checks. Checks use
-relative artifact paths and `contains`/`sha256` assertions, with 1-based criterion
-and validation indexes covering every required item. Optional fields are
-capabilities, constraints, non_goals, open_questions, risk and judgment.
+- The host agent, meaning the agent or operator that receives the user's request and calls `orchctl`, writes the inputs below; the user does not fill in a form. For `task` it writes the contract and decides the capabilities and whether design judgment is needed; for `org` the CTO writes the goal plan; for `host` the host agent gives a natural-language request and the CTO model writes the plan. Agents own interpretation, proposals and judgment. Karajan never invents goals, teams or acceptance criteria: it stores the contract, selects eligible peers, calls adapters, checks the actual artifacts, enforces review, rework, authority and budgets, and reports the evidence.
+- Every actor is a registered peer (`peer add`) and is listed in a policy file, and both must allow it: a peer whose registry status is not `available`, or that has `available: false` in the policy, is not selected. `available` and `remaining_minutes` are operator-supplied snapshots, not live presence, quota or subscription balance; refresh them before preparing work.
+- Selection follows capabilities and policy order. A `model` label in a policy is metadata and never ranks peers.
+- `--by` names the acting peer. Karajan checks that peer's role and scope but trusts the ID; it is not an authentication system.
+- IDs of requests, teams, tasks, turns and peers use lowercase letters, digits and hyphens, 1 to 64 characters, with no leading or trailing hyphen. Child handoff IDs are built from their parents' IDs and must fit the same limit, so keep IDs short.
+- The examples use the peer IDs `dot` (CTO), `dot-reviewer` (independent reviewer), `implementer`, `dev-lead`, `design-lead`, `dev-member` and `design-member`. They are example IDs; use your own.
 
-Policy lists peers in preferred order with capability sets, explicit availability,
-remaining_minutes and limits. Model labels are metadata, never quality rankings.
-Sol/Astra/Claude may be configured as replaceable choices. Both policy and registry
-must allow a peer. These are operator/runtime-supplied snapshots, not live presence
-or subscription discovery. The caller must refresh allowance before preparation.
-
-A fixed strict policy may set `user_authority: true` and explicitly register a user actor to enable native user-answer resume; absent/false keeps the existing refusal, and options policies retain user authority.
-User answers close the referenced pending question without resetting budgets or accepting quality (`quality_decision: not_performed`).
-
-## Command flow
+Run every command from the checkout root, with a state root outside the checkout, as in the [quickstart](quickstart.md):
 
 ```sh
-export KARAJAN_STATE_ROOT=/absolute/external/state
-python orchctl init
-# Register peers matching policy.yaml, then dot writes the concrete request.
-python orchctl task prepare --request request.yaml --policy policy.yaml
-python orchctl handoff brief task-sample-impl
-python orchctl task execute task-sample-impl                  # disabled: returns 2
-python orchctl task execute task-sample-impl --adapter adapter.yaml
-python orchctl task report task-sample-impl                   # collect/inspect result
-python orchctl task verify task-sample-impl --by dot-reviewer  # independent checks
-python orchctl handoff approve task-sample-impl --by dot-reviewer --note 'Inspected evidence'
-python orchctl task report task-sample-impl                   # accepted + fresh evidence
+export KARAJAN_STATE_ROOT="$HOME/.karajan/state"
+.venv/bin/python orchctl init
+.venv/bin/python orchctl peer add implementer --type worker --capabilities implement,test
+.venv/bin/python orchctl peer add dot-reviewer --type reviewer --capabilities review,design
 ```
 
-Preparation never dispatches. Same ID/input returns existing state; changed input
-is rejected. Unresolved questions/availability return `needs_user` without a room.
-Simple tasks use one implementation worker and dot's independent reviewer role.
-High risk/deep judgment selects a design-capable peer and blocks the room. Dot
-gets/records the design decision with existing room memory/log commands, then
-explicitly clears the blocker. Automatic design calls are intentionally absent.
+## Single task flow
 
-`execute` defaults to disabled. An explicitly enabled offline-fixture config is available for local tests.
-The offline fixture adapter writes new fixture files without overwriting existing files, calls no process/network/model, and labels output as fake. A separate CLI adapter is implemented with Codex as the current default and Claude selectable. This provider default is not an organizational-role policy. The live CLI adapter implements `WorkerAdapter.execute(work_order, attempt_id) -> result`.
-No provider credentials were configured and no model invocation was performed. `model` metadata does not change the existing Claude reference launcher.
+`examples/cto/request.yaml` and `examples/cto/policy.yaml` are complete inputs; replace `cwd` with an existing absolute directory. (`orchctl task run` is a separate path for the tmux reference runtime: it creates a room and a handoff and dispatches them in one step; see `orchctl task run --help`. The flow below does not use it.)
 
-Result contract: status=`success`, integer exit_code=0, matching attempt_id,
-relative artifacts list, summary. Work order includes peer, cwd, handoff ID and
-full task contract. The adapter owns execution; the harness owns state/evidence.
-A returned result is untrusted. `verify` reads actual artifacts, checks assertions,
-records SHA-256/size and current contract hash, then uses existing completion API
-to record indexed coverage. Approval requires designated independent verification
-and reruns file checks; modified artifacts/contracts invalidate previous proof.
-Arbitrary command execution is not part of this verifier. Additional validator
-kinds need a deliberate implementation; unsupported room criteria stop verification.
+- **Request.** Required: `request_id`, `message`, `cwd`, `acceptance_criteria`, `validation` and `evidence_checks`. Optional: `capabilities`, `constraints`, `non_goals`, `open_questions`, `risk` (`low` or `high`) and `judgment` (`true` or `false`). Each evidence check names a relative artifact `path`, asserts `contains` (non-empty text) or `sha256` (64 lowercase hex characters), and points to 1-based `criterion` and `validation` indexes. Together the checks must cover every criterion and every validation step.
+- **Policy.** `limits` (`max_dispatches` and `max_minutes` at least 1, `max_reworks` at least 0) and `workers` in order of preference, each with `peer`, `capabilities` and explicit `available` and `remaining_minutes`. A worker is eligible only if its `remaining_minutes` is at least `max_minutes`.
+
+```sh
+.venv/bin/python orchctl task prepare --request request.yaml --policy policy.yaml
+.venv/bin/python orchctl handoff brief task-sample-impl
+.venv/bin/python orchctl task execute task-sample-impl                    # disabled adapter: exit 2, nothing recorded
+.venv/bin/python orchctl task execute task-sample-impl --adapter adapter.yaml   # add --allow-live for kind: cli
+.venv/bin/python orchctl task report task-sample-impl
+.venv/bin/python orchctl task verify task-sample-impl --by dot-reviewer
+.venv/bin/python orchctl handoff approve task-sample-impl --by dot-reviewer --note 'Inspected evidence'
+.venv/bin/python orchctl task report task-sample-impl                     # accepted: true, evidence_current: true
+```
+
+- `task prepare` creates room `task-<request_id>` and handoff `task-<request_id>-impl`; it never dispatches. The same input again returns `existing`, and changed input under the same `request_id` is refused. Open questions, or no eligible worker (`worker` or `specialist` peer with the requested capabilities) or independent reviewer (a `reviewer` peer with `review`, not the worker), return `needs_user` with exit code 2 and create no room.
+- With `risk: high` or `judgment: true`, a peer with the `design` capability is also required, and the room gets a blocker that stops `task execute`. Record the design decision (`log append`, `room memory`), then clear it with `room memory ROOM --clear-blocker`. Karajan never calls a designer itself.
+- **Adapters.** `kind: disabled`, the default, changes nothing and consumes no budget. `kind: offline-fixture` with `enabled: true` (`examples/cto/adapter-offline.yaml`) writes the listed files, refuses to overwrite existing ones, starts no process, uses no network or model, and labels its result as not a model. `kind: cli` runs a [CLI worker](#cli-worker-adapter).
+- An adapter implements `WorkerAdapter.execute(work_order, attempt_id)` (`lib/cto_runtime.py`). The work order carries the handoff ID, peer, `cwd`, full task contract and remaining time. The returned result is untrusted: `task verify` accepts only a result with `status: success`, integer `exit_code: 0`, the same `attempt_id` and an `artifacts` list of relative paths, and then checks the files themselves.
+- `task verify`, by the designated reviewer only, reads the actual artifacts, checks every assertion, records each file's SHA-256 and size with the current contract hash, and records completion with indexed coverage. It runs no commands and judges nothing beyond these assertions. If the room has its own acceptance criteria (`room contract`), verification stops, because file checks cannot cover them.
+- `handoff approve` runs the checks again; a changed artifact or contract since verification blocks approval until `task verify` runs again. The worker can neither verify nor approve its own work.
 
 ## Rework and resume
 
 ```sh
-python orchctl handoff request-changes HANDOFF --by dot-reviewer \
-  --note 'Reason' --must-address 'Concrete missing requirement'
-python orchctl handoff rework HANDOFF --by dot-reviewer
-python orchctl task report HANDOFF     # find recorded child ID
-python orchctl task checks CHILD --by dot-reviewer --checks revised-checks.yaml
-python orchctl task execute CHILD --adapter revised-adapter.yaml
-python orchctl task verify CHILD --by dot-reviewer
-python orchctl handoff approve CHILD --by dot-reviewer --note 'Feedback checked'
-python orchctl task report CHILD
+.venv/bin/python orchctl handoff request-changes task-sample-impl --by dot-reviewer --note 'Reason' --must-address 'Concrete missing requirement'
+.venv/bin/python orchctl handoff rework task-sample-impl --by dot-reviewer
+.venv/bin/python orchctl task report task-sample-impl                  # rework_children: [task-sample-impl-rework-1]
+.venv/bin/python orchctl task checks task-sample-impl-rework-1 --by dot-reviewer --checks revised-checks.yaml
+.venv/bin/python orchctl task execute task-sample-impl-rework-1 --adapter revised-adapter.yaml
+.venv/bin/python orchctl task verify task-sample-impl-rework-1 --by dot-reviewer
+.venv/bin/python orchctl handoff approve task-sample-impl-rework-1 --by dot-reviewer --note 'Feedback checked'
 ```
 
-Revised checks must cover every must_address index in addition to original criteria.
-Rework resets invocation/verification records and preserves limits/count lineage.
-A source gets only one child; repeated requests stop and point to that child.
-`report` includes runtime result/failure, verification, evidence freshness, approval,
-limits, consumed executions, rework lineage, blockers and needs_decision.
-Dot can use this structured report to explain this leaf work order to the human. For multiple teams use `org report`, which aggregates current integration evidence (KJ-005/KJ-010).
-
-The harness reserves `started` under the existing state transaction before calling
-an adapter. Repeating execute returns the recorded invocation and never calls the
-worker again, including failed/uncertain starts. Report/review are read/decision
-paths, not implicit re-execution. Unknown starts and worker failures require a
-CTO/user decision; there is no automatic retry of side effects. Reference dispatch
-also refuses a task with a recorded adapter invocation, preventing mixed-runtime
-replay. An operator must confirm a stopped invocation before adding recovery logic;
-this increment deliberately does not implement a blanket reset switch.
-
-`max_dispatches` counts reserved allocations (failure consumes a slot), inherited
-along rework lineage. `max_minutes` is a preparation-to-allocation deadline; it does
-not cancel an already running worker. `max_reworks` bounds reviewed rework depth.
-Budget exhaustion stops before execution. Billing, quota discovery, forced process
-cancellation, multi-team scheduling/merge and live model benchmarking are absent.
-Existing tasks without a CTO policy retain prior behavior.
-
-## Offline evidence
-
-`tests/test_cto.py` and `tests/test_cto_runtime.py` cover contract preparation,
-selection, questions/design stop, independent proof, forged completion, omitted
-artifacts, failed assertions, post-verification mutation, worker crash/nonzero exit,
-uncertain/duplicate resume, cross-runtime replay, budget and review refusal/rework.
-The workspace `evidence/run_harness.py` runs the real CLI through disabled stop,
-fake execution, duplicate resume, pre-verification refusal, verification, review
-changes, revised work, approval and final report. It creates a fresh external state
-directory for each run, retains CLI exit/output and verified file hashes, and makes
-zero model calls. This demonstrates control/verification, not model intelligence.
-
-## Live CLI adapter (implemented; not live-tested)
-
-CLI 워커 어댑터는 `/bin/ps` 관측으로 후손 종료를 확인하며, 관측 불가 시 결과를 성공으로 반환하지 않고 `stop_unproven`으로 보존한다.
-모든 WorkerAdapter 결과는 `descendants` 관측 계약을 포함해야 하며, 프로세스를 만들지 않는 어댑터는 `coverage: no subprocess spawned`로 선언한다.
-`descendants.observed: true`는 후손 집합이 완전히 결정됐다는 뜻이다. ps 표본이면 `final_sample: ok`, 프로세스를 만들지 않은 동기 어댑터면 `final_sample: not_applicable`, `seen: 0`, `stopped: []`, `remaining: []`로 선언하며 ps 관측을 주장하지 않는다.
-표본 관측은 세션을 분리한 뒤 부모가 다음 표본 전에 종료된 후손을 놓칠 수 있다(`sampled; setsid-before-sample gap`).
-Live 체크리스트: bridge의 `GroupRegistry`를 두 번째 감독자로 확인해야 하며, 제품의 표본 관측만으로 전체 프로세스 소유권을 보장했다고 판정하지 않는다.
-
-Installed CLI help was checked with `codex-cli 0.150.1` and Claude Code `2.1.288`.
-`examples/cto/adapter-cli.yaml` defaults to disabled and provider=codex. A deliberate
-one-invocation opt-in uses an enabled copy of that config plus:
-
-```sh
-python orchctl task execute HANDOFF --adapter enabled-cli.yaml --allow-live
-```
-
-No auth files are read by Karajan. The CLIs handle their existing login/authentication.
-Codex uses `exec`, ephemeral execution, workspace-write sandbox, ignore-user-config
-(auth still uses the CLI's normal auth store), JSONL logs and schema-constrained final
-output. Claude uses print/JSON/schema, no session persistence, transient acceptEdits,
-permission-prompts=none, no browser and an explicit max_budget_usd. Default Claude
-permission prompts are denied; optional allowed_tools can permit specific tool
-patterns for that invocation. No bypass or persistent permission changes are made.
-Models are optional explicit names. There is no automatic provider/model fallback.
-
-The adapter sends the structured contract via stdin (no shell interpolation),
-collects local stdout/stderr/work-order paths and parsed result/test evidence, and
-uses the existing at-most-once invocation ledger. Exit failure, malformed output,
-wrong attempt, reported failing tests and timeout are recorded as failures without
-retry. Timeout is the smaller of configured 1..3600 seconds and remaining CTO
-wall-clock allowance. On timeout it terminates then kills the CLI process group.
-Unknown starts retain the existing conservative resume/decision behavior.
-
-Codex help exposes no confirmed dollar-cap option: the harness enforces time and
-allocation counts, not a monetary ceiling. Supplying max_budget_usd for Codex is
-rejected rather than implying enforcement. Claude requires a positive configured
-max_budget_usd and passes the CLI flag; actual subscription billing semantics are
-not verified. Existing login availability and provider behavior require a separately
-authorized live check. Worker-reported test results remain claims until independent
-artifact assertions/review verify their relevant outcomes. Mock subprocess tests
-exercise both CLI protocols end-to-end without models or auth access.
-
-
-## Evidence limits and public room records
-
-Current fixture/CLI mock tests verify leaf execution, evidence checks, refusal and
-rework behavior. They do not prove the hierarchical acceptance scenario in the
-requirements. Team-internal accept/rework and CTO formal approve are distinct;
-`reviewer` peer type alone does not implement the team-lead evaluation loop.
-
-This leaf path alone does not maintain the full team/overall trajectory. The
-hierarchical control section below describes existing linked root/team events;
-Room records are an original mandatory product requirement. Their project-wide
-coverage, including allocation meetings, accurate and clear reallocation,
-independent confirmation of conflict resolution by affected leads, and conditional
-follow-up requests when unresolved, is
-judged against [KJ-AC-008](요구사항정의서.md#project-first-acceptance). Raw CLI
-stdout/stderr are runtime diagnostics, not public minutes or private reasoning
-content. Public events link instructions, observations, artifacts, checks and
-brief decision reasons to the relevant contracts/attempts/Rooms.
+- The designated reviewer supplies revised checks with `task checks` before `task execute`: checks can change only while the handoff is open and has no recorded attempt. They must cover every criterion and validation step again, plus every `must_address` item through a 1-based `must_address` index on a check.
+- A source handoff gets one rework child; a second `handoff rework` is refused, and `task report` lists the child. The child starts without an attempt or verification and inherits the limits and the dispatch count. `max_reworks` bounds the rework depth.
+- Each `task execute` records an attempt as `started` and reserves a dispatch before calling the adapter. Running it again returns the recorded attempt and never calls the worker again, also after a failure or an interrupted start. A failed or uncertain attempt shows `needs_decision: true` in `task report`. There is no reset command and no automatic retry; the CTO or user decides what happens next, for example a new request with a new `request_id`.
+- `max_dispatches` counts reserved attempts, failures included. `max_minutes` counts from preparation; the CLI adapter also limits each call to the remaining time, but other adapters are not stopped by it. An exhausted limit stops `task execute` before any worker starts. tmux `handoff dispatch-plan` and `handoff dispatch` refuse a prepared task that has a recorded attempt or an exhausted budget. Handoffs without a task policy, such as those made with `handoff create`, have none of these limits.
+- `task report` shows the attempt with its result or failure, verification and whether the evidence is still current, review, limits, dispatches used, rework lineage, blockers and `needs_decision`. For a goal with teams, use `org report`.
 
 ## Hierarchical control
 
-Dot writes a root goal YAML (`description`, `acceptance_criteria`, `validation`, `cwd`, `request_id`, `teams`, `integration_checks`). Each team includes `id`, its concrete contract, explicit nonempty `scope` and `owned_files`, `covers_goal`, capability requirements and optional `depends_on` / `max_dispatches`. The goal includes an explicit `interfaces` list (empty when none); each shared interface identifies `name`, responsible `owner` team, `consumers` and public `contract`. Consumers declare their owner dependency. Every root criterion needs a current artifact assertion (`contains`, `sha256`, or cross-team `equals: {team, path}`). Dependencies must be acyclic.
+`orchctl org` runs a goal through a CTO, team leads and small members. Handoffs it creates change only through `org` and `host` commands; direct handoff lifecycle, `task` and dispatch commands refuse them.
 
-Policy has `actors` and `limits`. Each actor explicitly supplies `peer`, roles (`cto`, `lead`, `member`), `tier` (`judgment` or `small`), capabilities, availability, remaining_minutes and optional member adapter configuration. Existing registered peers must also be available. A lead must have `team-lead`; CTO must have official reviewer authority. Limits are positive `max_dispatches`, `max_minutes` and nonnegative `max_member_reworks`, `max_team_reworks`. Role selection is capability-based, not a model brand ranking. These allowance snapshots require operator refresh; they are not live subscription discovery.
+- **Goal (the CTO's plan).** `request_id`, `description`, `acceptance_criteria`, `validation`, `cwd`, `teams`, `interfaces` and `integration_checks`, plus optional `constraints`, `non_goals` and `invariants`, which are copied into every team and member contract. Each team has an `id`, its own `description`, `acceptance_criteria` and `validation`, a non-empty `scope` and `owned_files`, `covers_goal` (goal criterion indexes), `capabilities`, and optional `depends_on` and `max_dispatches`. Each interface has a `name`, an `owner` team, `consumers` (other teams, each listing the owner in `depends_on`) and a `contract`; write `interfaces: []` when there are none. Each integration check names a `criterion`, a `team` and a `path` that team owns, and asserts `contains`, `sha256` or `equals: {team, path}`. Every goal criterion needs a covering team and an integration check, and dependencies must be acyclic.
+- **Policy.** `actors` and `limits`; `examples/host/policy.yaml` is a complete example. Each actor has `peer`, `roles` (`cto`, `lead`, `member`), `tier` (`judgment` or `small`), `capabilities`, `available`, `remaining_minutes` and an `adapter` config, used by `org execute` for members and by `host step` for the CTO and leads. The CTO is a `judgment` actor registered as a `reviewer`; leads are `judgment` actors registered as `worker`s with the `team-lead` capability; members are `small` actors registered as `worker`s. Limits by default are `max_dispatches` and `max_minutes` (at least 1) and `max_member_reworks` and `max_team_reworks` (at least 0); see [Policy modes](#policy-modes).
 
 ```sh
-python orchctl org prepare --file goal.yaml --policy organization.yaml --by dot
-python orchctl org brief goal-demo dev --by dev-lead
-# Every lead independently reviews the allocation and actual other-team scopes.
-python orchctl org allocation-review goal-demo dev --by dev-lead --file dev-allocation-review.yaml --note 'Observed scope, ownership, interfaces and dependencies'
-python orchctl org allocation-review goal-demo design --by design-lead --file design-allocation-review.yaml --note 'Observed scope, ownership, interfaces and dependencies'
-# Only when a lead reported a conflict: CTO supplies changed contracts linked to its ID.
-python orchctl org reallocate goal-demo --by dot --file reallocation.yaml --note 'Correct ownership and boundary for reported conflict'
-# Each lead confirms the new allocation version before any member delegation.
-python orchctl org delegate goal-demo dev --by dev-lead --file children.yaml
-python orchctl org execute CHILD --by dev-lead
-python orchctl org inspect-member CHILD --by dev-lead
-# Lead authors observations/findings against the returned current context.
-python orchctl org review CHILD --by dev-lead --inspection inspection.yaml --reject --note 'Concrete defect'
-# A corrected child spec names rework_of: CHILD; same input resumes it.
-python orchctl org delegate goal-demo dev --by dev-lead --file corrected-children.yaml
-python orchctl org execute SUCCESSOR --by dev-lead
-python orchctl org inspect-member SUCCESSOR --by dev-lead
-python orchctl org review SUCCESSOR --by dev-lead --inspection corrected-inspection.yaml --accept --note 'Actual assertions inspected'
-python orchctl org inspect-team goal-demo dev --by dev-lead
-python orchctl org submit goal-demo dev --by dev-lead --inspection team-inspection.yaml --note 'Current combined output independently checked'
-# After other teams submit, CTO can refuse a specific team even if local checks passed.
-python orchctl org inspect-goal goal-demo --by dot
-# CTO authors a targeted negative receipt against the current goal context.
-python orchctl org evaluate goal-demo --by dot --inspection goal-rework-inspection.yaml --rework-team design --note 'Interface mismatch'
-python orchctl org rework-team goal-demo design --by dot
-# Team lead delegates fresh children, evaluates and submits the new team handoff.
-python orchctl org inspect-goal goal-demo --by dot
-# CTO authors a fresh positive receipt after corrected team submission.
-python orchctl org evaluate goal-demo --by dot --inspection goal-accept-inspection.yaml --note 'Current integration assertions and judgment accepted'
-python orchctl org report goal-demo
-python orchctl org escalate goal-demo --team dev --by dev-lead --note 'Need CTO judgment'
-python orchctl org resume goal-demo --by dot --note 'Recorded CTO decision'
-# CTO escalation without --team records needs_user; no automatic resume is provided.
+.venv/bin/python orchctl peer add dot --type reviewer --capabilities review
+.venv/bin/python orchctl peer add dev-lead --type worker --capabilities team-lead,dev
+.venv/bin/python orchctl peer add dev-member --type worker --capabilities dev   # design-lead and design-member likewise
+.venv/bin/python orchctl org prepare --file goal.yaml --policy organization.yaml --by dot
+.venv/bin/python orchctl org brief goal-demo dev --by dev-lead
+.venv/bin/python orchctl org allocation-review goal-demo dev --by dev-lead --file dev-allocation-review.yaml --note 'Observed scope, ownership, interfaces and dependencies'
+# Only after a reported conflict: the CTO reallocates, then every lead reviews the new version.
+.venv/bin/python orchctl org reallocate goal-demo --by dot --file reallocation.yaml --note 'Correct ownership for the reported conflict'
+.venv/bin/python orchctl org delegate goal-demo dev --by dev-lead --file children.yaml
+.venv/bin/python orchctl org execute CHILD --by dev-lead                  # add --allow-live for a CLI adapter
+.venv/bin/python orchctl org inspect-member CHILD --by dev-lead
+.venv/bin/python orchctl org review CHILD --by dev-lead --inspection inspection.yaml --accept --note 'Actual assertions inspected'   # or --reject
+.venv/bin/python orchctl org inspect-team goal-demo dev --by dev-lead
+.venv/bin/python orchctl org submit goal-demo dev --by dev-lead --inspection team-inspection.yaml --note 'Combined output checked'
+.venv/bin/python orchctl org inspect-goal goal-demo --by dot
+.venv/bin/python orchctl org evaluate goal-demo --by dot --inspection goal-inspection.yaml --note 'Integration accepted'   # or --rework-team design
+.venv/bin/python orchctl org rework-team goal-demo design --by dot     # after a refusal that targets design
+.venv/bin/python orchctl org report goal-demo
 ```
 
-Allocation reviews bind `version`, `allocation_sha256`, `outcome` (`accept` or `conflict`), `checks` and `conflicts`. Each check names an actual team and its `team_sha256`, with public observations for `scope`, `ownership`, `interfaces` and `dependencies`; every actual team must be compared. A conflict names `id`, affected `teams`, observed `evidence` and `requested_change`. Core supplies reviewer identity/time and links the receipt in the overall/team Rooms. Missing, stale, incomplete, self-assigned or conflicting acceptance is blocked. Public observations are authored evidence, not a semantic-quality guarantee.
+- `org prepare` creates goal room `goal-<request_id>`, team room `goal-<request_id>-<team>` for each team and one team-lead handoff per team. Leads and members are the first eligible actors in policy order. Preparation and delegation call no model, and the same input returns `existing`.
+- **Allocation review.** Before any delegation, every lead reviews the whole versioned allocation, using `allocation.version`, `allocation.sha256` and `allocation.team_digest_bindings` from `org brief`. The receipt has `version`, `allocation_sha256`, `outcome` (`accept` or `conflict`), `checks` with one entry per team (`team`, `team_sha256` and public observations of `scope`, `ownership`, `interfaces` and `dependencies`) and `conflicts` (each with `id`, affected `teams` including the reviewer's own, `evidence` and `requested_change`). Core adds the reviewer and time and links the receipt in the goal and team rooms. A missing, stale, partial or conflicting review, or overlapping team files, blocks delegation.
+- **Reallocation.** The CTO's proposal names the current `allocation_sha256`, `resolves` (exactly the recorded conflict IDs, listed in `org report` under `allocation.unresolved_conflicts`), `changes` (full contracts of the changed teams: `team`, `description`, `acceptance_criteria`, `validation`, `scope`, `owned_files`, `covers_goal` and `depends_on`) and the resulting `interfaces` and `integration_checks`. It creates a new allocation version and successor handoffs for the changed teams, keeps the old version, receipts, budgets and work records, and requires every lead to review the new version. It works only before any member is delegated; a change to work in progress must be escalated. A lead may report a remaining conflict again; no number of requests, and no silence, counts as agreement.
+- **Members.** `children.yaml` is a list of member contracts: `id`, contract fields, `capabilities`, `covers_team` and `covers_validation` (team criterion and validation indexes), `evidence_checks` as in a task (covering the member's own criteria and validation) and an optional `rework_of`. Check paths declare the member's owned outputs; they must lie inside the team's `owned_files` (the lead's host contract lists exactly these paths) and must not overlap another active member's. Reading an input grants no ownership of it. `org delegate` prints the member handoff IDs (`<team handoff>-<id>`). Each member handoff runs through its own actor's adapter, at most once.
+- **Member review.** The assigned lead, never the member, inspects with `org inspect-member` and writes an inspection receipt (format below). Acceptance needs a finished successful attempt, passing current assertions, passing checks and no findings; rejection needs at least one finding. For rework the lead delegates a corrected contract with `rework_of: <rejected handoff>`, whose evidence checks assign `must_address` indexes covering every requested change (with a single requested change and no assignment, the first check covers it). The same input again returns the same successor. The refusal stays bound to the artifact version it inspected: if that artifact changes before the successor is created, delegation is refused.
+- **Team submission.** `org submit` needs a separate team inspection (`scope: team`) of the combined output shown by `org inspect-team`: every team criterion and validation step through the accepted members that cover it, plus a `composition` check of the combined outputs, interfaces, reports and risks. If the combined output fails before submission, the lead can run `org revise-composition ROOM TEAM --by LEAD --inspection FILE --note ...` with a rework team inspection whose findings name failed requirements. It creates a successor team contract, keeps earlier member decisions as history and counts as a team rework.
+- **CTO evaluation.** `org evaluate` needs the CTO's goal inspection (`scope: goal`) from `org inspect-goal`, covering every goal criterion and validation step, every team and the integration. Acceptance also runs the integration checks again; they read only artifacts in accepted team evidence. It then formally approves every team handoff on the strength of this recorded inspection; no approval document is generated. (A `delegate_required` handoff outside `org` still needs its adversarial review artifact; see the [approve gate policy](policy-delegate-required-approve-gate.md).) With `--rework-team TEAM`, the findings must cite that team's evidence and failed requirements, and `org rework-team` creates the team's successor handoff, for which the lead delegates fresh members. Acceptance inside a team never counts as acceptance of the whole goal.
+- **Escalation.** `org escalate ROOM --team TEAM --by LEAD --note ...` pauses the goal for the CTO (`needs_cto`), and `org resume ROOM --by CTO --note ...` continues it; a `strict` policy also needs `--answer-to EVENT_ID`, the question's `event_id` printed by `org escalate`. `org escalate` by the CTO without `--team` asks the user (`needs_user`). Nothing resumes automatically, and without [user authority](#policy-modes) `org resume` refuses. A user question after acceptance is recorded as advisory and changes neither the status nor the acceptance.
+- Root and team dispatch counters are reserved before every invocation and kept through all rework. A member's dependency evidence is bound when it runs; changed upstream evidence invalidates the dependent acceptance. `org report` shows status, `accepted`, `evidence_current`, members, integration, allocation, decisions and events. `org notifications` lists pending budget-exhaustion notices; Karajan does not deliver them to anyone.
 
-Reallocation requires `allocation_sha256`, exact unresolved conflict IDs in `resolves`, explicit full changed team contracts in `changes` (each names `team`, scope, ownership, goal coverage and dependencies), the resulting `interfaces` and `integration_checks`. It retains the old allocation/receipts and creates successor handoffs for changed teams; budgets and previous work records are preserved. All leads recheck the changed comparison version. Unresolved findings can be reported again; no number of requests or automatic agreement constitutes success. This bounded path supports reallocation before member delegation; changing in-flight work must escalate. Native result rework remains a separate path. These offline guards support KJ-AC-001/002/008; actual model judgment and the full acceptance gate remain unverified.
+`org review`, `org submit`, `org revise-composition` and `org evaluate` take one inspection format. Copy the target, hash, requirement IDs and source keys from the context that the matching inspect command prints:
 
-Child specs are a YAML list with `id`, concrete contract, capabilities, `covers_team`, `covers_validation`, evidence_checks and optional rework_of. Root constraints/non-goals/invariants propagate to teams and children; team rework feedback is supplied to child work orders. Active file ownership must not overlap. Every actual child is separately persisted and dispatched through its configured member adapter. Preparation/delegation do not call a model. Disabled adapters consume no budget. CLI invocation requires existing explicit opt-in plus `--allow-live`; never create credentials or fallback automatically.
+```yaml
+version: 1
+scope: member                 # team for submit and revise-composition, goal for evaluate
+handoff_id: <handoff_id>      # scope goal uses root_room: <room> instead
+context_sha256: <context_sha256 from the inspect command>
+conclusion: accept            # rework for --reject, revise-composition and --rework-team
+checks:                       # exactly one entry per requirement in the context
+  - requirement: criterion:1
+    sources: [artifact:dev.txt, worker-report]
+    observation: What was actually observed (1 to 1000 characters)
+    passed: true
+findings: []                  # for rework: id, requirement, sources, observation, requested_change
+```
 
-Member review always requires a separate independent lead inspection. `org inspect-member` and lead host inputs expose a target/version digest, all child criterion/validation/rework requirements, collected worker report, and actual artifact hashes/previews (previews may be truncated). The lead authors `inspection` with `version: 1`, `scope: member`, `handoff_id`, `context_sha256`, `conclusion` (`accept`/`rework`), `checks` and `findings`. Each check supplies the requirement ID, actual source IDs, a public observation and boolean result. Every requirement, worker report and required artifact must be referenced; acceptance needs passing checks and no unresolved findings. Rework needs a finding identifying its requirement/source, observation and requested change. Core supplies reviewer/time/reason, hashes the record, checks current evidence again and links it to both Rooms. Missing/stale/wrong-target/changed inspection cannot authorize acceptance or later aggregation. Only test fixtures author deterministic judgments; core never synthesizes them. Actual model judgment quality remains unverified.
-
-Member review accepts actual artifacts only after a terminal successful attempt and current assertions. Internal acceptance is separate from formal CTO approval. Submitted teams require a separately authored team inspection (`scope: team`) against `org inspect-team`/host `team_inspection_context`, with the same receipt fields as member inspection. Every team criterion/validation/rework condition references the corresponding reviewed child and actual artifacts; composition review covers all combined outputs, interfaces, worker reports and risks. The manifest stores current member proof/inspection/attempt versions, artifact hashes and provenance, parent contract, allocation and team revision. Missing/stale/changed inspections or manifests cannot authorize submission or later aggregation. This supports sets of task deliverables without requiring an arbitrary extra merge artifact. Submitted teams must cover all team criteria/validation using real, currently accepted child IDs. Integration reads only those artifacts, checks cross-team assertions, and requires a CTO public judgment. Existing independent-review artifact gates still apply. Scoped commands block direct lifecycle/verification/dispatch bypass; local peer IDs are trusted operator identities, not a new security/authentication system.
-
-Root and team dispatch counters are reserved before invocation and persist through all rework. Failed or uncertain started attempts are never implicitly repeated. Dependency proof hashes are bound at execution; changed upstream evidence invalidates dependent acceptance. Team and root rooms share structured event IDs with actors, short public reasons, handoff/attempt/artifact references. Raw model reasoning and stdout are excluded from these events. Logs alone cannot authorize a transition.
-
-공개 이벤트 reason은 1..1000자 고정/짧은 문장이며, 모델이 작성한 장문(작업 설명 등)은 reason이 아니라 handoff 계약·details에 보존된다.
-
-Run `tests/test_hierarchy.py` for the development/design offline scenario and guards. Four mock member executions demonstrate failure → lead rejection/rework → internal acceptance/submission → CTO integration rejection → design-only rework → final approval. Mock results and manual judgments are not agent performance evidence. Tests also cover forged/missing evidence, authority, dependency mutation, shared/root/team limits, deadline, uncertainty and idempotent resume.
-
-The host model protocol below connects CTO/team-lead judgment adapters to these scoped commands. No perpetual agent scheduler or implicit retry is provided. No live model, authentication, billing, deployment or schedules were changed. Semantic validators, visual QA and real allowance observations need separate authorized implementation/validation. Budgets bound calls/time, not a monetary hard cap.
+Every source in the context must be cited at least once, and each check must cite the sources mapped to its requirement: for a member, the artifacts of the evidence checks with that index and `worker-report` for the worker report; for team and goal inspections, `requirement_sources[requirement]`. Core adds the reviewer, time and reason, hashes the receipt, checks current evidence again and links the decision to both rooms. Later steps compare the saved receipt with the original room event, so a missing, stale, changed or wrong-target receipt cannot authorize acceptance, a successor or later aggregation. This compares Karajan's own records with each other; it is not a tamper-proof audit trail. Core never writes an inspection; only tests author them.
 
 ## Host model protocol
 
-`lib/host_protocol.py` adds a bounded host turn over the existing `WorkerAdapter.execute(work_order, attempt_id)` interface. Dot supplies only a natural-language seed (`request_id`, `message`, `cwd`, optional constraints/open_questions) and explicit actor policy. CTO planning and team-lead judgments come from the model's returned decision artifact; core never invents plans or evaluates semantic quality as a fake agent. An embedding host can inject its WorkerAdapter, or CLI users can configure each CTO/lead actor with the existing opt-in CLI adapter. Member execution remains the existing org/member adapter path.
+`orchctl host` (`lib/host_protocol.py`) runs one bounded model turn per call over the same `WorkerAdapter.execute(work_order, attempt_id)` interface. CTO and lead models propose actions; core validates each proposal and applies it as an `org` action. Members still run through their member adapters. A host embedding Karajan in Python can pass its own adapters to `host.step()`; from the command line, each CTO and lead actor gets an `adapter` config.
 
 ```sh
-python orchctl host prepare --file natural-request.yaml --policy organization.yaml --by dot
-python orchctl host contract demo --by dot
-python orchctl host step demo --turn root-plan --by dot             # disabled by default
-# With existing explicitly enabled actor adapters and separate live authorization:
-# python orchctl host step demo --turn root-plan --by dot --allow-live
-python orchctl host contract demo --team dev --by dev-lead
-python orchctl host report demo
-# After actual uncertain-process inspection, CTO attests the stop, without invoking a model:
-python orchctl host confirm-stopped demo --turn TURN --by dot --confirmed-stopped --note 'Observed stop and inspected existing actions'
+.venv/bin/python orchctl host prepare --file natural-request.yaml --policy organization.yaml --by dot
+.venv/bin/python orchctl host contract host-demo --by dot
+.venv/bin/python orchctl host step host-demo --turn root-plan --by dot --allow-live
+.venv/bin/python orchctl host contract host-demo --team dev --by dev-lead
+.venv/bin/python orchctl host step host-demo --turn dev-review-1 --team dev --by dev-lead --allow-live
+.venv/bin/python orchctl host report host-demo
+.venv/bin/python orchctl host confirm-stopped host-demo --turn TURN --by dot --confirmed-stopped --note 'Observed stop; inspected applied actions'
 ```
 
-`host contract` returns version/session/actor/role/team, root/team handoff references, original user request, actor profile, current contract/result/evidence context, bounded artifact previews (first 4096 bytes), actual hashes, allowed action arguments, a closed JSON output schema and a context token. Artifact previews are untrusted data. Raw provider stdout/private reasoning stays outside public room events.
+- **Seed.** Only `request_id`, which is also the session ID, `message` (1 to 1000 characters), `cwd`, and optional `constraints` and `open_questions`, as in `examples/host/request.yaml`. The policy is an `org` policy; `limits.max_lead_turns_per_cycle` (default 6, from 1 to 8) bounds a lead cycle. With open questions the session is `needs_user` and no turn runs.
+- `host prepare` creates the goal room `goal-<request_id>` before planning (`trajectory_room`). `root_room` stays empty until a valid plan is applied; the plan then attaches the organization to the same room and keeps earlier events. An existing room with that ID is never adopted. Planning calls count toward the goal: its counters and deadline start at `host prepare`.
+- `host contract` prints what the actor's model receives: the original request, actor profile, current contract, results and evidence, inspection contexts, observed artifacts with hashes and their first 4096 bytes as untrusted previews (a missing or unreadable artifact is reported as such and never passes acceptance), allowed actions, a closed JSON output schema, rules and a context token.
+- `host step` checks the deadline and the actor's availability and `remaining_minutes`, reserves a dispatch (on the session before planning, then on the shared root and team counters) and calls the actor's adapter with a work order whose `cwd` is `<cwd>/.karajan-host-output/<session>/<turn>/`. The adapter's transport result follows the CLI result schema (`attempt_id`, `status`, `summary`, `artifacts`, `tests`, `risks`) and must name exactly one artifact, `decision.json` (at most 128 KiB), holding exactly `attempt_id`, `action`, `arguments` and `note`, a public reason of 1 to 1000 characters. The host checks the schema, role scope, attempt and context token; core then checks business rules, real evidence and authority again. Model output cannot change the goal's `request_id` or `cwd` or the operator's policy, and the seed's constraints are always kept.
 
-Two schema layers remain distinct: existing CLI `RESULT_SCHEMA` returns `attempt_id/status/summary/artifacts/tests/risks` for adapter transport. The sole artifact is `decision.json`, containing exactly `attempt_id`, `action`, `arguments`, `note`. The inner schema is closed and role-specific; nested goal/team/member contracts carry required acceptance/validation/coverage/assertion fields. The host validates its supported schema subset and core revalidates business rules, real evidence and authority. Notes are public reasons of 1..1000 characters, not private reasoning. Plan identity/cwd and operator policy cannot be replaced by model output.
-
-| Role | Permitted model actions | Authority |
+| Role | Actions a model may propose | Scope |
 |---|---|---|
-| Initial CTO | prepare(goal), escalate | Original session owner; goal fields validated and seed constraints preserved |
-| Root CTO | reallocate(proposal), lead-cycle(team), evaluate(optional rework_team), rework-team(team), escalate, resume, report | Root owner only; formal approval still needs current integration proof |
-| Team lead | allocation-review(receipt), delegate(tasks), execute(handoff), review(handoff, accept, inspection), submit(inspection), escalate | Assigned team only; execute/review must name its active real child |
-| Small member | Existing work contract and structured adapter result | Executes its child; no host judgment or formal approval authority |
+| CTO before planning | `prepare(goal)`, `escalate` | Session owner; the goal is validated as in `org prepare` |
+| CTO | `reallocate(proposal)`, `lead-cycle(team)`, `evaluate(inspection, optional rework_team)`, `rework-team(team)`, `escalate`, `resume(optional answer_to)`, `report` | Goal owner; approval still needs current integration evidence |
+| Team lead | `allocation-review(receipt)`, `delegate(tasks)`, `execute(handoff)`, `review(handoff, accept, inspection)`, `submit(inspection)`, `revise-composition(inspection)`, `escalate` | Own team only; `execute` and `review` must name an active child of that team |
+| Member | None; it runs its contract and returns the structured adapter result | Own handoff; no judgment or approval authority |
 
-A CTO `lead-cycle` invokes the assigned judgment-tier lead adapter for up to `max_lead_turns_per_cycle` (default 6, configurable 1..8) distinct turns. Each model output selects the next permitted action. The cycle returns after allocation review for CTO coordination of the remaining leads, and stops at submission, escalation, invalid/failed output, uncertainty or its limit; it does not auto-correct rejected output or create retries. Member failures return observations to the lead, which must explicitly propose rejection and a successor contract. A host requests each root turn explicitly; there is no unbounded root polling/agent scheduler.
+- A CTO `lead-cycle` asks the team's lead adapter for up to `max_lead_turns_per_cycle` turns. It returns after an allocation review, so that the CTO can coordinate the other leads, and stops at a submission, an escalation, an invalid or failed output, uncertainty or the limit. It never corrects or retries output. A failed member run is reported back to the lead, which must propose the rejection and a successor itself. There is no scheduler: the host requests every root turn explicitly.
+- The turn record keeps the attempt, contract and schema, decision hash and path, adapter outcome and log references, and application state. Running the same turn ID again returns the recorded turn. A rejected proposal uses up its invocation, and a new turn ID is needed. A turn left `started`, `applying` or `stop_unproven` blocks new turns for that actor and team until `host confirm-stopped`, the CTO's statement that it checked that the process stopped; the command stops nothing, proves nothing and never replays the action. A preflight failure, such as a disabled adapter or a failed CLI gate, is recorded without using budget. A model's question to the user is never resumed automatically.
+- Exit code 0 means the action was applied, not that the work succeeded: an applied `execute` can contain a failed member run, and an applied `lead-cycle` can have stopped early. Check the turn's `result`; `lib/hierarchy_sequence.py` (`require_completed`, `run_sequence`) does this for a host that drives turns.
 
-Both judgment and member invocations consume shared root/team counters and the original root deadline. Initial CTO planning usage transfers to the created root, preserving the session start time. Runtime records persist exact attempts, schemas/context, decision hashes, adapter outcome/log references and action application state. Same turn/input observes prior state and never re-invokes. `started`/`applying` without terminal confirmation blocks fresh turns in that scope. `confirm-stopped` is a trusted CTO/operator attestation after actual stop/state inspection; the command neither kills a process nor proves it stopped. It never replays the uncertain action. Model-requested user escalation is not auto-resumed. No new permissions, monetary hard caps or credential handling were added.
+`tests/test_host_protocol.py` drives the full two-team flow with authored mock model outputs, and Codex and Claude Code process mocks show that the CLI adapter transports the protocol. They show protocol and control mechanics only. The real-model runs used this protocol through the [single-team reference executor](executor.md); see [Evidence limits](#evidence-limits-and-public-room-records).
 
-`tests/test_host_protocol.py` distinguishes authored mock model outputs from the earlier direct fixture transition test. It verifies natural-request planning, full two-team reject/rework trajectory, CTO→bounded lead cycle→member dispatch, role/cross-team/schema restrictions, stale context, budget stops, uncertain resume and model-requested user decisions. Codex and Claude process mocks verify that the existing CLI transports the nested protocol without a real subprocess/model call. Mock-authored plans and judgments demonstrate protocol/control mechanics; real decomposition, review quality, visual/semantic acceptance and provider/login behavior require separately authorized live validation. Native app-specific host UI integration is not supplied by this CLI/API layer.
+## CLI worker adapter
 
-`examples/host/request.yaml` and `policy.yaml` are complete seed/actor examples; replace the placeholder cwd and register matching peers. All adapters default to disabled. For a separately authorized CLI connection, set that actor's adapter to `{kind: cli, enabled: true, provider: codex, timeout_seconds: 300}` with explicit absolute `binary`, `model` from that CLI catalog, and absolute `preflight_receipt`. Claude additionally requires an explicit `max_budget_usd`; Codex does not have a verified monetary hard cap. `--allow-live` gates each requested host/member CLI path. This documentation does not authorize a live invocation or configure credentials.
+`lib/cli_worker.py` runs Claude Code CLI or Codex CLI once per attempt as a subprocess, without tmux. `examples/cto/adapter-cli.yaml` is a disabled template; in an `org` or `host` policy the same mapping goes under an actor's `adapter`.
 
+| Key | Meaning |
+|---|---|
+| `kind: cli`, `enabled: true` | Both required; each live call also needs `--allow-live` on `task execute`, `org execute` or `host step` |
+| `provider` | `codex` (default) or `claude`; no fallback provider |
+| `binary` | Absolute path of the executable; no `PATH` lookup |
+| `model` | Explicit model name; required for Codex, where it must be in the catalog receipt, optional for Claude Code; no fallback model |
+| `timeout_seconds` | 1 to 3600 (default 300) |
+| `preflight_receipt`, `preflight_max_age_minutes` | Codex: absolute path of a catalog receipt and its maximum age (default 60, from 1 to 1440) |
+| `allowed_tools` | Tool patterns passed to Claude Code as `--allowedTools` |
+| `cli_policy` | `official_latest` (default) or `pinned_readiness` |
+| `pinned_readiness` | `{path, sha256}` of a pinned readiness receipt; setting it selects `pinned_readiness` |
+| `billing_mode` | `api` (default) or `oauth_max` |
+| `max_budget_usd` | Claude Code in `api` mode: required, above 0 and at most 100; refused for Codex and in `oauth_max` |
+| `oauth_route`, `oauth_status_max_age_minutes` | `oauth_max` only: `{path, sha256}` of the route receipt and the maximum age of the status (default 60, from 1 to 1440) |
 
-### Explicit CLI identity and catalog provenance
+Any other key is refused: there are no arbitrary arguments, fallbacks or permission bypasses. The identity and version gate runs before an attempt or turn is reserved, so a failed check uses no budget, and again just before the launch.
 
-CLI adapters no longer select a binary through PATH. Choose an absolute executable path, then capture a new receipt before authorizing inference:
+- **Identity.** Karajan resolves the configured path, runs `--version` and hashes the resolved entrypoint; for a wrapper script the hash covers that file, not every executable it starts. For Codex, capture a catalog receipt first with `.venv/bin/python orchctl cli-preflight --binary /absolute/path/to/codex --output /absolute/new-receipt.json`. It sends only `initialize` and `model/list` to `codex app-server`, makes no inference call, does not log in, install or query the account, and refuses to overwrite an existing file. A missing, expired or mismatched receipt, or a model not listed in it, stops the call; capture a new receipt after every CLI update. The receipt shows the catalog that CLI reports, not entitlement or the newest server models. Claude Code has no catalog check.
+- **`cli_policy: official_latest`.** For each check, Karajan requests the npm `latest` metadata of `@openai/codex` or `@anthropic-ai/claude-code` from `registry.npmjs.org` over HTTPS, with a unique URL and no-cache headers, ignoring proxy settings and refusing redirects. It accepts only HTTP 200 with a `Date` at most 120 seconds old (or 10 seconds ahead), no `Age`, the expected package name and a plain `X.Y.Z` version. The installed version must equal it, so older, newer, prerelease and build versions all stop, and the identity is checked again after the request. There is no opt-out, offline mode or cached answer, and the result reflects `latest` at the moment of the request. An attempt that is already recorded is returned without a new check.
+- **`cli_policy: pinned_readiness`.** Claude Code only, at exactly `~/.local/share/claude/versions/2.1.302` with the SHA-256 in `lib/cli_pinned.py`, plus a hash-bound readiness receipt; its fields are listed in [executor.md](executor.md#requirements), and the repository has no command that writes it. Only an adapter's own config selects this mode; no environment variable does, and tmux dispatch always uses `official_latest`. Each adapter loads its own pinned context. Pinned calls make no network request and start no metadata process, and `DISABLE_AUTOUPDATER` and `DISABLE_UPDATES` must be `1` in the child environment. The single-team reference executor uses this mode.
+- **`billing_mode`.** `api` passes `max_budget_usd` to Claude Code as `--max-budget-usd` and records the cost that Claude Code reports. Codex has no confirmed spending-limit flag, so time and dispatch limits are its only bounds. `oauth_max` is for an existing Claude Max login: Claude Code only, `pinned_readiness` required, no `max_budget_usd`, and none of `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`, `ANTHROPIC_BASE_URL`, `CLAUDE_CODE_OAUTH_TOKEN`, `CLAUDE_CONFIG_DIR`, `CLAUDE_CODE_USE_BEDROCK`, `CLAUDE_CODE_USE_VERTEX` or `CLAUDE_CODE_USE_FOUNDRY` may be set. Its route receipt points to a hash-bound `auth status` observation that must show a claude.ai login with a Max subscription and the first-party provider, extra usage off, exit code 0, a stopped observation process and a fresh timestamp; the reference executor captures both receipts. The adapter never logs in or reads credential files, and neither mode verifies actual billing.
+- **No automatic updates.** Karajan never installs, updates or downgrades a CLI or changes its release channel. When the gate fails, update through the provider's official installer or update command, then capture a new catalog receipt for Codex; any permission or terms an installer asks for are the operator's decision. Claude Code processes started by the adapter get `DISABLE_AUTOUPDATER=1` and `DISABLE_UPDATES=1`. Version and catalog checks run with a reduced environment that sets both and copies no API key variables. Global settings are not changed.
+- **tmux and the standalone launcher.** tmux `handoff dispatch` and `lib/worker_launch.py` use the same `official_latest` gate for `worker.claude_bin`, which must be absolute; the default `claude` is refused. Dispatch checks before reserving the launch, and the launcher checks again before it starts Claude Code with `DISABLE_AUTOUPDATER=1`. If the gate blocks, the session stays recorded with `launch_status: degraded` and no model starts; a pane that already runs a worker gets no new prompt. `doctor` runs Claude Code only with `--version`, and `cli-preflight` only reads metadata. The gate covers processes that Karajan starts, not CLIs started elsewhere.
+- **The call.** The work order goes to the CLI on stdin, without a shell. Codex runs as `exec [--model M] --skip-git-repo-check --ephemeral --ignore-user-config --sandbox workspace-write --json --color never --output-schema <file> --output-last-message <file> --cd <cwd> -`. Claude Code runs with `--print --output-format json --json-schema <schema> --no-session-persistence --permission-mode acceptEdits --permission-prompts none --no-chrome`, plus `--max-budget-usd`, `--model` and `--allowedTools` when configured. The prompt tells the worker to follow only the contract and not to delete files, commit, push, deploy, change credentials or make purchases; these are instructions, not enforced limits. Logs and the work order stay under `<state-root>/runtime/cto-invocations/`.
+- **Results.** The timeout is the smaller of `timeout_seconds` and the remaining deadline; on timeout the process group gets SIGTERM, then SIGKILL, and the attempt fails with exit code 124. A nonzero exit, a malformed or mismatched result, a result over 5 MiB, failing reported tests and a timeout are failures and are never retried. If `allowed_tools` is set without `Bash`, a `Bash(...)` pattern or `Agent`, a result that reports tests fails. Reported tests stay claims until independent assertions and review check them.
+- **Child processes.** Karajan samples the CLI's descendants with `/bin/ps` during and after the call and stops any that remain. If it cannot prove that they stopped, the attempt stays `started` with `stop_unproven` and is never treated as a success or retried. Sampling can miss a process that detached and exited between samples (`coverage: sampled; setsid-before-sample gap`), so it does not prove on its own that every process was owned and stopped; the reference executor adds its own process-group audit. In a `strict` goal a member result also needs `descendants.observed: true`; an adapter that starts no process reports `{observed: true, seen: 0, stopped: [], remaining: [], final_sample: not_applicable, coverage: no subprocess spawned}`, as the offline fixture does.
 
-```sh
-python orchctl cli-preflight --binary /absolute/operator-selected/codex --output /absolute/new-catalog-receipt.json
-```
+Only the pinned Claude Code mode with `oauth_max`, inside the reference executor, has run with real models. `official_latest`, `billing_mode: api` and Codex are exercised only with subprocess mocks.
 
-This command checks existence/executable status, resolved entrypoint, actual `--version` and entrypoint SHA256, then invokes only app-server initialize/model-list. It records timestamp, pagination/query parameters, returned models, CLI path/version and zero inference calls. It does not log in, install, query account balance, or authorize execution. Existing output files are preserved. A wrapper fingerprint covers that entrypoint, not every packaged native executable.
+## Policy modes
 
-Configure `binary`, explicit `model`, `preflight_receipt`, and optionally `preflight_max_age_minutes` (default 60, allowed 1..1440). Execution checks receipt identity/version/hash, catalog provenance, freshness and requested model **before reserving a host/task dispatch**; the adapter rechecks before launching. Missing, stale or mismatched receipts and absent models stop without fallback. Refresh into a new receipt after CLI updates. No version/model is permanently treated as latest. Claude uses an explicit absolute path too; Codex-specific catalog verification is not supplied for Claude.
+A goal keeps the modes it was prepared with; Karajan never upgrades, resets or migrates saved goals or receipts.
 
-Actor `available` and `remaining_minutes` are operator-configured selection/allowance values. They are not an observed subscription balance or proof that a model will accept a call. Host contracts explicitly expose this distinction; receipts/results mark subscription observation as not performed.
+- **`budget_mode`.** `legacy` (default) enforces the root `max_dispatches` and `max_minutes`, each team's `max_dispatches` (default: the root value), `max_member_reworks` and `max_team_reworks`. `overall` uses only the root `max_dispatches` and `max_minutes` for all judgment and member calls; team counts are recorded but not limited, and rework is bounded only by these root limits. A policy that combines `overall` with a rework cap or a team `max_dispatches` is refused rather than silently ignored. In both modes budgets count calls and time, not money. In `overall` mode an exhausted budget is recorded as a budget stop (see `org notifications`), never as a model rejection or a quality decision.
+- **`failure_policy`.** `legacy` (default) lets the lead respond to a failed member run inside the goal. `strict` stops at the first failure: after a failed or uncertain member run, or a host turn that did not finish cleanly (not `applied`, or a `lead-cycle` that ended other than at an allocation review or a submission), no further member run, CTO turn or lead turn starts in that session or goal, and this is checked before any adapter is created. Only the child running inside the current `lead-cycle` may proceed while its parent turn is applying; a saved `applying` turn allows nothing after a restart. A strict stop is neither acceptance nor permission to resume. Choose `strict` explicitly for new goals.
+- **`user_authority: true`** (a boolean), together with `failure_policy: strict` and an actor with role `user`, lets that actor answer the CTO's question to the user. There is no `orchctl` command for the answer: a host records it in Python with `lib.hierarchy.user_directive(..., reply_to=<question event>)` and resumes with `resume_goal(..., user_answer=<directive id>)`. The answer closes the question without resetting budgets and without a quality decision (`quality_decision: not_performed`). Without user authority, `org resume` refuses a goal that waits for the user; that decision needs a new goal.
+- **Inspection projection version.** When core reserves a member run it records `inspection_projection_version: 2`; a record without the field reads as version 1. The version fixes which worker-report fields appear in the member inspection context; version 2 adds the read-back fields `readback_observations`, `post_apply_readback`, `negative_readback_envelope` and `negative_review_eligible` when the result has them. A saved receipt is always checked against its own version and is never rewritten or re-hashed.
 
+## Evidence limits and public room records
 
-### Mandatory latest regular CLI release
+Every `org` and `host` event gets one ID and is stored in the goal room's state and log; team events are also appended to the team room's log, so the goal room and the team rooms form one linked trajectory. An event records its kind, actor, time, rooms, handoff, references (attempts, artifacts, receipts) and a short public `reason` of 1 to 1000 characters. Longer model-written text, such as a task description, stays in the handoff contract and the event `details`. Private reasoning, raw model output and CLI stdout and stderr are not copied into rooms; CLI logs stay in the runtime directory as diagnostics. Logs never authorize a transition, because commands read the YAML state. Whether these records meet the project-wide requirement, including allocation meetings, reallocation and independent confirmation by the affected leads, is judged against [KJ-AC-008](요구사항정의서.md#project-first-acceptance).
 
-Every configured Codex/Claude CLI preflight now performs a live HTTPS request to the provider's official npm package `latest` endpoint before reserving a dispatch. The adapter performs it again immediately before process launch. Binary identity/version is observed from the explicit executable, never inferred from PATH. Identity is checked again after the online request to reject a changed path/version/fingerprint. Installed version must **equal** the freshly returned version; older, newer, prerelease/build/nightly versions all stop. No version is hardcoded and there is no opt-out, provider fallback, automatic updater or offline authorization from a saved receipt. Model selection and organizational roles are unchanged.
+- **Offline tests.** `tests/test_cto.py` and `tests/test_cto_runtime.py` cover the task path: preparation and its stops, forged completion, omitted artifacts, failed assertions, changes after verification, crashes and nonzero exits, uncertain or repeated execution, budgets, dispatch replay, refusal and rework. `tests/test_hierarchy.py` runs a development and design goal with four member executions (failure, lead rejection and rework, acceptance and submission, CTO integration refusal, design-only rework and final acceptance) and tests authority, dependency, budget, deadline and uncertainty guards. Test-authored judgments and mock results show control mechanics, not agent performance.
+- **Real models.** All real-model evidence comes from one source: the [single-team reference executor](executor.md) runs the public `host prepare`, `host step` and `org report` commands, with every role on the CLI worker adapter in pinned mode behind the executor's provider bridge, and requests turns one by one rather than through `lead-cycle`. With Opus as CTO and team lead and Haiku as the worker, runs on 2026-10-24 and 2026-10-28 reached acceptance, each with 9 CLI sessions and 17 of 17 hidden external checks passed.
+- **Not verified with real models.** Multi-team coordination and reallocation, `lead-cycle`, member and team rework, question-resume and Codex as a provider are shown only with authored mock outputs, subprocess mocks or offline fixtures. The `official_latest` path, API billing mode and Codex have not run live. Two accepted runs of one limited task prove neither general model quality nor KJ-GATE-001.
 
-Sources: `https://registry.npmjs.org/@openai%2Fcodex/latest` and `https://registry.npmjs.org/@anthropic-ai%2Fclaude-code/latest`. Queries use a unique URL plus `Cache-Control: no-cache, max-age=0`; only HTTP 200 from that exact HTTPS URL is accepted. TLS verification uses system trust; redirects and environment proxy settings are not accepted. Metadata must name the expected official package, contain a regular three-part semantic version, have a response Date within 120 seconds (at most 10 seconds ahead), and absent/zero Age. No local cached response authorizes a later call. Lookup/time/freshness/identity/version failures stop before inference; the caller must update through the official supported installer and refresh a model catalog receipt. A returned official CDN response is the latest-channel authority at its observation instant; a release can change immediately afterward. A completed/uncertain previous invocation remains observable without launching another call.
-
-OpenAI's official repository documents npm, Homebrew and standalone installers: https://github.com/openai/codex . For an npm install the supported update route is `npm install -g @openai/codex@latest`. Claude's official setup docs document `claude update` for native installs and `npm install -g @anthropic-ai/claude-code@latest` for npm installs: https://code.claude.com/docs/en/setup . Claude calls its newest regular release channel `latest`; its named `stable` channel deliberately lags roughly a week and is not the newest release. This gate uses latest with prerelease rejection, not the lagging channel. The installed native Claude can be checked against the regular npm release metadata; model catalog verification remains Codex-specific.
-
-Updates are explicit maintenance, never a model worker's responsibility: failures block execution. Package-manager/installers may replace/remove files, request privileges or terms; this harness cannot assume approval for those actions. This change does not grant deletion/auth/payment permissions.
-
-
-### Legacy tmux and direct worker-launch coverage
-
-All model-spawning entrypoints share `cli_latest.preflight_cli`: CTO CLI adapters (host planning/lead/member and flat task execution), tmux dispatch `_launch_worker` used by both new/reused sessions, and standalone `worker_launch.py`. Dispatch checks before worker attempt reservation/send-keys. The standalone launcher checks before claiming, then checks again immediately before `Popen`, comparing the selected identity too; it prints safe CLI provenance. Direct invocation cannot bypass the gate. An already running worker is rejected rather than receiving a fresh prompt. Metadata-only doctor `--version` and cli-preflight app-server model-list are not model-execution entrypoints.
-
-Legacy `worker.claude_bin` must be an explicit absolute executable path. The old relative default `claude` now blocks at the shared gate; no operational config/auth/schedule is modified automatically. Existing launcher command construction remains pure and does not itself authorize execution. A successful dispatch allocation can still report degraded worker launch after the latest gate blocks, following the existing lifecycle semantics; no model process starts in that case.
-
-Automatic official updating is **not implemented**. A mismatch stops and requires explicit maintenance using the official supported installer/update command; an installer needing file deletion, new privileges, legal terms or payment must stop for the required authorization. Neither adapters nor launcher silently update, downgrade, install, change release-channel settings or fall back. Claude child processes and read-only metadata checks receive `DISABLE_AUTOUPDATER=1` for this invocation to prevent ambient background updates; global settings are preserved. Already running processes are not stopped or upgraded by this patch. This is mandatory latest verification for new Karajan-started model processes, not management of independently started shells/processes.
-
-
-Member proof consumption and rejected-member successor creation also compare the saved independent inspection with the original authoritative overall Room event. Reviewer, target, observed context/version, complete receipt/digest, attempt and proof must match that decision; recomputing a changed handoff receipt digest does not authorize a new decision. Rework checks this binding before creating a successor or copying findings. Existing public overall/team logs remain linked evidence; this narrow version binding does not claim a tamper-proof external audit platform.
-
-Team composition receipts and manifests also bind to the original authoritative overall Room `team_submitted` event before dependency/integration consumption. Refresh checks the complete original reviewer/target/context/version/digest/manifest decision; changed receipts with recomputed digests remain invalid. Downstream proof hashes include exact team inspection and composition manifest versions. Repeated submission must match the original public decision and note.
-
-
-Whole-goal acceptance/rework requires `org inspect-goal ROOM --by CTO` and an independently authored `scope: goal` receipt (`root_room` replaces `handoff_id`). `org evaluate` requires `--inspection`; host evaluate requires `inspection` against `goal_inspection_context`. Checks cover every root criterion/validation, every team and the whole integration, with exact observed source versions. Acceptance also refreshes actual team/integration assertions. Targeted rework findings identify target-team sources and failed inspected requirements; original overall Room decisions bind full receipts, manifests and native refusal details before copying to successors. Hierarchical formal approval consumes this actual overall inspection via the native gate; it no longer generates synthetic ship-as-is markdown. Standalone delegated handoffs retain their existing independent adversarial artifact gate. These offline mechanics do not establish actual model review quality or KJ-GATE-001 completion.
-
-
-Before submission, a failed combined composition can use `org revise-composition ROOM TEAM --by LEAD --inspection negative-team-inspection.yaml --note ...` (host action `revise-composition`). Every finding names an observed failed requirement and a specific requested change. This records the original negative composition decision, validates its Room binding, preserves accepted child decisions and creates a successor team contract in the same Room. The lead then supplies corrected fresh small-member contracts, collects actual results, independently reviews them, reinspects the combined output/rework conditions and submits. Existing root/team dispatch, deadline and team rework budgets continue; no prior approval is rewritten and no correction is forced on a normal composition.
-
-
-A validated `host prepare` creates the eventual native overall Room before planning, retaining the seed and reservation identity. Host contract exposes `trajectory_room` while `root_room` remains unset until a valid plan. Invalid plans, adapter failures, preflight failures, interruption, escalation and inspected stop confirmation record public events in that same Room; a valid plan attaches organization state without recreating the Room or erasing prior logs/events. Existing foreign Rooms are never adopted. Preflight failure consumes no model/dispatch budget and is retained per turn; an explicit fresh turn is required. Interrupted started turns remain uncertain, with no automatic retry. Invalid identity/policy/cwd intake and scoped/budget/uncertain-worker hard stops remain protected limitations, not successful work. Artifact read/path errors are exposed as failed observations; missing/unreadable/stale evidence never passes acceptance. A previously accepted unsubmitted team can explicitly revise against current failure observations while retaining its original Room approval; new corrected results and inspections are mandatory.
-
-
-## Explicit compatibility modes (integration candidate, offline validation)
-
-Existing actor configurations default to `cli_policy: official_latest`; Codex and
-Claude API use the existing shared latest gate and catalog/identity validation.
-The provider default remains Codex. Dispatch and standalone worker-launch keep
-that default path. No environment variable or previous adapter selects pin mode.
-
-An actor may explicitly select `cli_policy: pinned_readiness` with a hash-bound
-`pinned_readiness: {path, sha256}`. Supplying that new reference also explicitly
-selects pinned mode. The exact approved Claude2.1.302 binary and existing local
-receipt are required. Every adapter holds its own PinnedContext; the common gate
-receives that context on every pinned call, without ambient admission state.
-Pinned execution performs no version/manifest/latest query or fallback.
-
-For existing Max OAuth, also set `billing_mode: oauth_max` and hash-bound
-`oauth_route`. Current sanitized status must prove firstParty/Max/logged-in,
-extra usage OFF, zero status exit, stopped observation process and valid freshness.
-No API budget field, provider/auth override or automatic login is allowed.
-The old API mode remains default and still requires Claude's explicit dollar cap.
-Neither a configured dollar option nor this document proves actual billing.
-
-Goal policies default to `budget_mode: legacy`, preserving existing root/team
-limits and member/team rework caps. New goals may explicitly select
-`budget_mode: overall` with finite root max_dispatches/max_minutes. Overall mode
-rejects legacy rework caps and team dispatch caps instead of silently dropping
-those declarations. Existing goals/receipts are never upgraded, reset or migrated.
-Historical options fixtures explicitly identify their budget and failure policy.
-
-New goals should explicitly select `failure_policy: strict`. A failed/uncertain
-member ends its bounded lead cycle. Failed or uncertain direct execute returns
-and nested cycles prevent another CTO or lead invocation before adapter creation.
-Only the exact currently executing bounded-cycle child may run while its parent
-is applying; a saved applying turn does not grant this exception after restart.
-The runtime drive and submission
-feedback consumers read this same mode and reject conflicting explicit modes.
-Strict stop is not acceptance or permission to resume. Existing `legacy` mode
-keeps its prior correction behavior; it is not implicitly promoted to strict.
-Public outer applied/exit semantics remain unchanged, so other host consumers
-must use lib.hierarchy_sequence or an equivalent durable nested-result check.
-
-Existing canonical member receipts keep their original report projection,
-including when a custom adapter returned additional report fields. Newly reserved
-executions bind the core-owned inspection projection version before calling the
-adapter; new readback evidence belongs to that version. No receipt is rewritten
-or accepted by trying alternative hashes. Unversioned experimental source260
-readback receipts have not been migrated into canonical.
-
-Child evidence paths declare owned OUTPUTS. The current team output enum excludes
-readonly inputs; inherited input constraints remain intact. Inspection contracts
-explain all native required artifact/member/team/report sources. They never
-supply observations, fill missing sources, or synthesize independent judgment.
-
-This candidate is separate from canonical and source260 until compatibility and
-independent review complete. Prior11-model-session evidence proves its pinned
-single-team case only: the prompt contained repair guidance and the lead supplied
-literal answer assertions. It does not isolate contract-only efficacy or prove
-an independently computed worker answer. Offline fixtures and fresh subprocess
-CLI checks establish mechanics only, not model judgment or project-wide acceptance.
-
-수용 이후의 사용자 질문은 권고로 기록되며 goal 상태·수용 결과를 바꾸지 않는다.
+Earlier revisions of this guide are in the git history.

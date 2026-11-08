@@ -1,9 +1,9 @@
 # Session Cleanup Policy (V1)
 
 This document is the operator-facing reference for `lib/session_cleanup.py`,
-the read-only worker-session lifecycle report introduced by handoff
-`orch-session-cleanup-policy-v1`. It is the companion policy to the
-delegation gate (`orch-delegation-gate-schema`).
+the read-only worker-session lifecycle report. It is the companion policy to
+the `delegate_required` delegation gate ([sub-handoff format](sub-handoff-format.md),
+[approve gate](policy-delegate-required-approve-gate.md)).
 
 V1 is a **report-only** mechanism. It exists so an operator can decide what
 to do with stale or completed worker sessions; it does not act on its own.
@@ -26,8 +26,8 @@ and MUST hold across any future refactor:
    `leftover_after_complete` is a *signal* to the operator; it is not an
    instruction to auto-kill.
 4. **The report is informational, not authoritative state.** Authoritative
-   state remains in `.orchestrator/handoffs/*.yaml` and
-   `.orchestrator/runtime/sessions/*.yaml`. The report is a derived view —
+   state remains in `<state-root>/handoffs/*.yaml` and
+   `<state-root>/runtime/sessions/*.yaml`. The report is a derived view —
    re-running the report is always safe.
 
 ---
@@ -39,7 +39,7 @@ enum. Drift requires a coordinated handoff contract bump.
 
 | Token | Meaning |
 |---|---|
-| `needs_worker_complete` | Worker session is busy on an open handoff and has been idle past the threshold. The worker should run `orchctl handoff complete`. |
+| `needs_worker_complete` | Worker session is busy on an open handoff and has been idle past the threshold. The worker should claim it (`orchctl handoff claim`) and run `orchctl handoff complete`. |
 | `needs_cto_review` | Worker filed a completion but no review outcome is recorded. CTO/reviewer needs to run `orchctl handoff review`. |
 | `needs_session_checkpoint` | Session has been busy past the threshold without any checkpoint file. Operator should ask the worker to checkpoint. |
 | `awaiting_review_evidence` | Review outcome is `changes_requested`. The worker (or a rework handoff) should produce evidence addressing the must-address items. |
@@ -61,7 +61,8 @@ asserts these never appear.
 
 ## Recommendation Token Routing Rules
 
-Routing is evaluated in this order. The first matching rule wins.
+Routing is evaluated in this order, except that rule 6 (`parse_error`) is
+checked first. The first matching rule wins.
 
 1. **`awaiting_review_evidence`** — review state is `changes_requested`.
    Always wins over kill-implying rules so a rework-pending session never
@@ -99,12 +100,14 @@ For each candidate, decide based on the recommendation token:
   `orchctl session checkpoint <session-id> --event manual --note "..."`.
   Do NOT kill the session; you would lose live work.
 - **`awaiting_review_evidence`** — Either create a rework handoff
-  (`orchctl handoff rework <source-id>`) or leave the session running and
+  (`orchctl handoff rework <source-id> --by <peer-id>`) or leave the session running and
   expect the worker to address must-address items.
 - **`leftover_after_complete`** — Confirm the worker has nothing further
   to do (`tmux capture-pane -t <session>` or visit the pane), then run
   the operator-led `tmux kill-session` manually. Do NOT script this; V1
-  refuses to automate it.
+  refuses to automate it. Then run `orchctl session release <session-id>`
+  so the session record shows the stopped pane; it refuses while the worker
+  or launcher is still running.
 - **`parse_error`** — Open the session YAML and the linked handoff YAML;
   fix the underlying corruption (or remove the file if it is a leftover
   from a failed dispatch). Re-run the cleanup report to confirm the
@@ -120,15 +123,14 @@ The cleanup report is invocable from Python in V1:
 from lib.session_cleanup import build_cleanup_report, render_markdown
 
 report = build_cleanup_report(
-    rooms_filter=["orchestrator-hardening-gc-v1"],
+    rooms_filter=["<room-id>"],
     idle_minutes=60,
 )
 print(render_markdown(report))
 ```
 
-A CLI subcommand (`orchctl session cleanup`) is **deferred to V1.5** to
-avoid an `orchctl` edit conflict with the in-flight delegation-gate
-handoff. Operators who want a markdown report today can call the function
+A CLI subcommand (`orchctl session cleanup`) does not exist yet; it is
+planned for V1.5. Operators who want a markdown report today can call the function
 directly from a Python REPL or paste the snippet above into a one-shot
 script.
 
@@ -153,10 +155,11 @@ that requires a new handoff contract.
 
 tmux session is a responsibility boundary, not a task boundary. delegate_required
 child handoffs default to team-lead-internal tasklets; external tmux dispatch
-requires an explicit reason.
+requires an explicit reason (an operator rule; the code does not record or
+check a reason).
 
-sub-handoff는 기본적으로 새 tmux 세션이 아니다. 새 tmux 세션은 책임 단위가
-갈릴 때만 만든다.
+A sub-handoff does not get a new tmux session by default. Create a new tmux
+session only when responsibility splits.
 
 Related troubleshooting record:
 

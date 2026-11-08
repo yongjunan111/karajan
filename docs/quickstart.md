@@ -1,302 +1,467 @@
-# Quickstart — Core CLI Demo And Reference Runtime
+# Quickstart
 
-This guide walks through the core CLI/YAML loop first, then shows the current reference runtime path. No Telegram is required for the core loop.
+This guide is the full version of the [README Quick start](../README.md#quick-start).
+It takes one task from start to finish with the core only: you create a Room,
+delegate the work with a Handoff, record completion evidence, review it, ask for
+rework and approve the result. No model, tmux or messaging service is involved.
+You run the worker and reviewer commands yourself.
 
----
+The last section covers the optional tmux reference runtime, which runs
+interactive Claude Code workers in tmux sessions.
 
-## Prerequisites
+## Requirements
 
-- Python 3.11+
-- [uv](https://docs.astral.sh/uv/) (`pip install uv` or `curl -LsSf https://astral.sh/uv/install.sh | sh`)
-- Optional for reference runtime dispatch: tmux (`apt install tmux` / `brew install tmux`)
-- Optional for automatic worker launch: `claude` CLI
+- Python 3.11 or later
+- PyYAML 6.0 or later, the only runtime dependency
+- A Unix-like OS. Verified on macOS; native Windows is not supported.
+- [uv](https://docs.astral.sh/uv/) is the recommended installer. It is not required.
 
----
+The tmux reference runtime needs more; see
+[Optional: tmux reference runtime](#optional-tmux-reference-runtime).
 
 ## 1. Install
 
 ```bash
-git clone https://github.com/yongjunan111/karajan.git && cd karajan
-uv sync
+git clone https://github.com/yongjunan111/karajan.git
+cd karajan
+uv sync --frozen --no-dev
 ```
 
-The `orchctl` script is the CLI entry point. Run it via the project venv:
+This creates `.venv/` in the checkout and installs the locked PyYAML version from
+`uv.lock`. `--no-dev` leaves out the development tools (pytest). uv uses the Python
+version in `.python-version` (3.12).
 
-```bash
-# Activate venv (optional, but convenient)
-source .venv/bin/activate
+Without uv, use any Python 3.11+ interpreter that has PyYAML 6.0+, and run the
+commands below with it instead of `.venv/bin/python`.
 
-# Or prefix each command:
-# .venv/bin/python orchctl <command>
-```
+Run every command in this guide from the checkout root. `orchctl` is a script in
+the checkout, not a command on your `PATH`.
 
-Activating the venv does not put the repository script on PATH. For the short
-commands below, define a shell function while in the checkout:
+## 2. Choose a state root
 
-```bash
-export KARAJAN_PYTHON="$PWD/.venv/bin/python"
-export KARAJAN_SCRIPT="$PWD/orchctl"
-orchctl() { "$KARAJAN_PYTHON" "$KARAJAN_SCRIPT" "$@"; }
-```
-
-Or replace `orchctl` with `.venv/bin/python orchctl` while in the checkout.
-
----
-
-## 2. Choose A State Root
-
-By default, Karajan writes live state to `.orchestrator/` in the checkout. For a
-clean operator setup, put live state outside the repo:
+Karajan keeps all task state as YAML files under one directory, the state root.
+Keep it outside the checkout:
 
 ```bash
 export KARAJAN_STATE_ROOT="$HOME/.karajan/state"
 ```
 
-Skip this if you only want a quick local demo inside the checkout.
+Set this variable in every shell where you run `orchctl`. If it is unset, Karajan
+uses `.orchestrator/` inside the checkout; that location is kept for compatibility.
+For a throwaway trial, use a temporary directory instead, for example
+`export KARAJAN_STATE_ROOT="$(mktemp -d)"`.
 
-Throughout this guide, `<state-root>` means the active `KARAJAN_STATE_ROOT` directory, or the checkout's `.orchestrator/` directory when that variable is unset.
+In this guide, `<state-root>` means the directory in `KARAJAN_STATE_ROOT`.
 
----
-
-## 3. Initialize
+## 3. Initialize the state root
 
 ```bash
-orchctl init
+.venv/bin/python orchctl init
 ```
 
-This creates the active state root structure. By default the state root is
-`.orchestrator/` in the checkout; if `KARAJAN_STATE_ROOT` is set, the same
-structure is created there instead:
+`init` creates the state root and anything missing in it. Running it again leaves
+existing files unchanged.
 
-```
+```text
 <state-root>/
-  config.yaml          # Runtime config (permissions mode, etc.)
-  peer_registry.yaml   # Known worker sessions
-  active_programs.yaml # Active programs
-  handoffs/            # Task delegation YAML files
-  rooms/               # Isolated workspaces
-  runtime/             # Derived runtime artifacts (sessions, dispatches, etc.)
+  config.yaml            # settings
+  peer_registry.yaml     # registered workers and reviewers
+  active_programs.yaml   # programs (groups of rooms)
+  rooms/TEMPLATE/        # template for new rooms
+  handoffs/              # one YAML file per handoff
+  runtime/               # sessions/, dispatches/, bootstrap/, checkpoints/
 ```
 
-If the state root already exists, `init` is a no-op for existing files.
+With an external state root, `init` writes a minimal `config.yaml`. All options
+are described in `.orchestrator/config.example.yaml` in the checkout.
 
----
-
-## 4. Health Check
+## 4. Check core readiness
 
 ```bash
-orchctl doctor
+.venv/bin/python orchctl doctor --core
 ```
 
-Checks that the directory structure is intact, config is valid, and the environment is ready. Review any warnings before proceeding.
+`--core` runs only the checks the core needs: Python and PyYAML, the state root
+layout, the peer registry and `config.yaml`. A warning that the peer registry has
+no peers is expected at this point. The command exits with status 1 if a core
+check fails.
 
-`orchctl doctor` reports core readiness separately from the current reference runtime readiness. Use `orchctl doctor --core` for only the core checks, or `orchctl doctor --runtime tmux-claude` when you want tmux + Claude Code readiness to be enforced.
+`orchctl doctor` without options also reports tmux and Claude Code readiness, as
+warnings. `--runtime tmux-claude` turns those into failures.
 
----
+## 5. Create a room
 
-## 5. Register a Worker Peer
-
-A peer is a named worker session the orchestrator can dispatch work to.
+A Room is the workspace for one task. It holds the goal, constraints, completion
+criteria and current situation, plus an append-only log.
 
 ```bash
-orchctl peer add demo-worker --type worker --cwd /tmp/demo-project
+.venv/bin/python orchctl room create auth-fix \
+  --name "Fix auth error" \
+  --goal "Return 401 when a protected API is called with an expired token"
 ```
 
-This registers `demo-worker` in `<state-root>/peer_registry.yaml` with working directory `/tmp/demo-project`.
+Room, handoff and peer IDs use lowercase letters, digits and hyphens, up to 64
+characters.
 
-List registered peers:
+## 6. Set constraints and completion criteria
 
 ```bash
-orchctl peer list
+.venv/bin/python orchctl room contract auth-fix \
+  --constraint "Keep normal login behavior unchanged" \
+  --acceptance-criterion "A regression test returning 401 for expired tokens passes"
 ```
 
----
+Both options can be repeated. Each call replaces the whole list it sets.
 
-## 6. Create the Demo Project Directory
+## 7. Check the room
 
 ```bash
-mkdir -p /tmp/demo-project
+.venv/bin/python orchctl room show auth-fix
 ```
 
-This is where the dispatched worker session will run.
+`room show` prints the room state and a handoff summary derived from the handoff
+files. The room state is stored in `<state-root>/rooms/auth-fix/state.yaml` and
+the log in `<state-root>/rooms/auth-fix/log.md`.
 
----
+The README Quick start ends here. The next steps delegate the work and review it.
 
-## 7. Create a Room
+## 8. Register a worker and a reviewer
 
-A room is an isolated workspace for a task or conversation thread.
+A peer is a named identity in `<state-root>/peer_registry.yaml`.
 
 ```bash
-orchctl room create demo-task \
-  --name "Demo Task" \
-  --goal "Say hello from a worker session"
+.venv/bin/python orchctl peer add auth-worker --type worker
+.venv/bin/python orchctl peer add auth-reviewer --type reviewer
+.venv/bin/python orchctl peer list
 ```
 
-Verify it was created:
+In this walkthrough you act as both. Only the assigned peer can claim and complete
+a handoff. Only a peer of type `reviewer` can approve or request changes, and
+never on a handoff assigned to it or completed by it. These are local identity
+checks, not authentication: anyone with access to the CLI or the state files can
+act as any peer.
+
+## 9. Create a handoff
+
+A Handoff assigns one piece of work: who does it, what to do and what evidence to
+report when it is done.
 
 ```bash
-orchctl room list
-orchctl room show demo-task
+.venv/bin/python orchctl handoff create auth-fix-impl \
+  --room auth-fix \
+  --to auth-worker \
+  --task "Make protected API routes return 401 for expired access tokens" \
+  --validation "Run the auth regression tests" \
+  --non-goal "Do not change the login flow" \
+  --priority high
 ```
 
----
+`--validation` adds a step the worker must report evidence for. `--non-goal`
+records what must not be done, for the reviewer to check. Other contract options
+include `--scope`, `--constraint`, `--acceptance-criterion`, `--invariant` and
+`--failure-example`; see `handoff create --help`.
 
-## 8. Set Room Memory
-
-Room memory gives the orchestrator (and dispatched workers) operational context.
+Inspect the handoff:
 
 ```bash
-orchctl room memory demo-task \
-  --execution-cwd /tmp/demo-project \
-  --current-summary "Ready to dispatch"
+.venv/bin/python orchctl handoff show auth-fix-impl
+.venv/bin/python orchctl handoff brief auth-fix-impl
 ```
 
----
+`handoff show` prints the handoff YAML, which is the authoritative record.
+`handoff brief` renders the instructions a worker receives: room context, the
+contract, the evidence to report and the exact `claim` and `complete` commands.
+The brief is derived and changes nothing.
 
-## 9. Create a Handoff
+## 10. Claim and complete the work (as the worker)
 
-A handoff is the structured delegation contract sent to a worker.
+A worker would do the work at this point. This walkthrough changes no code; the
+file names and evidence below are example text.
 
 ```bash
-orchctl handoff create demo-impl \
-  --room demo-task \
-  --to demo-worker \
-  --task "Create a hello.txt file with 'Hello from orchestrator'" \
-  --priority low
+.venv/bin/python orchctl handoff claim auth-fix-impl --by auth-worker
+
+.venv/bin/python orchctl handoff complete auth-fix-impl \
+  --by auth-worker \
+  --summary "Expired access tokens now get 401" \
+  --file src/auth/middleware.py \
+  --verification "Auth regression tests passed" \
+  --validation-cover "1:Auth regression tests passed" \
+  --room-criterion-cover "1:test_expired_token_returns_401 passed"
 ```
 
-Inspect the generated YAML:
+A cover option links evidence to one contract item as `<index>:<evidence>`,
+counting from 1:
+
+- `--validation-cover` for validation steps
+- `--task-criterion-cover` for the handoff's acceptance criteria
+- `--room-criterion-cover` for the room's acceptance criteria
+- `--must-address-cover` for rework items (step 13)
+
+Completion is the worker's report, not approval. The recorded evidence is a
+claim for the reviewer to check, not proof.
+
+## 11. Review the result (as the reviewer)
 
 ```bash
-orchctl handoff show demo-impl
+.venv/bin/python orchctl handoff review auth-fix-impl
 ```
 
----
+The review packet lists the contract, the evidence recorded for each item and
+review signals such as missing coverage. It records nothing.
 
-## 10. Check the Dispatch Plan
+## 12. Request changes
 
-Before dispatching, preview the allocation recommendation. This is still a core read-only operation; it does not start tmux and does not launch a worker:
+The reviewer finds a missing case:
 
 ```bash
-orchctl handoff dispatch-plan demo-impl
+.venv/bin/python orchctl handoff request-changes auth-fix-impl \
+  --by auth-reviewer \
+  --note "Expired refresh tokens are not covered" \
+  --must-address "Return 401 for expired refresh tokens and add a regression test"
 ```
 
-This outputs one of:
-- `fresh_session` — no active session for this peer, a new tmux session will be created
-- `reuse_existing_session` — an eligible idle session exists
-- `wait_for_existing_assignment` — peer is already working on something
-- `cannot_allocate` — a blocker or parse error prevents dispatch
+If the result had been acceptable, the reviewer would approve it instead, as in
+step 14. A handoff gets only one review outcome.
 
-For a clean run, you should see `fresh_session`.
+## 13. Rework
 
----
-
-## 11. Optional: Dispatch Through The Reference Runtime
-
-The current working reference deployment uses tmux as the runtime and Claude Code as the worker. This step is optional for the core CLI loop. Run it when you want to exercise the reference runtime path:
+Rework does not reopen the reviewed handoff. It creates a new handoff with the
+same task contract plus the must-address items:
 
 ```bash
-orchctl handoff dispatch demo-impl
+.venv/bin/python orchctl handoff rework auth-fix-impl --by auth-reviewer
 ```
 
-This creates a tmux session for `demo-worker` with the working directory set to `/tmp/demo-project`. The session receives shell environment hooks and a bootstrap document injected as context.
+The new handoff is `auth-fix-impl-rework-1`. Its YAML records
+`rework_of: auth-fix-impl`, and its brief has a Rework Delta section listing the
+must-address items. It goes to the original assignee unless you pass `--to`.
 
-**Worker auto-launch:** If `claude` CLI is installed, a Claude worker will be launched automatically inside the tmux session. This is controlled by the global config option `dispatch.auto_launch_worker` (default: `true`). If `claude` is not installed, the tmux session is created but you must start the worker manually. To disable auto-launch, set `dispatch.auto_launch_worker: false` in `<state-root>/config.yaml`.
+The worker claims and completes it, with evidence for every item:
 
-**Permissions mode:** By default, Claude prompts for permission on tool use. This is a global setting in `<state-root>/config.yaml` (not per-peer). For trusted local use:
+```bash
+.venv/bin/python orchctl handoff claim auth-fix-impl-rework-1 --by auth-worker
+
+.venv/bin/python orchctl handoff complete auth-fix-impl-rework-1 \
+  --by auth-worker \
+  --summary "Expired access and refresh tokens now get 401" \
+  --file src/auth/middleware.py \
+  --file tests/test_auth_expiry.py \
+  --verification "Auth regression tests passed" \
+  --validation-cover "1:Auth regression tests passed" \
+  --room-criterion-cover "1:test_expired_token_returns_401 passed" \
+  --must-address-cover "1:test_expired_refresh_token_returns_401 passed"
+```
+
+## 14. Approve
+
+```bash
+.venv/bin/python orchctl handoff approve auth-fix-impl-rework-1 \
+  --by auth-reviewer \
+  --note "Checked the refresh-token regression test"
+```
+
+`approve` refuses unless every validation step, acceptance criterion (handoff and
+room) and must-address item has evidence recorded against the current contract.
+Without the `--must-address-cover` option in step 13, for example, it fails with:
+
+```text
+Error: Cannot approve — must_address item(s) [1] remain uncovered; use --must-address-cover
+```
+
+Until a review outcome is recorded, the worker can add missing evidence with
+`handoff supplement-evidence`. `approve` also refuses a peer that is not of type
+`reviewer`, and a reviewer that is the handoff's assignee or completer.
+
+Because this handoff continues an earlier one, `approve` also prints wiki
+suggestions. They are read-only hints; no wiki files are written.
+`handoff wiki-suggest <handoff-id>` shows them again.
+
+## 15. Check the record
+
+```bash
+.venv/bin/python orchctl handoff list --room auth-fix
+.venv/bin/python orchctl room show auth-fix
+```
+
+Both handoffs are `completed`: the original with review `changes_requested`, the
+rework with `approved`. The room log, `<state-root>/rooms/auth-fix/log.md`, has
+an entry for each change: room creation, contract, each handoff's creation,
+claim and completion, the change request, the rework and the approval.
+
+## 16. Clean up
+
+Karajan has no command that deletes rooms or handoffs; they remain as the record
+of the work. `peer remove <peer-id>` removes a peer. If you used a throwaway state
+root, delete that directory.
+
+## Optional: tmux reference runtime
+
+The tmux reference runtime runs interactive Claude Code workers in tmux sessions.
+The core steps above do not need it. In the author's setup, Telegram reaches these
+workers through an external bridge; that bridge is not in this repository.
+
+Other execution paths: for Claude Code or Codex CLI workers run as subprocesses
+without tmux, see the [CTO execution harness](cto-harness.md). For the separate
+single-team reference executor (macOS only), see [executor.md](executor.md).
+
+### What it needs
+
+- tmux.
+- Claude Code, set by absolute path as `worker.claude_bin` in
+  `<state-root>/config.yaml`. The worker launch does not look up `PATH`, so the
+  default value `claude` blocks the launch, even though `doctor` accepts a
+  `claude` it finds on `PATH`.
+- Network access to `registry.npmjs.org` when a worker starts. Before starting
+  Claude Code, Karajan checks that the installed version equals the current
+  `latest` release of `@anthropic-ai/claude-code` on npm. This check ignores proxy
+  environment variables and has no offline fallback. If it fails, the worker is
+  not started.
+
+Check readiness:
+
+```bash
+.venv/bin/python orchctl doctor --runtime tmux-claude
+```
+
+This fails if tmux or the configured Claude Code binary is missing. It does not
+run the npm version check.
+
+### Configure
+
+Edit `<state-root>/config.yaml`:
 
 ```yaml
 worker:
-  permissions_mode: skip-permissions
+  permissions_mode: normal          # normal | auto | skip-permissions
+  claude_bin: /absolute/path/to/claude
+dispatch:
+  auto_launch_worker: true
+  auto_register_peer: true
 ```
 
----
+- `permissions_mode`: `normal` keeps Claude Code's permission prompts. `auto`
+  starts it with `--permission-mode auto`. `skip-permissions` starts it with
+  `--dangerously-skip-permissions`; use it only for trusted local setups.
+- `worker.model` (optional) is passed to Claude Code as `--model`.
+- `auto_launch_worker: false` creates the tmux session without starting Claude
+  Code.
+- `auto_register_peer: true` lets dispatch register an unknown peer, using the
+  room's execution directory as its working directory.
+- Write `true` and `false` without quotes. A quoted `"false"` is rejected.
 
-## 12. Verify The Reference Runtime Session
+### Dispatch a handoff
 
-List active tmux sessions:
+Point the room at an existing project directory and register a worker with the
+same directory. Both paths must be absolute and point to the same directory;
+dispatch refuses a mismatch.
 
 ```bash
-tmux list-sessions
+.venv/bin/python orchctl room memory auth-fix --execution-cwd /path/to/your/project
+.venv/bin/python orchctl peer add auth-tmux-worker --type worker --cwd /path/to/your/project
 ```
 
-You should see a session named after `demo-worker` (e.g. `orchctl-demo-worker` or similar). Attach to inspect it:
+Create a handoff for that worker:
 
 ```bash
-tmux attach -t <session-name>
+.venv/bin/python orchctl handoff create auth-fix-tmux \
+  --room auth-fix \
+  --to auth-tmux-worker \
+  --task "Return 401 for expired tokens on the admin API" \
+  --validation "Run the auth regression tests"
 ```
 
-Detach with `Ctrl-b d`.
-
----
-
-## 13. Claim the Handoff
-
-Before completing a handoff, the worker must claim it (transition from `open` to `claimed`):
+Preview the allocation. This is read-only: it starts nothing and changes no state.
 
 ```bash
-orchctl handoff claim demo-impl --by demo-worker
+.venv/bin/python orchctl handoff dispatch-plan auth-fix-tmux
 ```
 
-Verify the status changed:
+The recommendation is one of:
+
+- `fresh_session`: no reusable session exists; dispatch will create a new tmux
+  session.
+- `reuse_existing_session`: an idle, clean session of the same peer exists that
+  is not bound to another room or handoff, with a valid lease and a live tmux
+  pane.
+- `wait_for_existing_assignment`: this handoff is already bound to a session.
+- `cannot_allocate`: something blocks allocation, such as a peer that is not
+  registered and cannot be auto-registered, a room blocker, a blocked or
+  completed handoff, unreadable session files or a working-directory mismatch.
+  The plan states the reason.
+
+Here you should see `fresh_session`. Then dispatch:
 
 ```bash
-orchctl handoff show demo-impl
+.venv/bin/python orchctl handoff dispatch auth-fix-tmux
 ```
 
-The status should now be `claimed`.
+For `fresh_session`, dispatch:
 
----
+- creates a detached tmux session, here `orch-auth-tmux-worker-auth-fix-tmux`, in
+  the peer's working directory, and records it in
+  `<state-root>/runtime/sessions/auth-tmux-worker-auth-fix-tmux.yaml`;
+- writes the brief and session details to
+  `<state-root>/runtime/dispatches/auth-fix-tmux.md`;
+- sets session variables and loads shell hooks in the pane, and writes a startup
+  packet to `<state-root>/runtime/bootstrap/`;
+- if `auto_launch_worker` is true and the launch checks pass, including the
+  version check, sends the command that starts Claude Code with that packet.
 
-## 14. Complete the Handoff
+The output shows `session`, `tmux_session`, `tmux_target` and `launch_status`.
+`starting` means the start command was sent; whether Claude Code actually started
+is recorded separately as the session's worker state. `skipped` means auto-launch
+is off. `degraded` means a step failed, for example the version check; the tmux
+session and its record remain, and `launch_reasons` says why.
 
-Once the work is done (manually or by the worker), mark the handoff complete:
+### Follow the worker
 
 ```bash
-orchctl handoff complete demo-impl \
-  --by demo-worker \
-  --summary "Created hello.txt"
+.venv/bin/python orchctl session show auth-tmux-worker-auth-fix-tmux
+tmux attach -t orch-auth-tmux-worker-auth-fix-tmux
 ```
 
-Check the final state:
+Detach from tmux with `Ctrl-b d`. The worker claims and completes the handoff with
+the commands in its brief. Review, rework and approval work as in steps 11 to 14.
+
+Completing the handoff does not stop an interactive Claude Code session. After
+the worker process has exited, release the session:
 
 ```bash
-orchctl handoff show demo-impl
-orchctl room show demo-task
+.venv/bin/python orchctl session release auth-tmux-worker-auth-fix-tmux
 ```
 
----
+`session release` refuses while the worker or its launcher is still running.
+After release, a later dispatch may reuse the idle shell; `dispatch-plan` shows
+whether it will. If you no longer need the tmux session, exit its shell or run
+`tmux kill-session -t orch-auth-tmux-worker-auth-fix-tmux`.
 
-## 15. Clean Up
+## What's next
 
-Kill the tmux session:
+- [CTO execution harness](cto-harness.md): the `task`, `org` and `host` commands,
+  and CLI workers without tmux. Live model runs need both `enabled: true` in the
+  adapter config and `--allow-live` on the command.
+- [Architecture](architecture.md): core concepts and the state model.
+- `room readiness <room-id>` suggests a next action for a room. `room memory` and
+  `room discovery` record the current situation and planning notes.
+- `handoff block` and `handoff unblock` record and clear a blocker on claimed work.
+- `handoff create --kind discovery` marks investigation work. Lifecycle and review
+  rules are the same.
+- `handoff create --execution-mode delegate_required` requires recorded sub-tasks
+  before completion; see the [approve gate policy](policy-delegate-required-approve-gate.md)
+  and the [sub-handoff format](sub-handoff-format.md).
+- [Documentation index](README.md)
+
+## Running the tests
 
 ```bash
-tmux kill-session -t <session-name>
+uv sync --frozen
+KARAJAN_STATE_ROOT="$(mktemp -d)" .venv/bin/python -m pytest -q -p no:cacheprovider
 ```
 
-Remove the room (deletes the room directory and state files):
+`uv sync --frozen` without `--no-dev` also installs pytest. Two compatibility
+tests need `KARAJAN_COMPAT_ORIGINAL_SNAPSHOT` set to the path of the
+pre-integration product tree; without it they fail with `KeyError`:
 
-```bash
-# Rooms are directory-backed; remove manually if needed:
-rm -rf .orchestrator/rooms/demo-task
-```
-
-Remove the peer registration:
-
-```bash
-orchctl peer remove demo-worker
-```
-
----
-
-## What's Next
-
-- The full handoff lifecycle is: `create` → `dispatch` → `claim` → `complete` → `review` → `approve`. This guide covered the first five steps.
-- Add a `type: reviewer` peer and try `orchctl handoff review` + `orchctl handoff approve` to complete the cycle
-- Set `--kind discovery` on a handoff to use the discovery workflow
-- Read `docs/architecture.md` for the full design
-- Use the current Telegram + tmux + Claude Code setup as the reference deployment if you want 24/7 remote operation from an always-on host
-- After `approve`, the orchestrator automatically suggests wiki updates based on the completed cycle. Run `orchctl handoff wiki-suggest <id>` to see suggestions manually.
-
-호환 시험(`test_review_legacy_projection`, `test_subprocess_hierarchy`)은 `KARAJAN_COMPAT_ORIGINAL_SNAPSHOT`에 통합 전 제품 트리 경로가 필요하다.
+- `tests/test_review_legacy_projection.py::test_original_accepted_extra_metadata_receipts_survive_candidate_without_rewrite`
+- `tests/test_subprocess_hierarchy.py::test_existing_accepted_goal_and_receipts_survive_new_code_without_rewrite`

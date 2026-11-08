@@ -2,7 +2,7 @@
 
 This document records major architectural decisions and the approaches we tried, measured, and abandoned on the way to the current design.
 
-Authoritative truth remains code, `.orchestrator/*.yaml`, and git history. This file is design rationale, not state.
+Authoritative truth remains code, the YAML state under the state root (`KARAJAN_STATE_ROOT`; `.orchestrator/` when unset), and git history. This file is design rationale, not state. Paths written below as `.orchestrator/...` mean that state root.
 
 ---
 
@@ -87,10 +87,10 @@ Authoritative truth remains code, `.orchestrator/*.yaml`, and git history. This 
     - 레포 경계를 넘는 심볼릭 링크/상대 트래버설 우회를 차단하기 쉬워진다
   - (c) V2는 리포트를 **재검증**한다: 리포트에 기록된 YAML 해시/게시 상태/git layout이 *호출 시점 현재 값*과 일치해야 한다. 불일치 시 아카이브를 수행하지 않고 `stale_report`로 실패한다.
   - (d) V2는 리포트의 `audit_verdict`가 `promoted`인 세션에 대해서만 아카이브를 수행한다. `at-risk`/`unbound`/`parse-error`는 거부한다.
-  - (e) V2는 V1이 하지 않는 runtime 재검증(tmux 생사, 프로세스 존재 등)을 호출 시점에 수행한다 — 단, 이는 V2 시점의 재확인이지 V1 리포트 재구성이 아니다.
+  - (e) V2는 V1이 하지 않는 runtime 재검증(tmux 생사, 프로세스 존재 등)을 호출 시점에 수행한다 — 단, 이는 V2 시점의 재확인이지 V1 리포트 재구성이 아니다. (현재 구현 주: V2는 호출 시점에 tmux·프로세스를 다시 확인하지 않고, YAML 해시와 git 상태만 다시 확인한다.)
 
 - **V3+ — Automatic Idle Cleanup (로드맵만 기록, 현시점 미구현):**
-  - (a) V3는 `last_active_time` 임계 초과 세션을 대상으로 **자동 V1 감사 → 자동 V2 아카이브**를 연결하는 단계다.
+  - (a) V3는 `last_active_at` 임계 초과 세션을 대상으로 **자동 V1 감사 → 자동 V2 아카이브**를 연결하는 단계다.
   - (b) V3는 **V1과 V2가 실전에서 안정화된 이후에만** 착수한다. 안정화 기준(최소): V1/V2 각각 복수 실사용 사이클 무사고, at-risk 분류의 false-positive/false-negative 케이스 기록 누적, 운영자의 수동 아카이브 경험.
   - (c) V3 이전에는 어떤 idle timer/hook도 세션을 자동으로 아카이브하지 않는다.
   - (d) V3에 들어가더라도 자동 경로는 **revert/undo 가능한 형태**(격리 이동 + 보존 기간)로 설계해야 하며, 즉시 하드 삭제는 금지한다.

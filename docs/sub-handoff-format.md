@@ -361,15 +361,16 @@ When the parent handoff's `execution.mode` is `delegate_required`, the
 default-direct posture above does NOT apply. The team lead MUST decompose
 and MUST NOT edit files directly. The bootstrap renders a hard
 `DELEGATION REQUIRED — DO NOT IMPLEMENT DIRECTLY` block at the top of the
-team lead protocol, and the completion gate refuses direct-edit
-completions.
+team lead protocol. The completion gate refuses completion unless
+`execution.child_handoffs` records at least one `completed` sub-task, each
+with `owned_files` and `evidence`; it cannot see who edited the files.
 
 References:
 
-- Operational rule and read-only cleanup report: `docs/session-cleanup-policy.md`
-  (delivered by handoff `orch-session-cleanup-policy-v1`).
-- Schema and completion gate contract: handoff `orch-delegation-gate-schema`
-  (the `execution` block, `child_handoffs` list, and gate behavior live there).
+- Operational rule and read-only cleanup report: `docs/session-cleanup-policy.md`.
+- Schema and completion gate contract: `orchctl handoff create --execution-mode`,
+  `orchctl handoff add-subtask` and the gates in `lib/handoffs.py` (tests:
+  `tests/test_delegation_gate.py`, `tests/test_delegate_approve_gate.py`).
 
 If you are editing this format spec because you need a new sub-handoff
 field, check those two contracts first — the gate likely already covers

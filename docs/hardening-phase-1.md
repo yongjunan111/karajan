@@ -1,6 +1,6 @@
 # Hardening phase 1: product, task, and state identity
 
-Baseline: `f7c80d859122a3523d3a5066dc519e290833918a`.
+Baseline: the pre-publication revision of 2026-09-16.
 
 This change fixes path/record identity before evaluating Karajan's efficiency.
 It does not complete the session lifecycle or prove any benefit from AI use.
