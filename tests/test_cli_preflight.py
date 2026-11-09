@@ -72,6 +72,14 @@ def test_existing_output_is_not_replaced(tmp_path,monkeypatch):
     assert output.read_text()=='keep'
 
 
+def test_cli_entry_reports_invalid_input_without_traceback(tmp_path,capsys):
+    output=tmp_path/'existing.json';output.write_text('{}')
+    code=pre.run_cli_preflight(SimpleNamespace(output=str(output),binary='/configured/codex'))
+    err=capsys.readouterr().err
+    assert code==1 and err.startswith('Error: Use a new absolute output path') and 'Traceback' not in err
+    assert output.read_text()=='{}'
+
+
 def test_capture_only_metadata_requests(tmp_path,monkeypatch):
     import io
     binary,path,data,calls=receipt(tmp_path,monkeypatch)

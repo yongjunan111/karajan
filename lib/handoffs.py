@@ -1566,12 +1566,14 @@ def cmd_handoff_approve(args):
         # Standalone delegated work retains its existing adversarial artifact gate.
         artifact = hierarchical_review or _find_valid_adversarial_review(handoff_id, handoff_state)
         if not artifact:
+            reviews_dir = os.path.join(storage.RUNTIME_DIR, "adversarial-reviews", handoff_id)
             print(
                 "Error: Cannot approve — missing: adversarial review — "
-                "no markdown under .orchestrator/runtime/adversarial-reviews/<handoff-id>/ "
-                "matching all 5 conditions (handoff_id match, verdict==ship-as-is, "
-                "review_target_completed_at==completed_at, reviewer != assignee && != completer, "
-                "path under correct dir)",
+                f"no markdown under {reviews_dir}/ meets every condition: handoff_id matches, "
+                "verdict is ship-as-is, review_target_completed_at equals completed_at, "
+                "review_target_evidence_revision equals resolution.evidence_revision, "
+                "the reviewer is a registered peer other than the assignee and completer, "
+                "and the file was modified after completion",
                 file=sys.stderr,
             )
             sys.exit(1)
@@ -2311,7 +2313,7 @@ def _write_adversarial_review_atomic(
 @storage.mutation
 def cmd_handoff_add_adversarial_review(args):
     """Write an adversarial review markdown artifact under
-    .orchestrator/runtime/adversarial-reviews/<handoff-id>/<UTC-iso-ts>.md
+    <state-root>/runtime/adversarial-reviews/<handoff-id>/<UTC-iso-ts>.md
     with strict frontmatter copying handoff timestamps.completed_at."""
     handoff_id = args.handoff_id
     reviewer = args.reviewer

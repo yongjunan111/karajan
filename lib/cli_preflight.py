@@ -5,6 +5,7 @@ import os
 import re
 import select
 import subprocess
+import sys
 import time
 from datetime import datetime, timezone
 from pathlib import Path
@@ -110,3 +111,13 @@ def cmd_cli_preflight(args):
     output.parent.mkdir(parents=True,exist_ok=True)
     with output.open('x') as stream:json.dump(receipt,stream,ensure_ascii=False,indent=2)
     print(json.dumps(receipt,ensure_ascii=False,indent=2))
+
+
+def run_cli_preflight(args):
+    """CLI entry point: report invalid input as one error line, not a traceback."""
+    try:
+        cmd_cli_preflight(args)
+    except (ValueError, OSError) as exc:
+        print(f'Error: {exc}', file=sys.stderr)
+        return 1
+    return 0

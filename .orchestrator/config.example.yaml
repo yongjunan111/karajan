@@ -13,8 +13,8 @@ worker:
   # then delegates to sub-agents with lighter models (sonnet/haiku) via Agent tool.
   # model: opus
 
-  # Path to the claude CLI binary. Uses $PATH lookup by default.
-  # If claude is not in PATH (common with ~/.local/bin installs), set the absolute path:
+  # Absolute path to the claude CLI binary. Worker launch refuses a relative
+  # name such as the default `claude`; `orchctl doctor` shows the path it found.
   # claude_bin: /home/your-user/.local/bin/claude
   claude_bin: claude
 

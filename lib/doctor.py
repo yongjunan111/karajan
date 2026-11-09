@@ -13,7 +13,7 @@ def cmd_doctor(args):
     core_checks = [
         ("Python version", _check_python),
         ("PyYAML importable", _check_pyyaml),
-        (".orchestrator/ directory", _check_orchestrator_dir),
+        ("State root directory", _check_orchestrator_dir),
         ("Room template", _check_template),
         ("Peer registry", _check_peer_registry),
         ("Handoffs directory", _check_handoffs_dir),
@@ -146,19 +146,24 @@ def _check_claude():
             return _check_claude_version(claude_bin, "(from config)")
         return "fail", f"'{claude_bin}' (from config) not found or not executable"
 
-    # 2. Try PATH lookup
-    path = shutil.which(claude_bin)
-    if path:
-        return _check_claude_version(path, "")
-
-    # 3. If default 'claude' not in PATH, check common install locations
-    if claude_bin == "claude":
-        for candidate in _CLAUDE_COMMON_PATHS:
-            if os.path.isfile(candidate) and os.access(candidate, os.X_OK):
-                return _check_claude_version(
-                    candidate,
-                    f"(not in PATH — consider setting worker.claude_bin: {candidate} in config)",
-                )
+    # 2. Worker launch accepts only an absolute path, so a relative name found
+    # on PATH or in a common install location is a warning naming the path to set.
+    found = shutil.which(claude_bin)
+    if not found and claude_bin == "claude":
+        found = next(
+            (
+                candidate
+                for candidate in _CLAUDE_COMMON_PATHS
+                if os.path.isfile(candidate) and os.access(candidate, os.X_OK)
+            ),
+            None,
+        )
+    if found:
+        _, detail = _check_claude_version(found, "")
+        return "warn", (
+            f"{detail}; worker launch needs an absolute path: "
+            f"set worker.claude_bin: {os.path.abspath(found)} in config"
+        )
 
     if claude_bin != "claude":
         return "fail", f"'{claude_bin}' (from config) not found in PATH"

@@ -24,7 +24,7 @@ from lib.bootstrap import cmd_session_bootstrap
 from lib.pipeline import cmd_task_run
 from lib.cto import cmd_task_prepare
 from lib.hierarchy import cmd_org
-from lib.cli_preflight import cmd_cli_preflight
+from lib.cli_preflight import run_cli_preflight
 from lib.host_protocol import cmd_host
 from lib.cto_runtime import cmd_task_execute, cmd_task_verify, cmd_task_report, cmd_task_checks
 from lib.init import cmd_init
@@ -345,7 +345,7 @@ def build_parser() -> argparse.ArgumentParser:
     # handoff add-adversarial-review
     hadvrev_p = handoff_sub.add_parser(
         "add-adversarial-review",
-        help="Write an adversarial review markdown artifact under .orchestrator/runtime/adversarial-reviews/<handoff-id>/",
+        help="Write an adversarial review markdown artifact under <state-root>/runtime/adversarial-reviews/<handoff-id>/",
     )
     hadvrev_p.add_argument("handoff_id", metavar="<handoff-id>")
     hadvrev_p.add_argument("--reviewer", required=True, help="Peer ID of the reviewer")
@@ -445,7 +445,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     cp = sub.add_parser("cli-preflight", help="Read-only explicit CLI identity/model catalog receipt; no inference")
     cp.add_argument("--binary", required=True); cp.add_argument("--output", required=True)
-    cp.set_defaults(func=cmd_cli_preflight)
+    cp.set_defaults(func=run_cli_preflight)
 
     host_p = sub.add_parser("host", help="Bounded host model proposal protocol")
     host_sub = host_p.add_subparsers(dest="host_command", required=True)
