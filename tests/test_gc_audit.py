@@ -11,6 +11,7 @@ Invariants under test:
   `runtime_observation` only.
 - Running `gc-audit` does not mutate any YAML under `.orchestrator/`.
 """
+
 import json
 import os
 import subprocess
@@ -33,6 +34,7 @@ class Args:
 # ---------------------------------------------------------------------------
 # Shared setup
 # ---------------------------------------------------------------------------
+
 
 def _patch_storage(monkeypatch, base_dir):
     """Redirect every storage path into base_dir/.orchestrator/."""
@@ -57,6 +59,7 @@ def _patch_storage(monkeypatch, base_dir):
 
 def _patch_tmux_dead(monkeypatch):
     """Force all tmux observations to report dead without subprocess."""
+
     def _fake_observe(session, target):
         return {
             "tmux_session": session or None,
@@ -65,11 +68,13 @@ def _patch_tmux_dead(monkeypatch):
             "observation_method": "test_stub",
             "observed_at": "2026-04-24T12:00:00Z",
         }
+
     monkeypatch.setattr(gc_audit, "_observe_tmux", _fake_observe)
 
 
 def _patch_tmux_unknown(monkeypatch):
     """Force tmux observations to report unknown (tmux unavailable)."""
+
     def _fake_observe(session, target):
         return {
             "tmux_session": session or None,
@@ -78,6 +83,7 @@ def _patch_tmux_unknown(monkeypatch):
             "observation_method": "tmux_unavailable",
             "observed_at": "2026-04-24T12:00:00Z",
         }
+
     monkeypatch.setattr(gc_audit, "_observe_tmux", _fake_observe)
 
 
@@ -103,8 +109,9 @@ def _write_room(base_dir, room_id, execution_cwd=None):
         yaml.dump({"room": {"id": "TEMPLATE"}}, f)
 
 
-def _write_handoff(base_dir, handoff_id, room_id, status="open",
-                   review_outcome=None, to_peer="test-worker"):
+def _write_handoff(
+    base_dir, handoff_id, room_id, status="open", review_outcome=None, to_peer="test-worker"
+):
     state = {
         "handoff": {
             "id": handoff_id,
@@ -125,9 +132,16 @@ def _write_handoff(base_dir, handoff_id, room_id, status="open",
         yaml.dump(state, f)
 
 
-def _write_session(base_dir, session_id, room_id=None, handoff_id=None,
-                   peer_id="test-worker", cwd=None, tmux_session="sess-1",
-                   tmux_target="%42"):
+def _write_session(
+    base_dir,
+    session_id,
+    room_id=None,
+    handoff_id=None,
+    peer_id="test-worker",
+    cwd=None,
+    tmux_session="sess-1",
+    tmux_target="%42",
+):
     state = {
         "session": {
             "id": session_id,
@@ -141,9 +155,7 @@ def _write_session(base_dir, session_id, room_id=None, handoff_id=None,
             "cwd": cwd or base_dir,
         }
     }
-    path = os.path.join(
-        base_dir, ".orchestrator", "runtime", "sessions", f"{session_id}.yaml"
-    )
+    path = os.path.join(base_dir, ".orchestrator", "runtime", "sessions", f"{session_id}.yaml")
     with open(path, "w") as f:
         yaml.dump(state, f)
 
@@ -151,8 +163,14 @@ def _write_session(base_dir, session_id, room_id=None, handoff_id=None,
 def _write_peer_registry(base_dir, peer_ids=("test-worker",)):
     reg = {
         "peers": [
-            {"id": pid, "name": pid, "type": "worker", "cwd": base_dir,
-             "capabilities": [], "status": "available"}
+            {
+                "id": pid,
+                "name": pid,
+                "type": "worker",
+                "cwd": base_dir,
+                "capabilities": [],
+                "status": "available",
+            }
             for pid in peer_ids
         ]
     }
@@ -168,28 +186,28 @@ def _init_tmp_git_repo(path, dirty=False):
     tests write into the repo root do not leak into `git status --porcelain`
     and spuriously flag sessions as `dirty_git`.
     """
-    env = {**os.environ,
-           "GIT_AUTHOR_NAME": "T", "GIT_AUTHOR_EMAIL": "t@x",
-           "GIT_COMMITTER_NAME": "T", "GIT_COMMITTER_EMAIL": "t@x"}
+    env = {
+        **os.environ,
+        "GIT_AUTHOR_NAME": "T",
+        "GIT_AUTHOR_EMAIL": "t@x",
+        "GIT_COMMITTER_NAME": "T",
+        "GIT_COMMITTER_EMAIL": "t@x",
+    }
     subprocess.run(["git", "init", "-q", path], check=True, env=env)
     with open(os.path.join(path, ".gitignore"), "w") as f:
         f.write(".orchestrator/\n")
     readme = os.path.join(path, "README.md")
     with open(readme, "w") as f:
         f.write("r\n")
-    subprocess.run(["git", "-C", path, "add", ".gitignore", "README.md"],
-                   check=True, env=env)
-    subprocess.run(["git", "-C", path, "commit", "-q", "-m", "init"],
-                   check=True, env=env)
+    subprocess.run(["git", "-C", path, "add", ".gitignore", "README.md"], check=True, env=env)
+    subprocess.run(["git", "-C", path, "commit", "-q", "-m", "init"], check=True, env=env)
     if dirty:
         with open(readme, "a") as f:
             f.write("dirty\n")
 
 
 def _load_latest_report(base_dir, room_id):
-    gc_dir = os.path.join(
-        base_dir, ".orchestrator", "runtime", "gc-audits", room_id
-    )
+    gc_dir = os.path.join(base_dir, ".orchestrator", "runtime", "gc-audits", room_id)
     assert os.path.isdir(gc_dir), f"gc-audit dir missing: {gc_dir}"
     files = sorted(f for f in os.listdir(gc_dir) if f.endswith(".yaml"))
     assert files, "no report files found"
@@ -219,6 +237,7 @@ def _snapshot_orch_yaml(base_dir):
 # ---------------------------------------------------------------------------
 # Basic shape / empty room
 # ---------------------------------------------------------------------------
+
 
 def test_empty_room_neutral_verdict(monkeypatch, tmp_path, capsys):
     base_dir = str(tmp_path)
@@ -269,6 +288,7 @@ def test_report_forbids_green_light_fields(monkeypatch, tmp_path):
 # Session classification: promoted / at-risk / unbound / parse-error
 # ---------------------------------------------------------------------------
 
+
 def test_promoted_session_approved_clean_git(monkeypatch, tmp_path):
     base_dir = str(tmp_path)
     _patch_storage(monkeypatch, base_dir)
@@ -276,8 +296,7 @@ def test_promoted_session_approved_clean_git(monkeypatch, tmp_path):
     _write_room(base_dir, "r1")
     _write_peer_registry(base_dir)
     _init_tmp_git_repo(base_dir, dirty=False)
-    _write_handoff(base_dir, "h1", "r1", status="completed",
-                   review_outcome="approved")
+    _write_handoff(base_dir, "h1", "r1", status="completed", review_outcome="approved")
     _write_session(base_dir, "s1", room_id="r1", handoff_id="h1", cwd=base_dir)
 
     gc_audit.cmd_room_gc_audit(Args(room_id="r1"))
@@ -322,8 +341,7 @@ def test_changes_requested_is_at_risk(monkeypatch, tmp_path):
     _write_room(base_dir, "r1")
     _write_peer_registry(base_dir)
     _init_tmp_git_repo(base_dir, dirty=False)
-    _write_handoff(base_dir, "h1", "r1", status="completed",
-                   review_outcome="changes_requested")
+    _write_handoff(base_dir, "h1", "r1", status="completed", review_outcome="changes_requested")
     _write_session(base_dir, "s1", room_id="r1", handoff_id="h1", cwd=base_dir)
 
     gc_audit.cmd_room_gc_audit(Args(room_id="r1"))
@@ -341,8 +359,7 @@ def test_dirty_git_is_at_risk(monkeypatch, tmp_path):
     _write_room(base_dir, "r1")
     _write_peer_registry(base_dir)
     _init_tmp_git_repo(base_dir, dirty=True)
-    _write_handoff(base_dir, "h1", "r1", status="completed",
-                   review_outcome="approved")
+    _write_handoff(base_dir, "h1", "r1", status="completed", review_outcome="approved")
     _write_session(base_dir, "s1", room_id="r1", handoff_id="h1", cwd=base_dir)
 
     gc_audit.cmd_room_gc_audit(Args(room_id="r1"))
@@ -401,10 +418,8 @@ def test_unbound_handoff_in_other_room(monkeypatch, tmp_path):
     _write_room(base_dir, "r1")
     _write_room(base_dir, "r2")
     _write_peer_registry(base_dir)
-    _write_handoff(base_dir, "h-other", "r2", status="completed",
-                   review_outcome="approved")
-    _write_session(base_dir, "s1", room_id="r1", handoff_id="h-other",
-                   cwd=base_dir)
+    _write_handoff(base_dir, "h-other", "r2", status="completed", review_outcome="approved")
+    _write_session(base_dir, "s1", room_id="r1", handoff_id="h-other", cwd=base_dir)
 
     gc_audit.cmd_room_gc_audit(Args(room_id="r1"))
 
@@ -421,8 +436,7 @@ def test_missing_handoff_ref_is_unbound(monkeypatch, tmp_path):
     _write_room(base_dir, "r1")
     _write_peer_registry(base_dir)
     # Session references a handoff id that doesn't exist on disk.
-    _write_session(base_dir, "s1", room_id="r1", handoff_id="h-ghost",
-                   cwd=base_dir)
+    _write_session(base_dir, "s1", room_id="r1", handoff_id="h-ghost", cwd=base_dir)
 
     gc_audit.cmd_room_gc_audit(Args(room_id="r1"))
 
@@ -457,6 +471,7 @@ def test_parse_error_session(monkeypatch, tmp_path):
 # Tier 2: tmux liveness is runtime_observation only
 # ---------------------------------------------------------------------------
 
+
 def test_dead_tmux_does_not_cause_at_risk(monkeypatch, tmp_path):
     """Tier 2 invariant: dead tmux pane is runtime_observation only.
 
@@ -469,8 +484,7 @@ def test_dead_tmux_does_not_cause_at_risk(monkeypatch, tmp_path):
     _write_room(base_dir, "r1")
     _write_peer_registry(base_dir)
     _init_tmp_git_repo(base_dir, dirty=False)
-    _write_handoff(base_dir, "h1", "r1", status="completed",
-                   review_outcome="approved")
+    _write_handoff(base_dir, "h1", "r1", status="completed", review_outcome="approved")
     _write_session(base_dir, "s1", room_id="r1", handoff_id="h1", cwd=base_dir)
 
     gc_audit.cmd_room_gc_audit(Args(room_id="r1"))
@@ -486,6 +500,7 @@ def test_dead_tmux_does_not_cause_at_risk(monkeypatch, tmp_path):
 # Mutation safety: read-only except report file
 # ---------------------------------------------------------------------------
 
+
 def test_audit_does_not_mutate_authoritative_yaml(monkeypatch, tmp_path):
     base_dir = str(tmp_path)
     _patch_storage(monkeypatch, base_dir)
@@ -493,8 +508,7 @@ def test_audit_does_not_mutate_authoritative_yaml(monkeypatch, tmp_path):
     _write_room(base_dir, "r1")
     _write_peer_registry(base_dir)
     _init_tmp_git_repo(base_dir, dirty=False)
-    _write_handoff(base_dir, "h1", "r1", status="completed",
-                   review_outcome="approved")
+    _write_handoff(base_dir, "h1", "r1", status="completed", review_outcome="approved")
     _write_session(base_dir, "s1", room_id="r1", handoff_id="h1", cwd=base_dir)
 
     before = _snapshot_orch_yaml(base_dir)
@@ -518,9 +532,8 @@ def test_report_filename_uses_microsecond_timestamp(monkeypatch, tmp_path):
     assert len(files) == 1
     # Expect YYYYMMDDTHHMMSS.ffffff.yaml (optionally with -NNN suffix).
     import re
-    assert re.match(
-        r"^\d{8}T\d{6}\.\d{6}(-\d{3})?\.yaml$", files[0]
-    ), files[0]
+
+    assert re.match(r"^\d{8}T\d{6}\.\d{6}(-\d{3})?\.yaml$", files[0]), files[0]
 
 
 def test_collision_suffix_increments(monkeypatch, tmp_path):
@@ -536,13 +549,12 @@ def test_collision_suffix_increments(monkeypatch, tmp_path):
         @staticmethod
         def now(tz=None):
             from datetime import datetime, timezone as _tz
+
             return datetime(2026, 1, 2, 3, 4, 5, 123456, tzinfo=_tz.utc)
 
     monkeypatch.setattr(gc_audit, "datetime", _FixedNow)
 
-    gc_dir_room = os.path.join(
-        base_dir, ".orchestrator", "runtime", "gc-audits", "r1"
-    )
+    gc_dir_room = os.path.join(base_dir, ".orchestrator", "runtime", "gc-audits", "r1")
     os.makedirs(gc_dir_room, exist_ok=True)
     # Pre-create the unsuffixed file so the audit must pick -001.
     pre_path = os.path.join(gc_dir_room, "20260102T030405.123456.yaml")
@@ -566,10 +578,12 @@ def test_missing_peer_reference_flagged(monkeypatch, tmp_path):
     # Registry has no worker matching the session's peer_id.
     _write_peer_registry(base_dir, peer_ids=("someone-else",))
     _init_tmp_git_repo(base_dir, dirty=False)
-    _write_handoff(base_dir, "h1", "r1", status="completed",
-                   review_outcome="approved", to_peer="test-worker")
-    _write_session(base_dir, "s1", room_id="r1", handoff_id="h1",
-                   peer_id="test-worker", cwd=base_dir)
+    _write_handoff(
+        base_dir, "h1", "r1", status="completed", review_outcome="approved", to_peer="test-worker"
+    )
+    _write_session(
+        base_dir, "s1", room_id="r1", handoff_id="h1", peer_id="test-worker", cwd=base_dir
+    )
 
     gc_audit.cmd_room_gc_audit(Args(room_id="r1"))
 
@@ -588,8 +602,7 @@ def test_git_unavailable_for_cwd_flagged(monkeypatch, tmp_path):
     _write_room(base_dir, "r1")
     _write_peer_registry(base_dir)
     # Do NOT init a git repo.
-    _write_handoff(base_dir, "h1", "r1", status="completed",
-                   review_outcome="approved")
+    _write_handoff(base_dir, "h1", "r1", status="completed", review_outcome="approved")
     _write_session(base_dir, "s1", room_id="r1", handoff_id="h1", cwd=base_dir)
 
     gc_audit.cmd_room_gc_audit(Args(room_id="r1"))
@@ -603,6 +616,7 @@ def test_git_unavailable_for_cwd_flagged(monkeypatch, tmp_path):
 # ---------------------------------------------------------------------------
 # Reason-code hygiene
 # ---------------------------------------------------------------------------
+
 
 def test_stale_tmux_never_in_at_risk_reasons():
     """Module-level invariant: `stale_tmux` is not a Tier 1 reason code."""
@@ -631,9 +645,7 @@ def test_at_risk_reasons_match_v2_lock_list():
     assert gc_audit.AT_RISK_REASONS == expected
 
 
-def test_unsafe_handoff_id_never_reaches_storage_handoff_path(
-    monkeypatch, tmp_path
-):
+def test_unsafe_handoff_id_never_reaches_storage_handoff_path(monkeypatch, tmp_path):
     """P2 hardening: a session YAML carrying a non-slug-safe `handoff_id`
     must NOT cause gc-audit to resolve that value through
     `storage.handoff_path` (which would join it into a filesystem path and
@@ -651,9 +663,7 @@ def test_unsafe_handoff_id_never_reaches_storage_handoff_path(
     _write_peer_registry(base_dir)
 
     # Session YAML parses, but handoff_id carries a path-traversal payload.
-    _write_session(
-        base_dir, "s1", room_id="r1", handoff_id="../evil", cwd=base_dir
-    )
+    _write_session(base_dir, "s1", room_id="r1", handoff_id="../evil", cwd=base_dir)
 
     # Track every storage.handoff_path invocation to prove the unsafe value
     # never reaches it.
@@ -669,14 +679,11 @@ def test_unsafe_handoff_id_never_reaches_storage_handoff_path(
     gc_audit.cmd_room_gc_audit(Args(room_id="r1"))
 
     assert "../evil" not in calls, (
-        "gc-audit leaked unsafe handoff_id into storage.handoff_path; "
-        f"observed calls={calls}"
+        f"gc-audit leaked unsafe handoff_id into storage.handoff_path; observed calls={calls}"
     )
 
     report, _ = _load_latest_report(base_dir, "r1")
-    parse_err_sessions = [
-        s for s in report["sessions"] if s["audit_verdict"] == "parse-error"
-    ]
+    parse_err_sessions = [s for s in report["sessions"] if s["audit_verdict"] == "parse-error"]
     s1_entries = [s for s in parse_err_sessions if s["session_id"] == "s1"]
     assert len(s1_entries) == 1, (
         f"expected s1 classified as parse-error; sessions={report['sessions']}"
@@ -693,12 +700,14 @@ def test_unsafe_handoff_id_never_reaches_storage_handoff_path(
 # CLI parser wiring smoke test
 # ---------------------------------------------------------------------------
 
+
 def test_parser_has_room_gc_audit_subcommand():
     """`orchctl room gc-audit <room-id>` must parse without error."""
     # `orchctl` has no .py extension, so the default suffix-based loader
     # misses it — wire up a SourceFileLoader explicitly.
     import importlib.util
     import importlib.machinery
+
     path = os.path.join(_REPO_ROOT, "orchctl")
     loader = importlib.machinery.SourceFileLoader("orchctl_cli", path)
     spec = importlib.util.spec_from_loader("orchctl_cli", loader)

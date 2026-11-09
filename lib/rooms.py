@@ -1,4 +1,5 @@
 """Room command logic."""
+
 import os
 import sys
 
@@ -100,10 +101,7 @@ def cmd_room_memory(args):
     storage.write_state(state_file, state)
 
     # Append to log
-    log_entry = (
-        f"\n## {now} — orchestrator\n"
-        f"- Room memory updated: {', '.join(log_changes)}\n"
-    )
+    log_entry = f"\n## {now} — orchestrator\n- Room memory updated: {', '.join(log_changes)}\n"
     storage.append_log(storage.room_log_path(room_id), log_entry)
 
     print(f"Room '{room_id}' memory updated.")
@@ -162,8 +160,11 @@ def cmd_room_contract(args):
     state = storage.read_state(state_file)
 
     context = state.get("context") or {}
-    changed = any(context.get(key.split(".", 1)[1], []) != value
-                  for key, value in updates.items() if key.startswith("context."))
+    changed = any(
+        context.get(key.split(".", 1)[1], []) != value
+        for key, value in updates.items()
+        if key.startswith("context.")
+    )
     if changed:
         revision = context.get("contract_revision", 0)
         if type(revision) is not int or revision < 0:
@@ -180,10 +181,7 @@ def cmd_room_contract(args):
 
     storage.write_state(state_file, state)
 
-    log_entry = (
-        f"\n## {now} — orchestrator\n"
-        f"- Room contract updated: {', '.join(log_changes)}\n"
-    )
+    log_entry = f"\n## {now} — orchestrator\n- Room contract updated: {', '.join(log_changes)}\n"
     storage.append_log(storage.room_log_path(room_id), log_entry)
 
     print(f"Room '{room_id}' contract updated.")
@@ -203,7 +201,12 @@ def cmd_room_discovery(args):
         ("options_considered", "clear_options", "--option", "--clear-options"),
         ("decisions_made", "clear_decisions", "--decision", "--clear-decisions"),
         ("dependencies", "clear_dependencies", "--dependency", "--clear-dependencies"),
-        ("implementation_unknowns", "clear_unknowns", "--implementation-unknown", "--clear-implementation-unknowns"),
+        (
+            "implementation_unknowns",
+            "clear_unknowns",
+            "--implementation-unknown",
+            "--clear-implementation-unknowns",
+        ),
     ]
 
     for attr, clear_attr, flag, clear_flag in list_conflicts:
@@ -213,13 +216,22 @@ def cmd_room_discovery(args):
 
     # Scalar conflict validation
     if args.problem_statement is not None and args.clear_problem_statement:
-        print("Error: --problem-statement and --clear-problem-statement cannot be used together.", file=sys.stderr)
+        print(
+            "Error: --problem-statement and --clear-problem-statement cannot be used together.",
+            file=sys.stderr,
+        )
         sys.exit(1)
     if args.chosen_direction is not None and args.clear_chosen_direction:
-        print("Error: --chosen-direction and --clear-chosen-direction cannot be used together.", file=sys.stderr)
+        print(
+            "Error: --chosen-direction and --clear-chosen-direction cannot be used together.",
+            file=sys.stderr,
+        )
         sys.exit(1)
     if args.readiness_notes is not None and args.clear_readiness_notes:
-        print("Error: --readiness-notes and --clear-readiness-notes cannot be used together.", file=sys.stderr)
+        print(
+            "Error: --readiness-notes and --clear-readiness-notes cannot be used together.",
+            file=sys.stderr,
+        )
         sys.exit(1)
 
     updates = {}
@@ -249,12 +261,27 @@ def cmd_room_discovery(args):
 
     # List fields
     list_fields = [
-        ("confirmed_facts", "clear_confirmed_facts", "discovery.confirmed_facts", "confirmed_facts"),
+        (
+            "confirmed_facts",
+            "clear_confirmed_facts",
+            "discovery.confirmed_facts",
+            "confirmed_facts",
+        ),
         ("assumptions", "clear_assumptions", "discovery.assumptions", "assumptions"),
-        ("options_considered", "clear_options", "discovery.options_considered", "options_considered"),
+        (
+            "options_considered",
+            "clear_options",
+            "discovery.options_considered",
+            "options_considered",
+        ),
         ("decisions_made", "clear_decisions", "discovery.decisions_made", "decisions_made"),
         ("dependencies", "clear_dependencies", "discovery.dependencies", "dependencies"),
-        ("implementation_unknowns", "clear_unknowns", "discovery.implementation_unknowns", "implementation_unknowns"),
+        (
+            "implementation_unknowns",
+            "clear_unknowns",
+            "discovery.implementation_unknowns",
+            "implementation_unknowns",
+        ),
     ]
 
     for attr, clear_attr, dotkey, label in list_fields:
@@ -286,10 +313,7 @@ def cmd_room_discovery(args):
 
     storage.write_state(state_file, state)
 
-    log_entry = (
-        f"\n## {now} — orchestrator\n"
-        f"- Room discovery updated: {', '.join(log_changes)}\n"
-    )
+    log_entry = f"\n## {now} — orchestrator\n- Room discovery updated: {', '.join(log_changes)}\n"
     storage.append_log(storage.room_log_path(room_id), log_entry)
 
     print(f"Room '{room_id}' discovery updated.")
@@ -307,28 +331,29 @@ def cmd_room_create(args):
 
     dest = storage.room_dir(room_id)
     from .room_template import create_from_template
+
     create_from_template(dest)
 
     # Update state.yaml
     now = storage.now_iso()
     state_file = storage.room_state_path(room_id)
-    storage.update_state(state_file, {
-        "room.id": room_id,
-        "room.name": name,
-        "room.status": "active",
-        "room.created_at": now,
-        "room.updated_at": now,
-        "context.goal": goal,
-        "lifecycle.current_phase": "triage",
-    })
+    storage.update_state(
+        state_file,
+        {
+            "room.id": room_id,
+            "room.name": name,
+            "room.status": "active",
+            "room.created_at": now,
+            "room.updated_at": now,
+            "context.goal": goal,
+            "lifecycle.current_phase": "triage",
+        },
+    )
 
     # Append to log.md
     log_file = storage.room_log_path(room_id)
     entry = (
-        f"\n## {now} — orchestrator\n"
-        f"- Created room `{room_id}`\n"
-        f"- Name: {name}\n"
-        f"- Goal: {goal}\n"
+        f"\n## {now} — orchestrator\n- Created room `{room_id}`\n- Name: {name}\n- Goal: {goal}\n"
     )
     storage.append_log(log_file, entry)
 
@@ -345,7 +370,8 @@ def cmd_room_list(args):
         return
 
     rooms = [
-        d for d in sorted(os.listdir(storage.ROOMS_DIR))
+        d
+        for d in sorted(os.listdir(storage.ROOMS_DIR))
         if d != "TEMPLATE" and os.path.isdir(os.path.join(storage.ROOMS_DIR, d))
     ]
 
@@ -457,7 +483,9 @@ def cmd_room_show(args):
     handoffs, parse_errors = scan_room_handoffs(room_id)
 
     if parse_errors:
-        print(f"  WARNING: {len(parse_errors)} handoff file(s) could not be parsed: {', '.join(parse_errors)}")
+        print(
+            f"  WARNING: {len(parse_errors)} handoff file(s) could not be parsed: {', '.join(parse_errors)}"
+        )
         print(f"  Summary below may be incomplete.")
         print()
 

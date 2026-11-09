@@ -1,4 +1,5 @@
 """A sent command is not a started worker; attempts are fenced and recoverable."""
+
 import argparse
 import os
 from pathlib import Path
@@ -20,18 +21,29 @@ REAL_LAUNCH = dispatch._launch_worker
 @pytest.fixture
 def runtime(tmp_path, monkeypatch):
     state = tmp_path / "state"
-    for name, path in {"ORCHESTRATOR_DIR": state, "RUNTIME_DIR": state / "runtime",
-                       "SESSIONS_DIR": state / "runtime" / "sessions"}.items():
+    for name, path in {
+        "ORCHESTRATOR_DIR": state,
+        "RUNTIME_DIR": state / "runtime",
+        "SESSIONS_DIR": state / "runtime" / "sessions",
+    }.items():
         path.mkdir(parents=True, exist_ok=True)
         monkeypatch.setattr(storage, name, str(path))
     monkeypatch.setattr(dispatch, "LOCKS_DIR", str(state / "runtime" / "locks"))
     monkeypatch.setenv("KARAJAN_STATE_ROOT", str(state))
     token = "11111111-1111-4111-8111-111111111111"
-    s = {"id": "worker-session", "peer_id": "worker-a", "room_id": "room-a",
-         "handoff_id": "task-a", "cwd": str(tmp_path), "status": "busy",
-         "tmux_session": "worker", "tmux_target": "%1", "dirty": False,
-         "launch_attempt": {"token": token, "state": "starting", "handoff_id": "task-a"},
-         "launch_attempts": []}
+    s = {
+        "id": "worker-session",
+        "peer_id": "worker-a",
+        "room_id": "room-a",
+        "handoff_id": "task-a",
+        "cwd": str(tmp_path),
+        "status": "busy",
+        "tmux_session": "worker",
+        "tmux_target": "%1",
+        "dirty": False,
+        "launch_attempt": {"token": token, "state": "starting", "handoff_id": "task-a"},
+        "launch_attempts": [],
+    }
     storage.write_state(storage.session_path(s["id"]), {"session": s})
     return s
 
@@ -75,7 +87,9 @@ def test_stale_parent_cannot_prepare_fail_or_stamp_newer_attempt(runtime):
 def test_release_refuses_running_worker_and_preserves_binding(runtime, monkeypatch):
     release = getattr(sessions, "cmd_session_release", None)
     assert callable(release)
-    monkeypatch.setattr(dispatch, "_idle_shell_ready", lambda *args: (False, "worker still running"), raising=False)
+    monkeypatch.setattr(
+        dispatch, "_idle_shell_ready", lambda *args: (False, "worker still running"), raising=False
+    )
     monkeypatch.setattr(dispatch, "_pane_presence", lambda *args: "unknown")
     before = Path(storage.session_path(runtime["id"])).read_bytes()
     with pytest.raises(SystemExit):
@@ -92,21 +106,45 @@ def test_release_fences_queued_command_and_clears_binding(runtime, monkeypatch):
     assert current["status"] == "idle"
     assert current["handoff_id"] is None
     assert current["launch_attempt"]["state"] == "released"
-    assert not sessions.claim_worker_attempt(runtime["id"], runtime["launch_attempt"]["token"], os.getpid())
+    assert not sessions.claim_worker_attempt(
+        runtime["id"], runtime["launch_attempt"]["token"], os.getpid()
+    )
 
 
-@pytest.mark.parametrize("executable,exit_code,state", [("success", 0, "stopped"), ("failure", 1, "failed"), ("missing", 127, "failed")])
-def test_real_launcher_reports_child_start_and_exit(runtime, tmp_path, executable, exit_code, state):
+@pytest.mark.parametrize(
+    "executable,exit_code,state",
+    [("success", 0, "stopped"), ("failure", 1, "failed"), ("missing", 127, "failed")],
+)
+def test_real_launcher_reports_child_start_and_exit(
+    runtime, tmp_path, executable, exit_code, state
+):
     fake = tmp_path / "fake-worker"
     if executable != "missing":
-        fake.write_text(f"#!{sys.executable}\nimport sys\nif '--version' in sys.argv:\n print('9.8.7 (Claude Code)'); sys.exit(0)\nsys.exit({exit_code})\n")
+        fake.write_text(
+            f"#!{sys.executable}\nimport sys\nif '--version' in sys.argv:\n print('9.8.7 (Claude Code)'); sys.exit(0)\nsys.exit({exit_code})\n"
+        )
         fake.chmod(0o755)
-    storage.write_state(str(Path(storage.ORCHESTRATOR_DIR) / "config.yaml"), {"worker": {"claude_bin": str(fake)}})
+    storage.write_state(
+        str(Path(storage.ORCHESTRATOR_DIR) / "config.yaml"), {"worker": {"claude_bin": str(fake)}}
+    )
     packet = tmp_path / "packet.md"
     packet.write_text("fake assignment")
-    result = subprocess.run([sys.executable, str(Path(storage.REPO_ROOT) / "tests" / "helpers" / "offline_worker_launcher.py"),
-                             str(packet), "--session-id", runtime["id"], "--attempt-token", runtime["launch_attempt"]["token"]],
-                            capture_output=True, text=True, env=os.environ.copy(), cwd=tmp_path, timeout=10)
+    result = subprocess.run(
+        [
+            sys.executable,
+            str(Path(storage.REPO_ROOT) / "tests" / "helpers" / "offline_worker_launcher.py"),
+            str(packet),
+            "--session-id",
+            runtime["id"],
+            "--attempt-token",
+            runtime["launch_attempt"]["token"],
+        ],
+        capture_output=True,
+        text=True,
+        env=os.environ.copy(),
+        cwd=tmp_path,
+        timeout=10,
+    )
     assert result.returncode == exit_code, result.stderr
     current = storage.read_state(storage.session_path(runtime["id"]))["session"]
     assert current["launch_attempt"]["state"] == state
@@ -124,21 +162,40 @@ def test_real_launcher_reports_child_start_and_exit(runtime, tmp_path, executabl
 def test_stale_real_launcher_never_executes_child(runtime, tmp_path):
     fake = tmp_path / "fake-worker"
     marker = tmp_path / "unexpected-worker-start"
-    fake.write_text(f"#!{sys.executable}\nimport sys\nfrom pathlib import Path\nif '--version' in sys.argv:\n print('9.8.7 (Claude Code)'); sys.exit(0)\nPath({str(marker)!r}).touch()\n")
+    fake.write_text(
+        f"#!{sys.executable}\nimport sys\nfrom pathlib import Path\nif '--version' in sys.argv:\n print('9.8.7 (Claude Code)'); sys.exit(0)\nPath({str(marker)!r}).touch()\n"
+    )
     fake.chmod(0o755)
-    storage.write_state(str(Path(storage.ORCHESTRATOR_DIR) / "config.yaml"), {"worker": {"claude_bin": str(fake)}})
+    storage.write_state(
+        str(Path(storage.ORCHESTRATOR_DIR) / "config.yaml"), {"worker": {"claude_bin": str(fake)}}
+    )
     packet = tmp_path / "packet.md"
     packet.write_text("fake assignment")
-    result = subprocess.run([sys.executable, str(Path(storage.REPO_ROOT) / "tests" / "helpers" / "offline_worker_launcher.py"),
-                             str(packet), "--session-id", runtime["id"], "--attempt-token", "wrong-token"],
-                            capture_output=True, text=True, env=os.environ.copy(), cwd=tmp_path, timeout=10)
+    result = subprocess.run(
+        [
+            sys.executable,
+            str(Path(storage.REPO_ROOT) / "tests" / "helpers" / "offline_worker_launcher.py"),
+            str(packet),
+            "--session-id",
+            runtime["id"],
+            "--attempt-token",
+            "wrong-token",
+        ],
+        capture_output=True,
+        text=True,
+        env=os.environ.copy(),
+        cwd=tmp_path,
+        timeout=10,
+    )
     assert result.returncode != 0
     assert not marker.exists()
     current = storage.read_state(storage.session_path(runtime["id"]))["session"]
     assert "worker_pid" not in current["launch_attempt"]
 
 
-@pytest.mark.parametrize("presence,allowed", [("missing", True), ("unknown", False), ("alive", False)])
+@pytest.mark.parametrize(
+    "presence,allowed", [("missing", True), ("unknown", False), ("alive", False)]
+)
 def test_dead_pane_release_requires_known_stopped_attempt(runtime, monkeypatch, presence, allowed):
     runtime["launch_attempt"]["state"] = "failed"
     runtime["status"] = "offline"
@@ -157,13 +214,16 @@ def test_dead_pane_release_requires_known_stopped_attempt(runtime, monkeypatch, 
     assert s["launch_attempt"]["outcome"] == "failed"
 
 
-@pytest.mark.parametrize("inventory,expected", [
-    ("%1\n%20\n", "missing"),
-    ("%1\n%2\n", "alive"),
-    ("", "missing"),
-    ("%1\nnot-a-pane\n", "unknown"),
-    ("%1\n\n%2\n", "unknown"),
-])
+@pytest.mark.parametrize(
+    "inventory,expected",
+    [
+        ("%1\n%20\n", "missing"),
+        ("%1\n%2\n", "alive"),
+        ("", "missing"),
+        ("%1\nnot-a-pane\n", "unknown"),
+        ("%1\n\n%2\n", "unknown"),
+    ],
+)
 def test_pane_presence_uses_validated_exact_inventory(monkeypatch, inventory, expected):
     def observe(command, **kwargs):
         # Real tmux can return success + empty output for a missing display target.
@@ -175,20 +235,33 @@ def test_pane_presence_uses_validated_exact_inventory(monkeypatch, inventory, ex
     assert dispatch._pane_presence("%2") == expected
     run.assert_called_once_with(
         ["tmux", "list-panes", "-a", "-F", "#{pane_id}"],
-        capture_output=True, text=True, timeout=5,
+        capture_output=True,
+        text=True,
+        timeout=5,
     )
 
 
-@pytest.mark.parametrize("error,expected", [
-    ("no server running on /tmp/private-socket", "missing"),
-    ("no sessions", "missing"),
-    ("permission denied", "unknown"),
-    ("can't find pane: %2", "unknown"),
-])
+@pytest.mark.parametrize(
+    "error,expected",
+    [
+        ("no server running on /tmp/private-socket", "missing"),
+        ("no sessions", "missing"),
+        ("permission denied", "unknown"),
+        ("can't find pane: %2", "unknown"),
+    ],
+)
 def test_pane_presence_inventory_errors_fail_closed(monkeypatch, error, expected):
-    monkeypatch.setattr(dispatch.subprocess, "run", Mock(return_value=argparse.Namespace(
-        returncode=1, stdout="", stderr=error,
-    )))
+    monkeypatch.setattr(
+        dispatch.subprocess,
+        "run",
+        Mock(
+            return_value=argparse.Namespace(
+                returncode=1,
+                stdout="",
+                stderr=error,
+            )
+        ),
+    )
     assert dispatch._pane_presence("%2") == expected
 
 
@@ -217,7 +290,9 @@ def test_lost_launcher_without_ack_is_not_released_as_idle(runtime, monkeypatch)
     monkeypatch.setattr(dispatch, "_idle_shell_ready", lambda *args: (True, ""))
     with pytest.raises(SystemExit):
         sessions.cmd_session_release(argparse.Namespace(session_id=runtime["id"]))
-    assert storage.read_state(storage.session_path(runtime["id"]))["session"]["handoff_id"] == "task-a"
+    assert (
+        storage.read_state(storage.session_path(runtime["id"]))["session"]["handoff_id"] == "task-a"
+    )
 
 
 @pytest.mark.parametrize("command", ["claude", "python", "unknown", ""])
@@ -239,9 +314,14 @@ def test_reservation_rechecks_authoritative_contract(runtime, monkeypatch, chang
     storage.write_state(storage.handoff_path("task-a"), handoff)
     storage.write_state(storage.room_state_path("room-a"), room)
     if changed == "handoff":
-        storage.write_state(storage.handoff_path("task-a"), {"handoff": {**handoff["handoff"], "status": "completed"}})
+        storage.write_state(
+            storage.handoff_path("task-a"),
+            {"handoff": {**handoff["handoff"], "status": "completed"}},
+        )
     else:
-        storage.write_state(storage.room_state_path("room-a"), {**room, "lifecycle": {"blocked_by": "operator"}})
+        storage.write_state(
+            storage.room_state_path("room-a"), {**room, "lifecycle": {"blocked_by": "operator"}}
+        )
     with storage.transaction(), pytest.raises(ValueError, match="changed"):
         dispatch._validate_reservation_contract(handoff, room)
 
@@ -273,8 +353,10 @@ class TestManagedDispatch(FreshDispatchTestBase):
             first = self._call_fresh()
         prior = self._read_disk_state(first["session_id"])["session"]
         first_token = prior["launch_attempt"]["token"]
-        with mock.patch.object(dispatch, "_idle_shell_ready", return_value=(False, "pane absent")), \
-             mock.patch.object(dispatch, "_pane_presence", return_value="missing"):
+        with (
+            mock.patch.object(dispatch, "_idle_shell_ready", return_value=(False, "pane absent")),
+            mock.patch.object(dispatch, "_pane_presence", return_value="missing"),
+        ):
             sessions.cmd_session_release(argparse.Namespace(session_id=first["session_id"]))
         second = self._call_fresh()
         self.assertTrue(second["ok"], second)
@@ -316,8 +398,10 @@ class TestManagedDispatch(FreshDispatchTestBase):
 def test_reservation_rechecks_current_peer(runtime, monkeypatch):
     h = {"handoff": {"id": "task-a", "room_id": "room-a", "to": "worker-a", "status": "open"}}
     room = {"room": {"id": "room-a"}, "lifecycle": {}}
+
     def read(path):
         return h if path.endswith("task-a.yaml") else room
+
     monkeypatch.setattr(storage, "read_state", read)
     original = {"id": "worker-a", "type": "worker", "cwd": "/original"}
     monkeypatch.setattr(dispatch, "_load_peer_entry", lambda _: {**original, "cwd": "/changed"})
@@ -330,9 +414,11 @@ def test_preflight_failure_preserves_same_token_concurrent_owner(runtime, monkey
     import threading
     from concurrent.futures import ThreadPoolExecutor
     from lib import worker_launch, cli_latest, config
+
     entered = threading.Event()
     owned = threading.Event()
     token = runtime["launch_attempt"]["token"]
+
     def other_launcher():
         assert entered.wait(5)
         assert sessions.claim_worker_attempt(runtime["id"], token, 987654)
@@ -341,11 +427,24 @@ def test_preflight_failure_preserves_same_token_concurrent_owner(runtime, monkey
         before = storage.read_state(storage.session_path(runtime["id"]))
         owned.set()
         return before
+
     def fail_preflight(*args):
         entered.set()
         assert owned.wait(5)
         raise ValueError("offline latest rejected")
-    monkeypatch.setattr(sys, "argv", ["worker_launch.py", "/fake-packet", "--session-id", runtime["id"], "--attempt-token", token])
+
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "worker_launch.py",
+            "/fake-packet",
+            "--session-id",
+            runtime["id"],
+            "--attempt-token",
+            token,
+        ],
+    )
     monkeypatch.setattr(worker_launch.os.path, "isfile", lambda *args: True)
     monkeypatch.setattr(config, "load_config", lambda: {"worker": {"claude_bin": "/explicit/fake"}})
     monkeypatch.setattr(cli_latest, "preflight_cli", fail_preflight)
@@ -377,17 +476,33 @@ def test_unclaimed_failure_precedes_claim_and_stale_tuple_is_not_authority(runti
 @pytest.mark.parametrize("failure_stage", [1, 2])
 def test_preflight_rejection_records_failure_without_spawning(runtime, monkeypatch, failure_stage):
     from lib import worker_launch, cli_latest, config
+
     calls = []
+
     def gate(*args):
         calls.append(args)
         if len(calls) == failure_stage:
             raise ValueError("offline identity/latest rejection")
         return {"cli": {"version": "9.8.7"}}
-    monkeypatch.setattr(sys, "argv", ["worker_launch.py", "/fake-packet", "--session-id", runtime["id"], "--attempt-token", runtime["launch_attempt"]["token"]])
+
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "worker_launch.py",
+            "/fake-packet",
+            "--session-id",
+            runtime["id"],
+            "--attempt-token",
+            runtime["launch_attempt"]["token"],
+        ],
+    )
     monkeypatch.setattr(worker_launch.os.path, "isfile", lambda *args: True)
     monkeypatch.setattr(config, "load_config", lambda: {"worker": {"claude_bin": "/explicit/fake"}})
     monkeypatch.setattr(cli_latest, "preflight_cli", gate)
-    monkeypatch.setattr(worker_launch.subprocess, "Popen", lambda *a, **k: pytest.fail("must not spawn assignment"))
+    monkeypatch.setattr(
+        worker_launch.subprocess, "Popen", lambda *a, **k: pytest.fail("must not spawn assignment")
+    )
     assert worker_launch.main() == 127
     current = storage.read_state(storage.session_path(runtime["id"]))["session"]
     assert current["status"] == "offline"

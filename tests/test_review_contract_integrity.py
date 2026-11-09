@@ -1,4 +1,5 @@
 """Review evidence stays tied to the exact contract and its independent author."""
+
 import copy
 from pathlib import Path
 from types import SimpleNamespace
@@ -9,11 +10,21 @@ from lib import handoffs, rooms, storage, wiki_suggest
 
 
 def args(**overrides):
-    values = dict(handoff_id="h1", by="worker", summary="finished", files=[],
-                  verifications=[], risks=[], validation_covers=["1:test output"],
-                  task_criterion_covers=["1:diff proves task"],
-                  room_criterion_covers=["1:diff proves room"], must_address_covers=[],
-                  note="evidence correction", to=None, refresh_contract=False)
+    values = dict(
+        handoff_id="h1",
+        by="worker",
+        summary="finished",
+        files=[],
+        verifications=[],
+        risks=[],
+        validation_covers=["1:test output"],
+        task_criterion_covers=["1:diff proves task"],
+        room_criterion_covers=["1:diff proves room"],
+        must_address_covers=[],
+        note="evidence correction",
+        to=None,
+        refresh_contract=False,
+    )
     values.update(overrides)
     return SimpleNamespace(**values)
 
@@ -21,31 +32,47 @@ def args(**overrides):
 @pytest.fixture
 def state_root(tmp_path, monkeypatch):
     root = tmp_path / "state"
-    for key, suffix in (("ORCHESTRATOR_DIR", ""), ("ROOMS_DIR", "rooms"),
-                        ("HANDOFFS_DIR", "handoffs"), ("RUNTIME_DIR", "runtime")):
+    for key, suffix in (
+        ("ORCHESTRATOR_DIR", ""),
+        ("ROOMS_DIR", "rooms"),
+        ("HANDOFFS_DIR", "handoffs"),
+        ("RUNTIME_DIR", "runtime"),
+    ):
         directory = root / suffix
         directory.mkdir(parents=True, exist_ok=True)
         monkeypatch.setattr(storage, key, str(directory))
     monkeypatch.setattr(storage, "PEER_REGISTRY_PATH", str(root / "peers.yaml"))
     (root / "rooms/r1").mkdir()
     (root / "rooms/r1/log.md").write_text("# Room log\n")
-    storage.write_state(storage.PEER_REGISTRY_PATH, {"peers": [
-        {"id": "worker", "type": "worker", "capabilities": ["team-lead"]},
-        {"id": "other", "type": "worker", "capabilities": []},
-        {"id": "reviewer", "type": "reviewer", "capabilities": []},
-        {"id": "reviewer-owner", "type": "reviewer", "capabilities": ["team-lead"]},
-        {"id": "cto", "type": "worker", "capabilities": ["team-lead"]},
-    ]})
-    storage.write_state(storage.room_state_path("r1"), {
-        "room": {"id": "r1"}, "context": {"acceptance_criteria": ["room criterion"]}
-    })
-    storage.write_state(storage.handoff_path("h1"), {
-        "handoff": {"id": "h1", "room_id": "r1", "to": "worker", "status": "claimed"},
-        "task": {"description": "task", "validation": ["run tests"],
-                 "acceptance_criteria": ["task criterion"]},
-        "execution": {"mode": "direct", "child_handoffs": []},
-        "timestamps": {},
-    })
+    storage.write_state(
+        storage.PEER_REGISTRY_PATH,
+        {
+            "peers": [
+                {"id": "worker", "type": "worker", "capabilities": ["team-lead"]},
+                {"id": "other", "type": "worker", "capabilities": []},
+                {"id": "reviewer", "type": "reviewer", "capabilities": []},
+                {"id": "reviewer-owner", "type": "reviewer", "capabilities": ["team-lead"]},
+                {"id": "cto", "type": "worker", "capabilities": ["team-lead"]},
+            ]
+        },
+    )
+    storage.write_state(
+        storage.room_state_path("r1"),
+        {"room": {"id": "r1"}, "context": {"acceptance_criteria": ["room criterion"]}},
+    )
+    storage.write_state(
+        storage.handoff_path("h1"),
+        {
+            "handoff": {"id": "h1", "room_id": "r1", "to": "worker", "status": "claimed"},
+            "task": {
+                "description": "task",
+                "validation": ["run tests"],
+                "acceptance_criteria": ["task criterion"],
+            },
+            "execution": {"mode": "direct", "child_handoffs": []},
+            "timestamps": {},
+        },
+    )
     monkeypatch.setattr(wiki_suggest, "_try_wiki_suggest_auto", lambda *a: None)
     return root
 
@@ -63,8 +90,13 @@ def approve():
 
 
 def contract(**overrides):
-    values = dict(room_id="r1", constraints=None, clear_constraints=False,
-                  acceptance_criteria=None, clear_acceptance_criteria=False)
+    values = dict(
+        room_id="r1",
+        constraints=None,
+        clear_constraints=False,
+        acceptance_criteria=None,
+        clear_acceptance_criteria=False,
+    )
     values.update(overrides)
     rooms.cmd_room_contract(SimpleNamespace(**values))
 
@@ -72,14 +104,28 @@ def contract(**overrides):
 def rework_source(mode="delegate_required"):
     state = read()
     state["handoff"]["status"] = "completed"
-    state["execution"] = {"mode": mode, "policy": {"timeout_seconds": 90},
-                          "child_handoffs": [{"id": "old-child", "status": "completed",
-                                              "owned_files": ["deleted.txt"], "evidence": "old"}],
-                          "wiki_suggest": {"generated_hints": ["old"]},
-                          "review": {"verdict": "old"}, "evidence": ["old"]}
+    state["execution"] = {
+        "mode": mode,
+        "policy": {"timeout_seconds": 90},
+        "child_handoffs": [
+            {
+                "id": "old-child",
+                "status": "completed",
+                "owned_files": ["deleted.txt"],
+                "evidence": "old",
+            }
+        ],
+        "wiki_suggest": {"generated_hints": ["old"]},
+        "review": {"verdict": "old"},
+        "evidence": ["old"],
+    }
     state["resolution"] = {"completed_by": "worker", "summary": "old evidence"}
-    state["review"] = {"outcome": "changes_requested", "reviewed_by": "reviewer",
-                       "note": "fix both", "must_address": ["fix race", "fix timeout"]}
+    state["review"] = {
+        "outcome": "changes_requested",
+        "reviewed_by": "reviewer",
+        "note": "fix both",
+        "must_address": ["fix race", "fix timeout"],
+    }
     save(state)
     return state
 
@@ -88,8 +134,11 @@ def test_rework_inherits_policy_but_resets_execution_evidence(state_root):
     before = rework_source()
     handoffs.cmd_handoff_rework(args(by="reviewer"))
     child = read("h1-rework-1")
-    assert child["execution"] == {"mode": "delegate_required",
-                                   "policy": {"timeout_seconds": 90}, "child_handoffs": []}
+    assert child["execution"] == {
+        "mode": "delegate_required",
+        "policy": {"timeout_seconds": 90},
+        "child_handoffs": [],
+    }
     assert "resolution" not in child and "review" not in child
     assert child["rework"]["must_address"] == ["fix race", "fix timeout"]
     assert read() == before
@@ -111,7 +160,9 @@ def test_long_source_id_generates_safe_rework_identity(state_root):
     state["handoff"]["id"] = long_id
     save(state, long_id)
     handoffs.cmd_handoff_rework(args(handoff_id=long_id, by="reviewer"))
-    new_states = [storage.read_state(str(path)) for path in Path(storage.HANDOFFS_DIR).glob("*.yaml")]
+    new_states = [
+        storage.read_state(str(path)) for path in Path(storage.HANDOFFS_DIR).glob("*.yaml")
+    ]
     generated = next(item for item in new_states if item["handoff"].get("rework_of") == long_id)
     assert len(generated["handoff"]["id"]) <= 64
     assert generated["handoff"]["id"].endswith("-rework-1")
@@ -122,15 +173,26 @@ def test_subtask_cannot_erase_malformed_required_policy(state_root):
     state["execution"] = "delegate_required"
     save(state)
     with pytest.raises(SystemExit):
-        handoffs.cmd_handoff_add_subtask(args(id="child", model_target="worker", owned_files=["a"],
-                                             status="completed", evidence="done"))
+        handoffs.cmd_handoff_add_subtask(
+            args(
+                id="child",
+                model_target="worker",
+                owned_files=["a"],
+                status="completed",
+                evidence="done",
+            )
+        )
     assert read()["execution"] == "delegate_required"
 
 
-@pytest.mark.parametrize("policy", [
-    {"mode": "future_required"}, {"mode": "direct", "required_policies": ["future-check"]},
-    "delegate_required",
-])
+@pytest.mark.parametrize(
+    "policy",
+    [
+        {"mode": "future_required"},
+        {"mode": "direct", "required_policies": ["future-check"]},
+        "delegate_required",
+    ],
+)
 @pytest.mark.parametrize("action", ["complete", "approve", "rework"])
 def test_unknown_execution_policy_fails_closed(state_root, policy, action):
     state = rework_source("direct") if action == "rework" else read()
@@ -141,7 +203,9 @@ def test_unknown_execution_policy_fails_closed(state_root, policy, action):
     save(state)
     before = read()
     with pytest.raises(SystemExit):
-        getattr(handoffs, f"cmd_handoff_{action}")(args(by="reviewer" if action != "complete" else "worker"))
+        getattr(handoffs, f"cmd_handoff_{action}")(
+            args(by="reviewer" if action != "complete" else "worker")
+        )
     assert read() == before
     assert not Path(storage.handoff_path("h1-rework-1")).exists()
 
@@ -215,15 +279,22 @@ def test_must_address_evidence_binds_exact_items_and_allows_deleted_files(state_
     state = read()
     state["rework"] = {"must_address": ["remove obsolete file"]}
     save(state)
-    handoffs.cmd_handoff_complete(args(files=["already-deleted.txt"],
-                                      must_address_covers=["1:git diff confirms deletion"]))
+    handoffs.cmd_handoff_complete(
+        args(files=["already-deleted.txt"], must_address_covers=["1:git diff confirms deletion"])
+    )
     assert read()["resolution"]["must_address_coverage"] == [
-        {"item_index": 1, "item_text": "remove obsolete file", "evidence": "git diff confirms deletion"}
+        {
+            "item_index": 1,
+            "item_text": "remove obsolete file",
+            "evidence": "git diff confirms deletion",
+        }
     ]
     approve()
 
 
-@pytest.mark.parametrize("failure", ["missing-room", "invalid-room", "log-directory", "log-symlink"])
+@pytest.mark.parametrize(
+    "failure", ["missing-room", "invalid-room", "log-directory", "log-symlink"]
+)
 def test_complete_preflights_room_and_log_before_any_state_write(state_root, failure):
     log = Path(storage.room_log_path("r1"))
     if failure == "missing-room":
@@ -249,7 +320,9 @@ def test_complete_preflights_room_and_log_before_any_state_write(state_root, fai
 def test_supplement_adds_missing_evidence_with_history(state_root):
     handoffs.cmd_handoff_complete(args(validation_covers=[]))
     old = copy.deepcopy(read()["resolution"])
-    handoffs.cmd_handoff_supplement_evidence(args(task_criterion_covers=[], room_criterion_covers=[]))
+    handoffs.cmd_handoff_supplement_evidence(
+        args(task_criterion_covers=[], room_criterion_covers=[])
+    )
     after = read()["resolution"]
     assert after["evidence_history"][-1]["previous"]["validation_coverage"] == []
     assert after["evidence_history"][-1]["by"] == "worker"
@@ -283,11 +356,17 @@ def test_contract_refresh_requires_explicit_flag_and_all_new_evidence(state_root
     with pytest.raises(SystemExit):
         handoffs.cmd_handoff_supplement_evidence(args())
     with pytest.raises(SystemExit):
-        handoffs.cmd_handoff_supplement_evidence(args(refresh_contract=True, room_criterion_covers=[]))
-    handoffs.cmd_handoff_supplement_evidence(args(refresh_contract=True,
-                                                room_criterion_covers=["1:new room proof"]))
+        handoffs.cmd_handoff_supplement_evidence(
+            args(refresh_contract=True, room_criterion_covers=[])
+        )
+    handoffs.cmd_handoff_supplement_evidence(
+        args(refresh_contract=True, room_criterion_covers=["1:new room proof"])
+    )
     approve()
-    assert read()["resolution"]["acceptance_coverage"]["room"][0]["criterion_text"] == "new room criterion"
+    assert (
+        read()["resolution"]["acceptance_coverage"]["room"][0]["criterion_text"]
+        == "new room criterion"
+    )
 
 
 def test_unblock_is_owner_only_and_retains_history(state_root):
@@ -353,9 +432,17 @@ def test_optional_wiki_failure_cannot_undo_approval(state_root, monkeypatch):
 def test_delegate_role_uses_peer_type_not_cto_name(state_root, monkeypatch, assignee, allowed):
     state = read()
     state["handoff"]["to"] = assignee
-    state["execution"] = {"mode": "delegate_required", "child_handoffs": [
-        {"id": "child", "status": "completed", "owned_files": ["deleted.txt"], "evidence": "diff"}
-    ]}
+    state["execution"] = {
+        "mode": "delegate_required",
+        "child_handoffs": [
+            {
+                "id": "child",
+                "status": "completed",
+                "owned_files": ["deleted.txt"],
+                "evidence": "diff",
+            }
+        ],
+    }
     save(state)
     handoffs.cmd_handoff_complete(args(by=assignee))
     monkeypatch.setattr(handoffs, "_find_valid_adversarial_review", lambda *a: "/review.md")

@@ -18,6 +18,7 @@ Locked by handoff ``orch-session-cleanup-policy-v1``:
 The ``cmd_session_bootstrap`` integration test confirms the rendering path
 that operators actually exercise (handoff YAML → bootstrap markdown).
 """
+
 import os
 import sys
 
@@ -40,26 +41,21 @@ CLEANUP_HEADING = "POST-COMPLETE CLEANUP"
 # Unit tests against _render_team_lead_protocol
 # ---------------------------------------------------------------------------
 
+
 def test_delegate_required_renders_hard_heading():
-    out = bootstrap._render_team_lead_protocol(
-        "test-peer", execution_mode="delegate_required"
-    )
+    out = bootstrap._render_team_lead_protocol("test-peer", execution_mode="delegate_required")
     assert HARD_HEADING in out
     assert HARD_GATE_SENTENCE in out
 
 
 def test_delegate_optional_does_not_render_hard_heading():
-    out = bootstrap._render_team_lead_protocol(
-        "test-peer", execution_mode="delegate_optional"
-    )
+    out = bootstrap._render_team_lead_protocol("test-peer", execution_mode="delegate_optional")
     assert HARD_HEADING not in out
     assert HARD_GATE_SENTENCE not in out
 
 
 def test_direct_does_not_render_hard_heading():
-    out = bootstrap._render_team_lead_protocol(
-        "test-peer", execution_mode="direct"
-    )
+    out = bootstrap._render_team_lead_protocol("test-peer", execution_mode="direct")
     assert HARD_HEADING not in out
     assert HARD_GATE_SENTENCE not in out
 
@@ -68,33 +64,25 @@ def test_legacy_no_execution_mode_does_not_render_hard_heading():
     """Legacy handoffs (no execution block at all) reach this function with
     execution_mode='' from _extract_execution_mode. Behavior must match
     delegate_optional / direct — no hard block."""
-    out = bootstrap._render_team_lead_protocol(
-        "test-peer", execution_mode=""
-    )
+    out = bootstrap._render_team_lead_protocol("test-peer", execution_mode="")
     assert HARD_HEADING not in out
     assert HARD_GATE_SENTENCE not in out
 
 
 def test_post_complete_cleanup_present_in_delegate_required():
-    out = bootstrap._render_team_lead_protocol(
-        "test-peer", execution_mode="delegate_required"
-    )
+    out = bootstrap._render_team_lead_protocol("test-peer", execution_mode="delegate_required")
     assert CLEANUP_HEADING in out
     _assert_cleanup_bullets_present(out)
 
 
 def test_post_complete_cleanup_present_in_delegate_optional():
-    out = bootstrap._render_team_lead_protocol(
-        "test-peer", execution_mode="delegate_optional"
-    )
+    out = bootstrap._render_team_lead_protocol("test-peer", execution_mode="delegate_optional")
     assert CLEANUP_HEADING in out
     _assert_cleanup_bullets_present(out)
 
 
 def test_post_complete_cleanup_present_in_legacy():
-    out = bootstrap._render_team_lead_protocol(
-        "test-peer", execution_mode=""
-    )
+    out = bootstrap._render_team_lead_protocol("test-peer", execution_mode="")
     assert CLEANUP_HEADING in out
     _assert_cleanup_bullets_present(out)
 
@@ -104,15 +92,11 @@ def test_legacy_matches_delegate_optional_byte_for_byte():
     and delegate_optional is the YAML field. Rendering MUST treat them the
     same — otherwise mode-detection has silently moved legacy handoffs to a
     new render path. Same expectation applies to direct vs legacy."""
-    legacy = bootstrap._render_team_lead_protocol(
-        "test-peer", execution_mode=""
-    )
+    legacy = bootstrap._render_team_lead_protocol("test-peer", execution_mode="")
     delegate_optional = bootstrap._render_team_lead_protocol(
         "test-peer", execution_mode="delegate_optional"
     )
-    direct = bootstrap._render_team_lead_protocol(
-        "test-peer", execution_mode="direct"
-    )
+    direct = bootstrap._render_team_lead_protocol("test-peer", execution_mode="direct")
     assert legacy == delegate_optional
     assert legacy == direct
 
@@ -133,6 +117,7 @@ def _assert_cleanup_bullets_present(rendered: str) -> None:
 # ---------------------------------------------------------------------------
 # Extraction of execution.mode from handoff state
 # ---------------------------------------------------------------------------
+
 
 @pytest.mark.parametrize("mode", ["direct", "delegate_optional", "delegate_required"])
 def test_extract_execution_mode_returns_literal(mode):
@@ -166,6 +151,7 @@ def test_extract_execution_mode_handles_non_string_mode():
 # End-to-end via cmd_session_bootstrap with hermetic storage
 # ---------------------------------------------------------------------------
 
+
 class _Args:
     def __init__(self, **kwargs):
         self.__dict__.update(kwargs)
@@ -192,8 +178,14 @@ def _patch_storage(monkeypatch, base_dir):
     monkeypatch.setattr(bootstrap, "DISPATCHES_DIR", dispatches_dir)
     monkeypatch.setattr(bootstrap, "WIKI_CURRENT_STATE", wiki_path)
 
-    for d in (sessions_dir, handoffs_dir, rooms_dir, bootstrap_dir,
-              checkpoints_dir, dispatches_dir):
+    for d in (
+        sessions_dir,
+        handoffs_dir,
+        rooms_dir,
+        bootstrap_dir,
+        checkpoints_dir,
+        dispatches_dir,
+    ):
         os.makedirs(d, exist_ok=True)
 
 
@@ -225,9 +217,7 @@ def _write_handoff(base_dir, handoff_id, room_id, execution_block=None):
     }
     if execution_block is not None:
         state["execution"] = execution_block
-    path = os.path.join(
-        base_dir, ".orchestrator", "handoffs", f"{handoff_id}.yaml"
-    )
+    path = os.path.join(base_dir, ".orchestrator", "handoffs", f"{handoff_id}.yaml")
     with open(path, "w") as f:
         yaml.dump(state, f)
 
@@ -247,7 +237,10 @@ def _write_session(base_dir, session_id, room_id, handoff_id):
         }
     }
     path = os.path.join(
-        base_dir, ".orchestrator", "runtime", "sessions",
+        base_dir,
+        ".orchestrator",
+        "runtime",
+        "sessions",
         f"{session_id}.yaml",
     )
     with open(path, "w") as f:
@@ -256,21 +249,24 @@ def _write_session(base_dir, session_id, room_id, handoff_id):
 
 def _read_bootstrap_md(base_dir, session_id):
     p = os.path.join(
-        base_dir, ".orchestrator", "runtime", "bootstrap",
+        base_dir,
+        ".orchestrator",
+        "runtime",
+        "bootstrap",
         f"{session_id}.md",
     )
     with open(p) as f:
         return f.read()
 
 
-def test_cmd_session_bootstrap_delegate_required_renders_hard_block(
-    monkeypatch, tmp_path
-):
+def test_cmd_session_bootstrap_delegate_required_renders_hard_block(monkeypatch, tmp_path):
     base_dir = str(tmp_path)
     _patch_storage(monkeypatch, base_dir)
     _write_room(base_dir, "r1")
     _write_handoff(
-        base_dir, "h1", "r1",
+        base_dir,
+        "h1",
+        "r1",
         execution_block={"mode": "delegate_required", "child_handoffs": []},
     )
     _write_session(base_dir, "s1", "r1", "h1")
@@ -283,9 +279,7 @@ def test_cmd_session_bootstrap_delegate_required_renders_hard_block(
     assert CLEANUP_HEADING in content
 
 
-def test_cmd_session_bootstrap_legacy_handoff_does_not_render_hard_block(
-    monkeypatch, tmp_path
-):
+def test_cmd_session_bootstrap_legacy_handoff_does_not_render_hard_block(monkeypatch, tmp_path):
     """Legacy handoffs (no execution block) MUST NOT crash and MUST NOT
     silently gain the delegate_required block."""
     base_dir = str(tmp_path)
@@ -303,14 +297,14 @@ def test_cmd_session_bootstrap_legacy_handoff_does_not_render_hard_block(
     assert CLEANUP_HEADING in content
 
 
-def test_cmd_session_bootstrap_delegate_optional_does_not_render_hard_block(
-    monkeypatch, tmp_path
-):
+def test_cmd_session_bootstrap_delegate_optional_does_not_render_hard_block(monkeypatch, tmp_path):
     base_dir = str(tmp_path)
     _patch_storage(monkeypatch, base_dir)
     _write_room(base_dir, "r1")
     _write_handoff(
-        base_dir, "h1", "r1",
+        base_dir,
+        "h1",
+        "r1",
         execution_block={"mode": "delegate_optional", "child_handoffs": []},
     )
     _write_session(base_dir, "s1", "r1", "h1")

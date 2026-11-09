@@ -11,6 +11,7 @@ Call chain (locked order):
 No __main__ block. No module-level side effects. No tmux. No subprocess
 against tmux or network. No re-implementation of any validation step.
 """
+
 from __future__ import annotations
 
 import hashlib
@@ -113,13 +114,15 @@ def _archive_transaction(args: Any) -> int:
     # ---- (3) Stamp session YAML marker -------------------------------------
     try:
         session_archive_bundle.stamp_session_archive_marker(
-            args.session_id, yaml_path, validated_context["report_path"],
-            state_root=state_root, repo_root=repo_root,
+            args.session_id,
+            yaml_path,
+            validated_context["report_path"],
+            state_root=state_root,
+            repo_root=repo_root,
         )
     except Exception as exc:
         print(
-            f"archived path: marker write failed AFTER bundle write: "
-            f"{type(exc).__name__}: {exc}",
+            f"archived path: marker write failed AFTER bundle write: {type(exc).__name__}: {exc}",
             file=sys.stderr,
         )
         print("Archive transaction will roll back its bundle and marker changes.", file=sys.stderr)

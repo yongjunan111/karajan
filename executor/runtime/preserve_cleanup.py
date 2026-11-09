@@ -4,6 +4,7 @@ Install in the trusted orchctl process, not as a security boundary for solvers.
 Only new, exclusively registered experiment roots are eligible for archival.
 Normal replace/write operations and all Karajan decision algorithms stay intact.
 """
+
 import datetime
 import fcntl
 import hashlib
@@ -46,13 +47,17 @@ class PreservationObserver:
         self.archive = Path(archive).resolve(strict=True)
         self.roots = [Path(p).resolve(strict=True) for p in roots]
         self.code_roots = [Path(p).resolve(strict=True) for p in code_roots]
-        if not self.archive.is_dir() or any(self.archive == r or self.archive.is_relative_to(r) for r in self.roots):
+        if not self.archive.is_dir() or any(
+            self.archive == r or self.archive.is_relative_to(r) for r in self.roots
+        ):
             raise ValueError("archive must be outside every active root")
         if any(self.archive.stat().st_dev != r.stat().st_dev for r in self.roots):
             raise ValueError("same-filesystem atomic rename required; no copy/delete fallback")
         # A registration receipt is written by create_root BEFORE any state writes.
         for r in self.roots:
-            receipt = self.archive / ("root-" + hashlib.sha256(str(r).encode()).hexdigest() + ".json")
+            receipt = self.archive / (
+                "root-" + hashlib.sha256(str(r).encode()).hexdigest() + ".json"
+            )
             data = json.loads(receipt.read_text())
             if data.get("path") != str(r) or data.get("inode") != r.stat().st_ino:
                 raise ValueError("root was not created and registered by this experiment")
@@ -120,7 +125,9 @@ class PreservationObserver:
                     name = raw_path.name
                 original = parent / name
                 if not any(original.is_relative_to(r) and original != r for r in self.roots):
-                    raise PermissionError("cleanup target is outside newly registered experiment roots")
+                    raise PermissionError(
+                        "cleanup target is outside newly registered experiment roots"
+                    )
                 if os.fstat(parent_fd).st_ino != parent.stat().st_ino:
                     raise PermissionError("parent directory changed")
                 reason, caller, line = self._reason()
@@ -167,10 +174,18 @@ class PreservationObserver:
                         target.flush()
                         os.fsync(target.fileno())
                     os.fsync(entry_fd)
-                self._append({**record, "phase": "complete", "sha256": digest,
-                              "fixed_byte_copy": str(snapshot) if snapshot else None,
-                              "completed_at_utc": datetime.datetime.now(datetime.timezone.utc).isoformat(),
-                              "elapsed_ns_before_final_manifest_fsync": time.monotonic_ns() - started})
+                self._append(
+                    {
+                        **record,
+                        "phase": "complete",
+                        "sha256": digest,
+                        "fixed_byte_copy": str(snapshot) if snapshot else None,
+                        "completed_at_utc": datetime.datetime.now(
+                            datetime.timezone.utc
+                        ).isoformat(),
+                        "elapsed_ns_before_final_manifest_fsync": time.monotonic_ns() - started,
+                    }
+                )
                 self.archive_events += 1
             finally:
                 if entry_fd is not None:
@@ -185,6 +200,7 @@ class PreservationObserver:
         if not self.allow_test_caller:
             raise PermissionError("directory deletion is not authorized")
         import errno
+
         frame = inspect.currentframe().f_back
         fixture_caller = False
         while frame:
@@ -213,9 +229,15 @@ class PreservationObserver:
         with self._lock:
             item = self.archive / ("directory-" + uuid.uuid4().hex)
             item.mkdir(exist_ok=False)
-            entry = {"event_id": item.name, "original_path": str(original),
-                     "preserved_path": str(item / "payload"), "reason": "fixture_empty_directory_move",
-                     "inode": info.st_ino, "pid": os.getpid(), "mode": stat.S_IMODE(info.st_mode)}
+            entry = {
+                "event_id": item.name,
+                "original_path": str(original),
+                "preserved_path": str(item / "payload"),
+                "reason": "fixture_empty_directory_move",
+                "inode": info.st_ino,
+                "pid": os.getpid(),
+                "mode": stat.S_IMODE(info.st_mode),
+            }
             self._append({**entry, "phase": "intent"})
             again = original.lstat()
             if again.st_ino != info.st_ino or any(original.iterdir()):
@@ -244,19 +266,30 @@ class PreservationObserver:
         return self
 
     def metrics(self):
-        return {"archive_events": self.archive_events, "cleanup_attempts": self.cleanup_attempts,
-                "missing_cleanup_attempts": self.missing_attempts,
-                "observer_overhead_seconds": self.overhead_ns / 1e9,
-                "deletion_syscalls_performed_by_observer": 0}
+        return {
+            "archive_events": self.archive_events,
+            "cleanup_attempts": self.cleanup_attempts,
+            "missing_cleanup_attempts": self.missing_attempts,
+            "observer_overhead_seconds": self.overhead_ns / 1e9,
+            "deletion_syscalls_performed_by_observer": 0,
+        }
 
 
 def create_root(root, archive):
     root, archive = Path(root).absolute(), Path(archive).absolute()
     archive.mkdir(parents=True, exist_ok=True)
     root.mkdir(parents=True, exist_ok=False)
-    receipt = archive / ("root-" + hashlib.sha256(str(root.resolve()).encode()).hexdigest() + ".json")
+    receipt = archive / (
+        "root-" + hashlib.sha256(str(root.resolve()).encode()).hexdigest() + ".json"
+    )
     with receipt.open("x") as stream:
-        json.dump({"path": str(root.resolve()), "inode": root.stat().st_ino,
-                   "created_empty_by_observer": True,
-                   "created_at_utc": datetime.datetime.now(datetime.timezone.utc).isoformat()}, stream)
+        json.dump(
+            {
+                "path": str(root.resolve()),
+                "inode": root.stat().st_ino,
+                "created_empty_by_observer": True,
+                "created_at_utc": datetime.datetime.now(datetime.timezone.utc).isoformat(),
+            },
+            stream,
+        )
     return root

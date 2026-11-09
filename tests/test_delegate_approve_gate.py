@@ -4,6 +4,7 @@ Hermetic: tmp dirs, monkeypatched storage paths, no real tmux, no network.
 Calls cmd_handoff_approve / cmd_handoff_add_adversarial_review directly via
 argparse.Namespace.
 """
+
 import argparse
 import os
 import sys
@@ -25,6 +26,7 @@ from lib.handoffs import (  # noqa: E402
 # ---------------------------------------------------------------------------
 # Fixtures
 # ---------------------------------------------------------------------------
+
 
 @pytest.fixture()
 def tmp_root(tmp_path, monkeypatch):
@@ -74,21 +76,29 @@ def _handoff_path(tmp_root, handoff_id):
     return str(tmp_root / ".orchestrator" / "handoffs" / f"{handoff_id}.yaml")
 
 
-def _write_handoff(tmp_root, handoff_id, *, mode="delegate_required",
-                   to="team-lead-peer", completed_by="team-lead-peer",
-                   completed_at="2026-04-26T10:00:00Z",
-                   child_statuses=("completed",),
-                   extra_children=None):
+def _write_handoff(
+    tmp_root,
+    handoff_id,
+    *,
+    mode="delegate_required",
+    to="team-lead-peer",
+    completed_by="team-lead-peer",
+    completed_at="2026-04-26T10:00:00Z",
+    child_statuses=("completed",),
+    extra_children=None,
+):
     """Write a completed delegate handoff with the given parameters."""
     children = []
     for i, st in enumerate(child_statuses):
-        children.append({
-            "id": f"sub-{i}",
-            "model_target": "sonnet",
-            "owned_files": ["lib/handoffs.py"],
-            "status": st,
-            "evidence": "done",
-        })
+        children.append(
+            {
+                "id": f"sub-{i}",
+                "model_target": "sonnet",
+                "owned_files": ["lib/handoffs.py"],
+                "status": st,
+                "evidence": "done",
+            }
+        )
     if extra_children:
         children.extend(extra_children)
 
@@ -128,13 +138,17 @@ def _write_handoff(tmp_root, handoff_id, *, mode="delegate_required",
     return path
 
 
-def _write_adversarial_review(tmp_root, handoff_id, *,
-                               reviewer="cto",
-                               verdict="ship-as-is",
-                               review_target_completed_at="2026-04-26T10:00:00Z",
-                               findings_count=0,
-                               artifact_handoff_id=None,
-                               filename="2026-04-26T11:00:00Z.md"):
+def _write_adversarial_review(
+    tmp_root,
+    handoff_id,
+    *,
+    reviewer="cto",
+    verdict="ship-as-is",
+    review_target_completed_at="2026-04-26T10:00:00Z",
+    findings_count=0,
+    artifact_handoff_id=None,
+    filename="2026-04-26T11:00:00Z.md",
+):
     """Write an adversarial review artifact under runtime/adversarial-reviews/<handoff_id>/."""
     base = tmp_root / ".orchestrator" / "runtime" / "adversarial-reviews" / handoff_id
     base.mkdir(parents=True, exist_ok=True)
@@ -162,6 +176,7 @@ def _approve(handoff_id, reviewer="cto", note=None):
 # T1: missing team-lead capability
 # ---------------------------------------------------------------------------
 
+
 def test_t1_missing_team_lead_capability(tmp_root):
     """Assignee is worker-peer (no team-lead capability) → fail."""
     _write_handoff(tmp_root, "h-t1", to="worker-peer", completed_by="worker-peer")
@@ -174,6 +189,7 @@ def test_t1_missing_team_lead_capability(tmp_root):
 # ---------------------------------------------------------------------------
 # T2a: handoff.to == cto
 # ---------------------------------------------------------------------------
+
 
 def test_t2a_assignee_is_cto(tmp_root):
     """handoff.to == cto → fail with 'missing: assignee'."""
@@ -188,6 +204,7 @@ def test_t2a_assignee_is_cto(tmp_root):
 # T2b: resolution.completed_by == cto
 # ---------------------------------------------------------------------------
 
+
 def test_t2b_completer_is_cto(tmp_root):
     """resolution.completed_by == cto → fail with 'missing: completer'."""
     _write_handoff(tmp_root, "h-t2b", to="team-lead-peer", completed_by="cto")
@@ -200,6 +217,7 @@ def test_t2b_completer_is_cto(tmp_root):
 # ---------------------------------------------------------------------------
 # T3: 0 completed child_handoffs
 # ---------------------------------------------------------------------------
+
 
 def test_t3_no_completed_children(tmp_root):
     """No completed child → fail with 'missing: completed child ledger'."""
@@ -214,6 +232,7 @@ def test_t3_no_completed_children(tmp_root):
 # T4a: no review artifact at all
 # ---------------------------------------------------------------------------
 
+
 def test_t4a_no_review_artifact(tmp_root):
     """No artifact → fail with 'missing: adversarial review'."""
     _write_handoff(tmp_root, "h-t4a")
@@ -226,11 +245,11 @@ def test_t4a_no_review_artifact(tmp_root):
 # T4b: artifact exists but review_target_completed_at != completed_at
 # ---------------------------------------------------------------------------
 
+
 def test_t4b_stale_completed_at(tmp_root):
     """Artifact completed_at mismatch → fail."""
     _write_handoff(tmp_root, "h-t4b", completed_at="2026-04-26T10:00:00Z")
-    _write_adversarial_review(tmp_root, "h-t4b",
-                               review_target_completed_at="2026-04-25T10:00:00Z")
+    _write_adversarial_review(tmp_root, "h-t4b", review_target_completed_at="2026-04-25T10:00:00Z")
     with pytest.raises(SystemExit) as exc:
         _approve("h-t4b")
     assert exc.value.code == 1
@@ -239,6 +258,7 @@ def test_t4b_stale_completed_at(tmp_root):
 # ---------------------------------------------------------------------------
 # T4c: reviewer == assignee
 # ---------------------------------------------------------------------------
+
 
 def test_t4c_reviewer_is_assignee(tmp_root):
     """reviewer == assignee → fail."""
@@ -252,6 +272,7 @@ def test_t4c_reviewer_is_assignee(tmp_root):
 # ---------------------------------------------------------------------------
 # T4d: reviewer == completer
 # ---------------------------------------------------------------------------
+
 
 def test_t4d_reviewer_is_completer(tmp_root):
     """reviewer == completer → fail (even if completer != assignee)."""
@@ -275,6 +296,7 @@ def test_t4d_reviewer_is_completer(tmp_root):
 # T4e: artifact handoff_id mismatches
 # ---------------------------------------------------------------------------
 
+
 def test_t4e_handoff_id_mismatch(tmp_root):
     """Artifact handoff_id != current handoff → fail."""
     _write_handoff(tmp_root, "h-t4e")
@@ -288,12 +310,16 @@ def test_t4e_handoff_id_mismatch(tmp_root):
 # T5a-d: verdict variations
 # ---------------------------------------------------------------------------
 
-@pytest.mark.parametrize("bad_verdict,slug", [
-    ("needs-fix", "h-t5-needsfix"),
-    ("reject", "h-t5-reject"),
-    ("", "h-t5-empty"),
-    ("unknown-string", "h-t5-unknown"),
-])
+
+@pytest.mark.parametrize(
+    "bad_verdict,slug",
+    [
+        ("needs-fix", "h-t5-needsfix"),
+        ("reject", "h-t5-reject"),
+        ("", "h-t5-empty"),
+        ("unknown-string", "h-t5-unknown"),
+    ],
+)
 def test_t5_bad_verdict(tmp_root, bad_verdict, slug):
     """Non-ship-as-is verdict → fail."""
     hid = slug
@@ -308,16 +334,23 @@ def test_t5_bad_verdict(tmp_root, bad_verdict, slug):
 # T6: all evidence present → SUCCESS
 # ---------------------------------------------------------------------------
 
+
 def test_t6_all_evidence_present(tmp_root):
     """All conditions met → approved successfully."""
-    _write_handoff(tmp_root, "h-t6",
-                   to="team-lead-peer",
-                   completed_by="team-lead-peer",
-                   completed_at="2026-04-26T10:00:00Z")
-    _write_adversarial_review(tmp_root, "h-t6",
-                               reviewer="cto",
-                               verdict="ship-as-is",
-                               review_target_completed_at="2026-04-26T10:00:00Z")
+    _write_handoff(
+        tmp_root,
+        "h-t6",
+        to="team-lead-peer",
+        completed_by="team-lead-peer",
+        completed_at="2026-04-26T10:00:00Z",
+    )
+    _write_adversarial_review(
+        tmp_root,
+        "h-t6",
+        reviewer="cto",
+        verdict="ship-as-is",
+        review_target_completed_at="2026-04-26T10:00:00Z",
+    )
     # Should not raise
     _approve("h-t6")
     # Verify state was written
@@ -330,18 +363,25 @@ def test_t6_all_evidence_present(tmp_root):
 # T7: non-delegate handoffs not blocked
 # ---------------------------------------------------------------------------
 
-@pytest.mark.parametrize("mode,slug", [
-    ("direct", "h-t7-direct"),
-    ("delegate_optional", "h-t7-delopt"),
-    (None, "h-t7-missing"),
-])
+
+@pytest.mark.parametrize(
+    "mode,slug",
+    [
+        ("direct", "h-t7-direct"),
+        ("delegate_optional", "h-t7-delopt"),
+        (None, "h-t7-missing"),
+    ],
+)
 def test_t7_non_delegate_not_blocked(tmp_root, mode, slug):
     """direct / delegate_optional / missing mode → gate does not run."""
     hid = slug
-    _write_handoff(tmp_root, hid,
-                   mode=mode,
-                   to="worker-peer",   # no team-lead cap; gate must NOT fire
-                   completed_by="worker-peer")
+    _write_handoff(
+        tmp_root,
+        hid,
+        mode=mode,
+        to="worker-peer",  # no team-lead cap; gate must NOT fire
+        completed_by="worker-peer",
+    )
     # No review artifact; gate must NOT fire for non-delegate
     # Should succeed (no adversarial review needed)
     _approve(hid)
@@ -353,12 +393,16 @@ def test_t7_non_delegate_not_blocked(tmp_root, mode, slug):
 # Helper CLI smoke: cmd_handoff_add_adversarial_review
 # ---------------------------------------------------------------------------
 
+
 def test_add_adversarial_review_smoke(tmp_root, tmp_path):
     """Writing review artifact produces valid frontmatter."""
-    _write_handoff(tmp_root, "h-smoke",
-                   to="team-lead-peer",
-                   completed_by="team-lead-peer",
-                   completed_at="2026-04-26T10:00:00Z")
+    _write_handoff(
+        tmp_root,
+        "h-smoke",
+        to="team-lead-peer",
+        completed_by="team-lead-peer",
+        completed_at="2026-04-26T10:00:00Z",
+    )
 
     body_file = str(tmp_path / "body.md")
     with open(body_file, "w") as f:
@@ -405,7 +449,11 @@ def test_add_adversarial_review_no_completed_at(tmp_root, tmp_path):
         "execution": {"mode": "delegate_required", "child_handoffs": []},
         "resolution": {},
         "review": {},
-        "timestamps": {"created_at": "2026-04-26T09:00:00Z", "claimed_at": None, "completed_at": None},
+        "timestamps": {
+            "created_at": "2026-04-26T09:00:00Z",
+            "claimed_at": None,
+            "completed_at": None,
+        },
     }
     path = _handoff_path(tmp_root, "h-open")
     with open(path, "w") as f:
@@ -429,10 +477,13 @@ def test_add_adversarial_review_no_completed_at(tmp_root, tmp_path):
 
 def test_add_adversarial_review_bad_findings_count(tmp_root, tmp_path):
     """Non-integer findings_count → error."""
-    _write_handoff(tmp_root, "h-bfc",
-                   to="team-lead-peer",
-                   completed_by="team-lead-peer",
-                   completed_at="2026-04-26T10:00:00Z")
+    _write_handoff(
+        tmp_root,
+        "h-bfc",
+        to="team-lead-peer",
+        completed_by="team-lead-peer",
+        completed_at="2026-04-26T10:00:00Z",
+    )
 
     body_file = str(tmp_path / "body.md")
     with open(body_file, "w") as f:
@@ -454,24 +505,33 @@ def test_add_adversarial_review_bad_findings_count(tmp_root, tmp_path):
 # F1 — empty child evidence bypass
 # ---------------------------------------------------------------------------
 
+
 def test_f1_empty_owned_files_blocks_approve(tmp_root, capsys):
     """Completed child with owned_files=[] → approve must fail (F1 bypass pre-fix passes)."""
-    _write_handoff(tmp_root, "h-f1a",
-                   to="team-lead-peer",
-                   completed_by="team-lead-peer",
-                   completed_at="2026-04-26T10:00:00Z",
-                   child_statuses=(),
-                   extra_children=[{
-                       "id": "sub-empty-owned",
-                       "model_target": "sonnet",
-                       "owned_files": [],
-                       "status": "completed",
-                       "evidence": "lots of text evidence",
-                   }])
-    _write_adversarial_review(tmp_root, "h-f1a",
-                               reviewer="cto",
-                               verdict="ship-as-is",
-                               review_target_completed_at="2026-04-26T10:00:00Z")
+    _write_handoff(
+        tmp_root,
+        "h-f1a",
+        to="team-lead-peer",
+        completed_by="team-lead-peer",
+        completed_at="2026-04-26T10:00:00Z",
+        child_statuses=(),
+        extra_children=[
+            {
+                "id": "sub-empty-owned",
+                "model_target": "sonnet",
+                "owned_files": [],
+                "status": "completed",
+                "evidence": "lots of text evidence",
+            }
+        ],
+    )
+    _write_adversarial_review(
+        tmp_root,
+        "h-f1a",
+        reviewer="cto",
+        verdict="ship-as-is",
+        review_target_completed_at="2026-04-26T10:00:00Z",
+    )
     with pytest.raises(SystemExit) as exc:
         _approve("h-f1a")
     assert exc.value.code == 1
@@ -482,22 +542,30 @@ def test_f1_empty_owned_files_blocks_approve(tmp_root, capsys):
 
 def test_f1_blank_evidence_blocks_approve(tmp_root, capsys):
     """Completed child with blank evidence → approve must fail."""
-    _write_handoff(tmp_root, "h-f1b",
-                   to="team-lead-peer",
-                   completed_by="team-lead-peer",
-                   completed_at="2026-04-26T10:00:00Z",
-                   child_statuses=(),
-                   extra_children=[{
-                       "id": "sub-blank-ev",
-                       "model_target": "sonnet",
-                       "owned_files": ["lib/handoffs.py"],
-                       "status": "completed",
-                       "evidence": "   ",
-                   }])
-    _write_adversarial_review(tmp_root, "h-f1b",
-                               reviewer="cto",
-                               verdict="ship-as-is",
-                               review_target_completed_at="2026-04-26T10:00:00Z")
+    _write_handoff(
+        tmp_root,
+        "h-f1b",
+        to="team-lead-peer",
+        completed_by="team-lead-peer",
+        completed_at="2026-04-26T10:00:00Z",
+        child_statuses=(),
+        extra_children=[
+            {
+                "id": "sub-blank-ev",
+                "model_target": "sonnet",
+                "owned_files": ["lib/handoffs.py"],
+                "status": "completed",
+                "evidence": "   ",
+            }
+        ],
+    )
+    _write_adversarial_review(
+        tmp_root,
+        "h-f1b",
+        reviewer="cto",
+        verdict="ship-as-is",
+        review_target_completed_at="2026-04-26T10:00:00Z",
+    )
     with pytest.raises(SystemExit) as exc:
         _approve("h-f1b")
     assert exc.value.code == 1
@@ -510,12 +578,16 @@ def test_f1_blank_evidence_blocks_approve(tmp_root, capsys):
 # F2a — helper rejects non-peer reviewer
 # ---------------------------------------------------------------------------
 
+
 def test_f2a_helper_rejects_non_peer_reviewer(tmp_root, tmp_path, capsys):
     """add-adversarial-review with --reviewer not in peer_registry → exit 1."""
-    _write_handoff(tmp_root, "h-f2a",
-                   to="team-lead-peer",
-                   completed_by="team-lead-peer",
-                   completed_at="2026-04-26T10:00:00Z")
+    _write_handoff(
+        tmp_root,
+        "h-f2a",
+        to="team-lead-peer",
+        completed_by="team-lead-peer",
+        completed_at="2026-04-26T10:00:00Z",
+    )
 
     body_file = str(tmp_path / "body.md")
     with open(body_file, "w") as f:
@@ -544,17 +616,24 @@ def test_f2a_helper_rejects_non_peer_reviewer(tmp_root, tmp_path, capsys):
 # F2b — gate rejects artifact with non-peer reviewer
 # ---------------------------------------------------------------------------
 
+
 def test_f2b_gate_rejects_artifact_with_non_peer_reviewer(tmp_root, capsys):
     """Hand-crafted artifact with reviewer not in peer_registry → approve must fail."""
-    _write_handoff(tmp_root, "h-f2b",
-                   to="team-lead-peer",
-                   completed_by="team-lead-peer",
-                   completed_at="2026-04-26T10:00:00Z")
+    _write_handoff(
+        tmp_root,
+        "h-f2b",
+        to="team-lead-peer",
+        completed_by="team-lead-peer",
+        completed_at="2026-04-26T10:00:00Z",
+    )
     # Hand-write artifact with bogus reviewer bypassing helper validation
-    _write_adversarial_review(tmp_root, "h-f2b",
-                               reviewer="not-a-peer",
-                               verdict="ship-as-is",
-                               review_target_completed_at="2026-04-26T10:00:00Z")
+    _write_adversarial_review(
+        tmp_root,
+        "h-f2b",
+        reviewer="not-a-peer",
+        verdict="ship-as-is",
+        review_target_completed_at="2026-04-26T10:00:00Z",
+    )
     with pytest.raises(SystemExit) as exc:
         _approve("h-f2b")
     assert exc.value.code == 1
@@ -566,17 +645,22 @@ def test_f2b_gate_rejects_artifact_with_non_peer_reviewer(tmp_root, capsys):
 # F3 — symlinked per-handoff dir
 # ---------------------------------------------------------------------------
 
+
 def test_f3_symlinked_per_handoff_dir_blocks_approve(tmp_root, tmp_path, capsys):
     """Per-handoff dir is a symlink → approve must fail."""
-    _write_handoff(tmp_root, "h-f3dir",
-                   to="team-lead-peer",
-                   completed_by="team-lead-peer",
-                   completed_at="2026-04-26T10:00:00Z")
+    _write_handoff(
+        tmp_root,
+        "h-f3dir",
+        to="team-lead-peer",
+        completed_by="team-lead-peer",
+        completed_at="2026-04-26T10:00:00Z",
+    )
 
     # Create a real dir in tmp_path with a valid artifact inside
     real_dir = tmp_path / "escape-dir"
     real_dir.mkdir()
     import yaml as _yaml
+
     fm = {
         "handoff_id": "h-f3dir",
         "reviewer": "cto",
@@ -603,13 +687,17 @@ def test_f3_symlinked_per_handoff_dir_blocks_approve(tmp_root, tmp_path, capsys)
 
 def test_f3_symlinked_md_file_blocks_approve(tmp_root, tmp_path, capsys):
     """Symlinked .md artifact inside per-handoff dir → approve must fail."""
-    _write_handoff(tmp_root, "h-f3md",
-                   to="team-lead-peer",
-                   completed_by="team-lead-peer",
-                   completed_at="2026-04-26T10:00:00Z")
+    _write_handoff(
+        tmp_root,
+        "h-f3md",
+        to="team-lead-peer",
+        completed_by="team-lead-peer",
+        completed_at="2026-04-26T10:00:00Z",
+    )
 
     # Create a real md file outside the reviews tree
     import yaml as _yaml
+
     fm = {
         "handoff_id": "h-f3md",
         "reviewer": "cto",
@@ -640,15 +728,20 @@ def test_f3_symlinked_md_file_blocks_approve(tmp_root, tmp_path, capsys):
 # F4 — same-second overwrite
 # ---------------------------------------------------------------------------
 
+
 def test_f4_same_second_helper_writes_no_overwrite(tmp_root, tmp_path, monkeypatch):
     """Two helper writes in same second must produce two distinct files (no overwrite)."""
-    _write_handoff(tmp_root, "h-f4",
-                   to="team-lead-peer",
-                   completed_by="team-lead-peer",
-                   completed_at="2026-04-26T10:00:00Z")
+    _write_handoff(
+        tmp_root,
+        "h-f4",
+        to="team-lead-peer",
+        completed_by="team-lead-peer",
+        completed_at="2026-04-26T10:00:00Z",
+    )
 
     # Monkeypatch storage.now_iso to always return the same second-precision string
     from lib import storage as _storage
+
     monkeypatch.setattr(_storage, "now_iso", lambda: "2026-04-26T11:00:00Z")
 
     body_file1 = str(tmp_path / "body1.md")
@@ -679,7 +772,9 @@ def test_f4_same_second_helper_writes_no_overwrite(tmp_root, tmp_path, monkeypat
     adv_dir = tmp_root / ".orchestrator" / "runtime" / "adversarial-reviews" / "h-f4"
     artifacts = sorted(adv_dir.glob("*.md"))
     # Post-fix: must have 2 distinct files
-    assert len(artifacts) == 2, f"Expected 2 artifacts, got {len(artifacts)}: {[a.name for a in artifacts]}"
+    assert len(artifacts) == 2, (
+        f"Expected 2 artifacts, got {len(artifacts)}: {[a.name for a in artifacts]}"
+    )
     # First artifact must preserve original content (not overwritten)
     contents = [a.read_text() for a in artifacts]
     assert contents[0] != contents[1], "Both artifacts have same content — first was overwritten"
@@ -688,6 +783,7 @@ def test_f4_same_second_helper_writes_no_overwrite(tmp_root, tmp_path, monkeypat
 # ---------------------------------------------------------------------------
 # NEW F1 — dirfd symlink hardening for _write_adversarial_review_atomic
 # ---------------------------------------------------------------------------
+
 
 def _make_body_file(tmp_path, name="body.md", text="review body\n"):
     p = tmp_path / name
@@ -707,9 +803,13 @@ def _add_review_args(handoff_id, body_file, reviewer="cto"):
 
 def test_f1_dirfd_adversarial_reviews_root_symlinked_blocks(tmp_root, tmp_path):
     """runtime/adversarial-reviews is a symlink → helper exits 1; outside dir unchanged."""
-    _write_handoff(tmp_root, "h-nf1a",
-                   to="team-lead-peer", completed_by="team-lead-peer",
-                   completed_at="2026-04-26T10:00:00Z")
+    _write_handoff(
+        tmp_root,
+        "h-nf1a",
+        to="team-lead-peer",
+        completed_by="team-lead-peer",
+        completed_at="2026-04-26T10:00:00Z",
+    )
 
     outside = tmp_path / "outside"
     outside.mkdir()
@@ -717,7 +817,10 @@ def test_f1_dirfd_adversarial_reviews_root_symlinked_blocks(tmp_root, tmp_path):
     # Remove the legitimate adversarial-reviews dir, plant symlink in its place
     adv_reviews = tmp_root / ".orchestrator" / "runtime" / "adversarial-reviews"
     import shutil
-    __import__('os').rename(str(adv_reviews), str(adv_reviews)+'-preserved-'+__import__('uuid').uuid4().hex)
+
+    __import__("os").rename(
+        str(adv_reviews), str(adv_reviews) + "-preserved-" + __import__("uuid").uuid4().hex
+    )
     adv_reviews.symlink_to(outside)
 
     body_file = _make_body_file(tmp_path)
@@ -732,9 +835,13 @@ def test_f1_dirfd_adversarial_reviews_root_symlinked_blocks(tmp_root, tmp_path):
 
 def test_f1_dirfd_per_handoff_dir_symlinked_blocks(tmp_root, tmp_path):
     """runtime/adversarial-reviews/<hid> is a symlink → helper exits 1; outside empty."""
-    _write_handoff(tmp_root, "h-nf1b",
-                   to="team-lead-peer", completed_by="team-lead-peer",
-                   completed_at="2026-04-26T10:00:00Z")
+    _write_handoff(
+        tmp_root,
+        "h-nf1b",
+        to="team-lead-peer",
+        completed_by="team-lead-peer",
+        completed_at="2026-04-26T10:00:00Z",
+    )
 
     outside = tmp_path / "outside-hid"
     outside.mkdir()
@@ -756,11 +863,16 @@ def test_f1_dirfd_per_handoff_dir_symlinked_blocks(tmp_root, tmp_path):
 def test_f1_dirfd_md_path_symlinked_blocks(tmp_root, tmp_path, monkeypatch):
     """runtime/adversarial-reviews/<hid>/<ts>.md is a pre-planted symlink → helper exits 1; target unchanged."""
     from lib import storage as _storage
+
     monkeypatch.setattr(_storage, "now_iso", lambda: "2026-04-26T12:00:00Z")
 
-    _write_handoff(tmp_root, "h-nf1c",
-                   to="team-lead-peer", completed_by="team-lead-peer",
-                   completed_at="2026-04-26T10:00:00Z")
+    _write_handoff(
+        tmp_root,
+        "h-nf1c",
+        to="team-lead-peer",
+        completed_by="team-lead-peer",
+        completed_at="2026-04-26T10:00:00Z",
+    )
 
     adv_reviews = tmp_root / ".orchestrator" / "runtime" / "adversarial-reviews"
     per_hid = adv_reviews / "h-nf1c"
@@ -784,14 +896,23 @@ def test_f1_dirfd_md_path_symlinked_blocks(tmp_root, tmp_path, monkeypatch):
 def test_f1_preserved_same_second_writes_distinct(tmp_root, tmp_path, monkeypatch):
     """Same-second monkeypatched now_iso → 2 helper calls produce 2 distinct files."""
     from lib import storage as _storage
+
     monkeypatch.setattr(_storage, "now_iso", lambda: "2026-04-26T13:00:00Z")
 
-    _write_handoff(tmp_root, "h-nf1d",
-                   to="team-lead-peer", completed_by="team-lead-peer",
-                   completed_at="2026-04-26T10:00:00Z")
+    _write_handoff(
+        tmp_root,
+        "h-nf1d",
+        to="team-lead-peer",
+        completed_by="team-lead-peer",
+        completed_at="2026-04-26T10:00:00Z",
+    )
 
-    cmd_handoff_add_adversarial_review(_add_review_args("h-nf1d", _make_body_file(tmp_path, "b1.md", "body one\n")))
-    cmd_handoff_add_adversarial_review(_add_review_args("h-nf1d", _make_body_file(tmp_path, "b2.md", "body two\n")))
+    cmd_handoff_add_adversarial_review(
+        _add_review_args("h-nf1d", _make_body_file(tmp_path, "b1.md", "body one\n"))
+    )
+    cmd_handoff_add_adversarial_review(
+        _add_review_args("h-nf1d", _make_body_file(tmp_path, "b2.md", "body two\n"))
+    )
 
     adv_dir = tmp_root / ".orchestrator" / "runtime" / "adversarial-reviews" / "h-nf1d"
     artifacts = sorted(adv_dir.glob("*.md"))
@@ -802,11 +923,17 @@ def test_f1_preserved_same_second_writes_distinct(tmp_root, tmp_path, monkeypatc
 
 def test_f1_preserved_normal_path_writes(tmp_root, tmp_path):
     """Clean path → helper writes one valid artifact with correct frontmatter."""
-    _write_handoff(tmp_root, "h-nf1e",
-                   to="team-lead-peer", completed_by="team-lead-peer",
-                   completed_at="2026-04-26T10:00:00Z")
+    _write_handoff(
+        tmp_root,
+        "h-nf1e",
+        to="team-lead-peer",
+        completed_by="team-lead-peer",
+        completed_at="2026-04-26T10:00:00Z",
+    )
 
-    cmd_handoff_add_adversarial_review(_add_review_args("h-nf1e", _make_body_file(tmp_path, "b.md", "body\n")))
+    cmd_handoff_add_adversarial_review(
+        _add_review_args("h-nf1e", _make_body_file(tmp_path, "b.md", "body\n"))
+    )
 
     adv_dir = tmp_root / ".orchestrator" / "runtime" / "adversarial-reviews" / "h-nf1e"
     artifacts = list(adv_dir.glob("*.md"))
@@ -828,14 +955,21 @@ def test_f1_helper_succeeds_under_symlinked_ancestor(tmp_root, tmp_path):
 
     # Redirect storage.RUNTIME_DIR to the symlinked path
     from lib import storage as _storage
+
     original_runtime = _storage.RUNTIME_DIR
     _storage.RUNTIME_DIR = str(sym_rt)
     try:
-        _write_handoff(tmp_root, "h-nf1f",
-                       to="team-lead-peer", completed_by="team-lead-peer",
-                       completed_at="2026-04-26T10:00:00Z")
+        _write_handoff(
+            tmp_root,
+            "h-nf1f",
+            to="team-lead-peer",
+            completed_by="team-lead-peer",
+            completed_at="2026-04-26T10:00:00Z",
+        )
 
-        cmd_handoff_add_adversarial_review(_add_review_args("h-nf1f", _make_body_file(tmp_path, "bsym.md", "body\n")))
+        cmd_handoff_add_adversarial_review(
+            _add_review_args("h-nf1f", _make_body_file(tmp_path, "bsym.md", "body\n"))
+        )
 
         adv_dir = real_rt / "adversarial-reviews" / "h-nf1f"
         artifacts = list(adv_dir.glob("*.md"))
@@ -848,14 +982,23 @@ def test_f1_helper_succeeds_under_symlinked_ancestor(tmp_root, tmp_path):
 # NEW F2 — mtime > completed_at strict UTC check
 # ---------------------------------------------------------------------------
 
-def _write_adv_with_mtime(tmp_root, handoff_id, mtime_epoch, reviewer="cto",
-                            verdict="ship-as-is",
-                            completed_at="2026-04-26T10:00:00Z"):
+
+def _write_adv_with_mtime(
+    tmp_root,
+    handoff_id,
+    mtime_epoch,
+    reviewer="cto",
+    verdict="ship-as-is",
+    completed_at="2026-04-26T10:00:00Z",
+):
     """Write artifact via _write_adversarial_review helper then set its mtime."""
-    path = _write_adversarial_review(tmp_root, handoff_id,
-                                     reviewer=reviewer,
-                                     verdict=verdict,
-                                     review_target_completed_at=completed_at)
+    path = _write_adversarial_review(
+        tmp_root,
+        handoff_id,
+        reviewer=reviewer,
+        verdict=verdict,
+        review_target_completed_at=completed_at,
+    )
     os.utime(path, (mtime_epoch, mtime_epoch))
     return path
 
@@ -863,13 +1006,21 @@ def _write_adv_with_mtime(tmp_root, handoff_id, mtime_epoch, reviewer="cto",
 def test_f2_stale_artifact_mtime_blocks_approve(tmp_root, capsys):
     """Artifact mtime 1h BEFORE completed_at → approve blocks."""
     from datetime import datetime, timezone
-    completed_at = "2026-04-26T10:00:00Z"
-    epoch = datetime.strptime(completed_at, "%Y-%m-%dT%H:%M:%SZ").replace(
-        tzinfo=timezone.utc).timestamp()
 
-    _write_handoff(tmp_root, "h-nf2a",
-                   to="team-lead-peer", completed_by="team-lead-peer",
-                   completed_at=completed_at)
+    completed_at = "2026-04-26T10:00:00Z"
+    epoch = (
+        datetime.strptime(completed_at, "%Y-%m-%dT%H:%M:%SZ")
+        .replace(tzinfo=timezone.utc)
+        .timestamp()
+    )
+
+    _write_handoff(
+        tmp_root,
+        "h-nf2a",
+        to="team-lead-peer",
+        completed_by="team-lead-peer",
+        completed_at=completed_at,
+    )
     _write_adv_with_mtime(tmp_root, "h-nf2a", epoch - 3600)
 
     with pytest.raises(SystemExit) as exc:
@@ -880,13 +1031,21 @@ def test_f2_stale_artifact_mtime_blocks_approve(tmp_root, capsys):
 def test_f2_artifact_mtime_equal_completed_at_blocks_approve(tmp_root, capsys):
     """Artifact mtime EXACTLY == completed_at epoch → approve blocks (strict >)."""
     from datetime import datetime, timezone
-    completed_at = "2026-04-26T10:00:00Z"
-    epoch = datetime.strptime(completed_at, "%Y-%m-%dT%H:%M:%SZ").replace(
-        tzinfo=timezone.utc).timestamp()
 
-    _write_handoff(tmp_root, "h-nf2b",
-                   to="team-lead-peer", completed_by="team-lead-peer",
-                   completed_at=completed_at)
+    completed_at = "2026-04-26T10:00:00Z"
+    epoch = (
+        datetime.strptime(completed_at, "%Y-%m-%dT%H:%M:%SZ")
+        .replace(tzinfo=timezone.utc)
+        .timestamp()
+    )
+
+    _write_handoff(
+        tmp_root,
+        "h-nf2b",
+        to="team-lead-peer",
+        completed_by="team-lead-peer",
+        completed_at=completed_at,
+    )
     _write_adv_with_mtime(tmp_root, "h-nf2b", epoch)  # exactly equal
 
     with pytest.raises(SystemExit) as exc:
@@ -897,13 +1056,21 @@ def test_f2_artifact_mtime_equal_completed_at_blocks_approve(tmp_root, capsys):
 def test_f2_fresh_artifact_mtime_passes_approve(tmp_root):
     """Artifact mtime == completed_at + 1s → approve passes."""
     from datetime import datetime, timezone
-    completed_at = "2026-04-26T10:00:00Z"
-    epoch = datetime.strptime(completed_at, "%Y-%m-%dT%H:%M:%SZ").replace(
-        tzinfo=timezone.utc).timestamp()
 
-    _write_handoff(tmp_root, "h-nf2c",
-                   to="team-lead-peer", completed_by="team-lead-peer",
-                   completed_at=completed_at)
+    completed_at = "2026-04-26T10:00:00Z"
+    epoch = (
+        datetime.strptime(completed_at, "%Y-%m-%dT%H:%M:%SZ")
+        .replace(tzinfo=timezone.utc)
+        .timestamp()
+    )
+
+    _write_handoff(
+        tmp_root,
+        "h-nf2c",
+        to="team-lead-peer",
+        completed_by="team-lead-peer",
+        completed_at=completed_at,
+    )
     _write_adv_with_mtime(tmp_root, "h-nf2c", epoch + 1)
 
     # Should not raise
@@ -914,13 +1081,20 @@ def test_f2_fresh_artifact_mtime_passes_approve(tmp_root):
 
 def test_f2_malformed_completed_at_fail_closed_no_crash(tmp_root, capsys):
     """Handoff with completed_at='not-a-date' → approve blocks without unhandled exception."""
-    _write_handoff(tmp_root, "h-nf2d",
-                   to="team-lead-peer", completed_by="team-lead-peer",
-                   completed_at="not-a-date")
-    _write_adversarial_review(tmp_root, "h-nf2d",
-                               reviewer="cto",
-                               verdict="ship-as-is",
-                               review_target_completed_at="not-a-date")
+    _write_handoff(
+        tmp_root,
+        "h-nf2d",
+        to="team-lead-peer",
+        completed_by="team-lead-peer",
+        completed_at="not-a-date",
+    )
+    _write_adversarial_review(
+        tmp_root,
+        "h-nf2d",
+        reviewer="cto",
+        verdict="ship-as-is",
+        review_target_completed_at="not-a-date",
+    )
 
     with pytest.raises(SystemExit) as exc:
         _approve("h-nf2d")
@@ -932,25 +1106,34 @@ def test_f2_malformed_completed_at_fail_closed_no_crash(tmp_root, capsys):
 # NEW F3 — strict non-empty string validation of owned_files entries
 # ---------------------------------------------------------------------------
 
+
 def _handoff_with_owned_files(tmp_root, handoff_id, owned_files):
     """Write a completed handoff with a single completed child using custom owned_files."""
-    _write_handoff(tmp_root, handoff_id,
-                   to="team-lead-peer",
-                   completed_by="team-lead-peer",
-                   completed_at="2026-04-26T10:00:00Z",
-                   child_statuses=(),
-                   extra_children=[{
-                       "id": "sub-0",
-                       "model_target": "sonnet",
-                       "owned_files": owned_files,
-                       "status": "completed",
-                       "evidence": "has evidence",
-                   }])
-    _write_adversarial_review(tmp_root, handoff_id,
-                               reviewer="cto",
-                               verdict="ship-as-is",
-                               review_target_completed_at="2026-04-26T10:00:00Z",
-                               filename="2026-04-26T11:00:01Z.md")
+    _write_handoff(
+        tmp_root,
+        handoff_id,
+        to="team-lead-peer",
+        completed_by="team-lead-peer",
+        completed_at="2026-04-26T10:00:00Z",
+        child_statuses=(),
+        extra_children=[
+            {
+                "id": "sub-0",
+                "model_target": "sonnet",
+                "owned_files": owned_files,
+                "status": "completed",
+                "evidence": "has evidence",
+            }
+        ],
+    )
+    _write_adversarial_review(
+        tmp_root,
+        handoff_id,
+        reviewer="cto",
+        verdict="ship-as-is",
+        review_target_completed_at="2026-04-26T10:00:00Z",
+        filename="2026-04-26T11:00:01Z.md",
+    )
 
 
 def test_f3_empty_string_owned_files_entry_blocks(tmp_root, capsys):
@@ -1002,12 +1185,12 @@ def test_f3_mixed_valid_invalid_owned_files_blocks(tmp_root, capsys):
 # Publication-state safety (rework-3): temp+link atomic write
 # ---------------------------------------------------------------------------
 
+
 def _ps_handoff(tmp_root, hid, completed_at="2026-04-26T10:00:00Z"):
     """Write a minimal valid completed delegate handoff."""
-    _write_handoff(tmp_root, hid,
-                   to="team-lead-peer",
-                   completed_by="team-lead-peer",
-                   completed_at=completed_at)
+    _write_handoff(
+        tmp_root, hid, to="team-lead-peer", completed_by="team-lead-peer", completed_at=completed_at
+    )
 
 
 def _ps_args(tmp_path, hid, body="review body\n", name="body.md"):
@@ -1032,6 +1215,7 @@ def test_publication_state_write_fails_before_any_bytes(tmp_root, tmp_path, monk
 
     def fake_write(fd, data):
         raise OSError("simulated immediate fail")
+
     monkeypatch.setattr(os, "write", fake_write)
 
     with pytest.raises(SystemExit) as exc:
@@ -1043,7 +1227,9 @@ def test_publication_state_write_fails_before_any_bytes(tmp_root, tmp_path, monk
     assert md_files == [], f"Expected no .md files, got: {[f.name for f in md_files]}"
 
 
-def test_publication_state_partial_write_at_body_no_approveable_artifact(tmp_root, tmp_path, monkeypatch):
+def test_publication_state_partial_write_at_body_no_approveable_artifact(
+    tmp_root, tmp_path, monkeypatch
+):
     """os.write writes 50 bytes then fails → helper exits 1; NO .md file; approve blocks."""
     _ps_handoff(tmp_root, "h-ps2")
 
@@ -1056,10 +1242,11 @@ def test_publication_state_partial_write_at_body_no_approveable_artifact(tmp_roo
             if written_total["count"] >= fail_after_bytes:
                 raise OSError("simulated post-partial fail")
             remaining = fail_after_bytes - written_total["count"]
-            chunk = data[:max(1, min(len(data), remaining))]
+            chunk = data[: max(1, min(len(data), remaining))]
             n = real_write(fd, chunk)
             written_total["count"] += n
             return n
+
         return fake
 
     monkeypatch.setattr(os, "write", make_fake_write(50))
@@ -1070,7 +1257,9 @@ def test_publication_state_partial_write_at_body_no_approveable_artifact(tmp_roo
 
     d = _adv_dir(tmp_root, "h-ps2")
     md_files = list(d.glob("*.md")) if d.exists() else []
-    assert md_files == [], f"Expected no .md files after partial write, got: {[f.name for f in md_files]}"
+    assert md_files == [], (
+        f"Expected no .md files after partial write, got: {[f.name for f in md_files]}"
+    )
 
     # Also confirm approve gate blocks (no approvable artifact)
     monkeypatch.undo()
@@ -1100,7 +1289,9 @@ def test_publication_state_write_fails_late(tmp_root, tmp_path, monkeypatch):
 
     d = _adv_dir(tmp_root, "h-ps3")
     md_files = list(d.glob("*.md")) if d.exists() else []
-    assert md_files == [], f"Expected no .md files after late write fail, got: {[f.name for f in md_files]}"
+    assert md_files == [], (
+        f"Expected no .md files after late write fail, got: {[f.name for f in md_files]}"
+    )
 
 
 def test_publication_state_fsync_fails_post_write(tmp_root, tmp_path, monkeypatch):
@@ -1125,7 +1316,9 @@ def test_publication_state_fsync_fails_post_write(tmp_root, tmp_path, monkeypatc
 
     d = _adv_dir(tmp_root, "h-ps4")
     md_files = list(d.glob("*.md")) if d.exists() else []
-    assert md_files == [], f"Expected no .md files after fsync fail, got: {[f.name for f in md_files]}"
+    assert md_files == [], (
+        f"Expected no .md files after fsync fail, got: {[f.name for f in md_files]}"
+    )
 
     # Approve also blocks
     monkeypatch.undo()
@@ -1137,12 +1330,17 @@ def test_publication_state_fsync_fails_post_write(tmp_root, tmp_path, monkeypatc
 def test_publication_state_collision_preserved(tmp_root, tmp_path, monkeypatch):
     """Two helper calls with fixed now_iso → <ts>.md and <ts>-1.md; first content untouched."""
     from lib import storage as _storage
+
     monkeypatch.setattr(_storage, "now_iso", lambda: "2026-04-26T14:00:00Z")
 
     _ps_handoff(tmp_root, "h-ps5")
 
-    cmd_handoff_add_adversarial_review(_ps_args(tmp_path, "h-ps5", body="first body\n", name="b1.md"))
-    cmd_handoff_add_adversarial_review(_ps_args(tmp_path, "h-ps5", body="second body\n", name="b2.md"))
+    cmd_handoff_add_adversarial_review(
+        _ps_args(tmp_path, "h-ps5", body="first body\n", name="b1.md")
+    )
+    cmd_handoff_add_adversarial_review(
+        _ps_args(tmp_path, "h-ps5", body="second body\n", name="b2.md")
+    )
 
     d = _adv_dir(tmp_root, "h-ps5")
     artifacts = sorted(d.glob("*.md"), key=lambda p: p.name)
@@ -1172,13 +1370,23 @@ def test_publication_state_normal_success_writes_one_final_md(tmp_root, tmp_path
     assert content.startswith("---\n")
     end = content.find("\n---\n", 4)
     fm = yaml.safe_load(content[4:end])
-    for field in ("handoff_id", "reviewer", "verdict", "review_target_completed_at", "findings_count"):
+    for field in (
+        "handoff_id",
+        "reviewer",
+        "verdict",
+        "review_target_completed_at",
+        "findings_count",
+    ):
         assert field in fm, f"Missing frontmatter field: {field}"
 
     # mtime must be > completed_at epoch
     from datetime import datetime, timezone
-    completed_epoch = datetime.strptime("2026-04-26T10:00:00Z", "%Y-%m-%dT%H:%M:%SZ").replace(
-        tzinfo=timezone.utc).timestamp()
+
+    completed_epoch = (
+        datetime.strptime("2026-04-26T10:00:00Z", "%Y-%m-%dT%H:%M:%SZ")
+        .replace(tzinfo=timezone.utc)
+        .timestamp()
+    )
     assert md_files[0].stat().st_mtime > completed_epoch
 
 
@@ -1216,16 +1424,19 @@ def test_publication_state_temp_unlinked_after_success(tmp_root, tmp_path):
     d = _adv_dir(tmp_root, "h-ps8")
     all_files = list(d.iterdir()) if d.exists() else []
     tmp_files = [f for f in all_files if ".tmp." in f.name or not f.name.endswith(".md")]
-    assert tmp_files == [], f"Expected no non-.md files after success, got: {[f.name for f in tmp_files]}"
+    assert tmp_files == [], (
+        f"Expected no non-.md files after success, got: {[f.name for f in tmp_files]}"
+    )
 
 
 # ---------------------------------------------------------------------------
 # rework-4 — boundary-symmetry: adversarial-reviews root symlink
 # ---------------------------------------------------------------------------
 
-def _make_outside_adv_artifact(outside_dir, handoff_id,
-                                 completed_at="2026-04-26T10:00:00Z",
-                                 reviewer="cto"):
+
+def _make_outside_adv_artifact(
+    outside_dir, handoff_id, completed_at="2026-04-26T10:00:00Z", reviewer="cto"
+):
     """Write a frontmatter-valid ship-as-is artifact in an outside directory.
 
     Sets mtime strictly > completed_at so the mtime gate would pass if the
@@ -1250,8 +1461,11 @@ def _make_outside_adv_artifact(outside_dir, handoff_id,
     artifact.write_text(md_text)
 
     # Set mtime strictly > completed_at (completed_at + 2 seconds)
-    epoch = datetime.strptime(completed_at, "%Y-%m-%dT%H:%M:%SZ").replace(
-        tzinfo=timezone.utc).timestamp()
+    epoch = (
+        datetime.strptime(completed_at, "%Y-%m-%dT%H:%M:%SZ")
+        .replace(tzinfo=timezone.utc)
+        .timestamp()
+    )
     os.utime(str(artifact), (epoch + 2, epoch + 2))
     return artifact
 
@@ -1259,9 +1473,12 @@ def _make_outside_adv_artifact(outside_dir, handoff_id,
 def _plant_adv_reviews_symlink(tmp_root, outside_dir):
     """Remove the real adversarial-reviews dir and plant a symlink to outside_dir."""
     import shutil
+
     adv_reviews = tmp_root / ".orchestrator" / "runtime" / "adversarial-reviews"
     if adv_reviews.is_dir() and not adv_reviews.is_symlink():
-        __import__('os').rename(str(adv_reviews), str(adv_reviews)+'-preserved-'+__import__('uuid').uuid4().hex)
+        __import__("os").rename(
+            str(adv_reviews), str(adv_reviews) + "-preserved-" + __import__("uuid").uuid4().hex
+        )
     elif adv_reviews.exists() or adv_reviews.is_symlink():
         adv_reviews.unlink()
     adv_reviews.symlink_to(outside_dir)
@@ -1270,15 +1487,19 @@ def _plant_adv_reviews_symlink(tmp_root, outside_dir):
 
 def _full_approve_setup(tmp_root, handoff_id, completed_at="2026-04-26T10:00:00Z"):
     """Write a fully-valid delegate handoff (no review artifact)."""
-    _write_handoff(tmp_root, handoff_id,
-                   to="team-lead-peer",
-                   completed_by="team-lead-peer",
-                   completed_at=completed_at)
+    _write_handoff(
+        tmp_root,
+        handoff_id,
+        to="team-lead-peer",
+        completed_by="team-lead-peer",
+        completed_at=completed_at,
+    )
 
 
 # ---------------------------------------------------------------------------
 # Test 1 (Codex P2 repro): symlinked adversarial-reviews root blocks approve
 # ---------------------------------------------------------------------------
+
 
 def test_rework4_codex_p2_runtime_adversarial_reviews_symlink_blocks_approve(
     tmp_root, tmp_path, capsys
@@ -1323,9 +1544,8 @@ def test_rework4_codex_p2_runtime_adversarial_reviews_symlink_blocks_approve(
 # Test 2 (positive symmetry): RUNTIME_DIR symlink with real adversarial-reviews
 # ---------------------------------------------------------------------------
 
-def test_rework4_runtime_dir_symlink_succeeds_with_real_adversarial_reviews(
-    tmp_root, tmp_path
-):
+
+def test_rework4_runtime_dir_symlink_succeeds_with_real_adversarial_reviews(tmp_root, tmp_path):
     """Above-runtime symlinks must continue to succeed (rework-2 F1 invariant).
 
     RUNTIME_DIR itself is under a symlinked path. The adversarial-reviews child
@@ -1360,8 +1580,12 @@ def test_rework4_runtime_dir_symlink_succeeds_with_real_adversarial_reviews(
 
         # Bump mtime so it passes strict mtime gate
         from datetime import datetime, timezone
-        epoch = datetime.strptime(completed_at, "%Y-%m-%dT%H:%M:%SZ").replace(
-            tzinfo=timezone.utc).timestamp()
+
+        epoch = (
+            datetime.strptime(completed_at, "%Y-%m-%dT%H:%M:%SZ")
+            .replace(tzinfo=timezone.utc)
+            .timestamp()
+        )
         os.utime(str(artifacts[0]), (epoch + 5, epoch + 5))
 
         # Approve must succeed (adversarial-reviews is a REAL dir via symlinked RUNTIME_DIR)
@@ -1376,9 +1600,8 @@ def test_rework4_runtime_dir_symlink_succeeds_with_real_adversarial_reviews(
 # Test 3 (reader/writer symmetry): both reject symlinked adversarial-reviews
 # ---------------------------------------------------------------------------
 
-def test_rework4_reader_writer_symmetric_at_adversarial_reviews_child(
-    tmp_root, tmp_path, capsys
-):
+
+def test_rework4_reader_writer_symmetric_at_adversarial_reviews_child(tmp_root, tmp_path, capsys):
     """Reader and writer are symmetric: both reject symlinked adversarial-reviews.
 
     Setup: runtime/adversarial-reviews is a symlink to an outside dir that

@@ -1,4 +1,5 @@
 """Product, state and execution paths remain independent at worker boundaries."""
+
 import os
 from pathlib import Path
 import re
@@ -16,8 +17,11 @@ from tests.test_dispatch_reuse_race import _build_session_state
 
 
 def commands(text):
-    return [c for c in re.findall(r"`([^`\n]+)`", text)
-            if " handoff claim " in c or " handoff complete " in c]
+    return [
+        c
+        for c in re.findall(r"`([^`\n]+)`", text)
+        if " handoff claim " in c or " handoff complete " in c
+    ]
 
 
 def test_invocation_falls_back_to_running_python_without_local_venv(tmp_path, monkeypatch):
@@ -44,8 +48,14 @@ def test_completion_commands_pin_product_state_and_ids(tmp_path, monkeypatch, re
         text = handoffs._build_official_completion_steps("handoff-a", "worker-a")
     else:
         text = bootstrap._render_bootstrap(
-            "session-a", {"peer_id": "worker-a", "handoff_id": "handoff-a"},
-            {}, {"handoff": {"id": "handoff-a"}}, None, None, "now")
+            "session-a",
+            {"peer_id": "worker-a", "handoff_id": "handoff-a"},
+            {},
+            {"handoff": {"id": "handoff-a"}},
+            None,
+            None,
+            "now",
+        )
     rendered = commands(text)
     assert len(rendered) == 2
     python, cli = dispatch._get_orchctl_invocation()
@@ -84,7 +94,11 @@ def test_worker_launch_pins_state_without_successful_hook_injection(tmp_path, mo
     monkeypatch.setattr(dispatch, "_tmux_send_keys", lambda target, cmd: sent.append(cmd) or True)
     assert dispatch._launch_worker("%1", "session-a", str(packet))[0] == "starting"
     tokens = shlex.split(sent[0])
-    assert tokens[:3] == ["env", f"KARAJAN_STATE_ROOT={state}", dispatch._get_orchctl_invocation()[0]]
+    assert tokens[:3] == [
+        "env",
+        f"KARAJAN_STATE_ROOT={state}",
+        dispatch._get_orchctl_invocation()[0],
+    ]
     assert os.path.isabs(tokens[3])
 
 
@@ -106,16 +120,27 @@ def test_valid_long_handoff_id_stays_valid_after_session_truncation():
 
 @pytest.mark.parametrize("generated_kind", ["session", "tmux"])
 def test_bad_generated_ids_rejected_before_runtime_side_effects(monkeypatch, generated_kind):
-    monkeypatch.setattr(dispatch, f"_generate_{generated_kind}_id" if generated_kind == "session"
-                        else "_generate_tmux_name", lambda *args: "bad-")
+    monkeypatch.setattr(
+        dispatch,
+        f"_generate_{generated_kind}_id" if generated_kind == "session" else "_generate_tmux_name",
+        lambda *args: "bad-",
+    )
     if generated_kind == "tmux":
         monkeypatch.setattr(dispatch, "_generate_tmux_name", lambda *args: "bad/name")
     create = Mock(return_value=(False, "runtime should not be reached"))
     monkeypatch.setattr(dispatch, "_tmux_create_session", create)
     monkeypatch.setattr(dispatch, "_tmux_session_exists", lambda _: False)
     result = dispatch._execute_fresh_dispatch(
-        {"handoff": {"id": "handoff-a"}}, {}, "worker-a", "handoff-a", "room-a",
-        "implementation", "/tmp", "now", "later")
+        {"handoff": {"id": "handoff-a"}},
+        {},
+        "worker-a",
+        "handoff-a",
+        "room-a",
+        "implementation",
+        "/tmp",
+        "now",
+        "later",
+    )
     assert not result["ok"]
     create.assert_not_called()
 
@@ -152,8 +177,16 @@ def test_reuse_cwd_conflict_rejected_before_lock(tmp_path, monkeypatch):
     lock = Mock(return_value=(False, "lock should not be reached"))
     monkeypatch.setattr(dispatch, "_acquire_session_lock", lock)
     result = dispatch._execute_reuse_dispatch(
-        {"handoff": {"id": "hf-test"}}, room, snap, "peer-test", "hf-test", "room-test",
-        "implementation", "now", "later")
+        {"handoff": {"id": "hf-test"}},
+        room,
+        snap,
+        "peer-test",
+        "hf-test",
+        "room-test",
+        "implementation",
+        "now",
+        "later",
+    )
     assert not result["ok"]
     assert "cwd" in result["error"]
     lock.assert_not_called()
@@ -177,8 +210,16 @@ def test_reuse_cwd_drift_under_lock_preserves_idle_session(tmp_path, monkeypatch
     storage.write_state(path, drifted)
     before = Path(path).read_bytes()
     result = dispatch._execute_reuse_dispatch(
-        {"handoff": {"id": "hf-test"}}, {}, snap, "peer-test", "hf-test", "room-test",
-        "implementation", "now", "later")
+        {"handoff": {"id": "hf-test"}},
+        {},
+        snap,
+        "peer-test",
+        "hf-test",
+        "room-test",
+        "implementation",
+        "now",
+        "later",
+    )
     assert not result["ok"]
     assert "execution cwd conflict" in result["error"]
     assert Path(path).read_bytes() == before
@@ -207,16 +248,36 @@ def test_rendered_completion_commands_work_from_unrelated_cwd(tmp_path, monkeypa
     for args in [
         ["init"],
         ["peer", "add", "worker-a", "--type", "worker", "--cwd", str(unrelated)],
-        ["room", "create", "room-a", "--name", "Identity test", "--goal", "Check execution identity"],
-        ["handoff", "create", "handoff-a", "--room", "room-a", "--to", "worker-a", "--task", "Check command identity"],
+        [
+            "room",
+            "create",
+            "room-a",
+            "--name",
+            "Identity test",
+            "--goal",
+            "Check execution identity",
+        ],
+        [
+            "handoff",
+            "create",
+            "handoff-a",
+            "--room",
+            "room-a",
+            "--to",
+            "worker-a",
+            "--task",
+            "Check command identity",
+        ],
     ]:
-        result = subprocess.run([sys.executable, cli, *args], cwd=unrelated, env=env,
-                                capture_output=True, text=True)
+        result = subprocess.run(
+            [sys.executable, cli, *args], cwd=unrelated, env=env, capture_output=True, text=True
+        )
         assert result.returncode == 0, result.stderr
     env["KARAJAN_STATE_ROOT"] = str(tmp_path / "wrong state")
     for cmd in commands(handoffs._build_official_completion_steps("handoff-a", "worker-a")):
-        result = subprocess.run(["/bin/sh", "-eu", "-c", cmd], cwd=unrelated, env=env,
-                                capture_output=True, text=True)
+        result = subprocess.run(
+            ["/bin/sh", "-eu", "-c", cmd], cwd=unrelated, env=env, capture_output=True, text=True
+        )
         assert result.returncode == 0, result.stderr
     final = storage.read_state(str(state / "handoffs" / "handoff-a.yaml"))
     assert final["handoff"]["status"] == "completed"
@@ -249,11 +310,26 @@ def reuse_fixture(tmp_path, monkeypatch):
 
     def call():
         return dispatch._execute_reuse_dispatch(
-            {"handoff": {"id": "hf-test"}}, {}, snap, "peer-test", "hf-test", "room-test",
-            "implementation", "now", "later")
+            {"handoff": {"id": "hf-test"}},
+            {},
+            snap,
+            "peer-test",
+            "hf-test",
+            "room-test",
+            "implementation",
+            "now",
+            "later",
+        )
 
-    yield SimpleNamespace(call=call, path=path, before=before, hooks=hooks, launch=launch,
-                          artifact=artifact, locks=tmp_path / "locks")
+    yield SimpleNamespace(
+        call=call,
+        path=path,
+        before=before,
+        hooks=hooks,
+        launch=launch,
+        artifact=artifact,
+        locks=tmp_path / "locks",
+    )
     unexpected.assert_not_called()
 
 
@@ -295,7 +371,9 @@ def test_reuse_actual_pane_cwd_is_rechecked_under_lock(reuse_fixture, monkeypatc
 
 
 @pytest.mark.parametrize("auto_register", [False, True])
-def test_relative_execution_cwd_rejected_before_registration_or_allocation(tmp_path, monkeypatch, auto_register):
+def test_relative_execution_cwd_rejected_before_registration_or_allocation(
+    tmp_path, monkeypatch, auto_register
+):
     monkeypatch.chdir(tmp_path)
     (tmp_path / "relative-task").mkdir()
     room = {"context": {"execution_cwd": "relative-task"}}
@@ -339,7 +417,14 @@ def test_pane_cwd_reader_uses_exact_target(monkeypatch):
     reader = getattr(dispatch, "_tmux_pane_cwd", None)
     assert callable(reader)
     assert reader("%12") == (True, "/tmp/project folder")
-    assert run.call_args.args[0] == ["tmux", "display-message", "-p", "-t", "%12", "#{pane_current_path}"]
+    assert run.call_args.args[0] == [
+        "tmux",
+        "display-message",
+        "-p",
+        "-t",
+        "%12",
+        "#{pane_current_path}",
+    ]
 
 
 @pytest.mark.parametrize("output", ["", "relative-task\n"])

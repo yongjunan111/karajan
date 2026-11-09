@@ -1,4 +1,5 @@
 """orchctl init — bootstrap the orchestrator directory structure."""
+
 import os
 import sys
 
@@ -80,9 +81,12 @@ def cmd_init(args):
             print(f"  [CREATED] config.yaml (from config.example.yaml)")
         else:
             # Write a minimal config
-            storage.safe_write_text(storage.ORCHESTRATOR_DIR, CONFIG_PATH,
+            storage.safe_write_text(
+                storage.ORCHESTRATOR_DIR,
+                CONFIG_PATH,
                 "# orchctl configuration — see config.example.yaml for all options\n"
-                "worker:\n  permissions_mode: normal\n")
+                "worker:\n  permissions_mode: normal\n",
+            )
             print(f"  [CREATED] config.yaml")
         created += 1
     else:
@@ -96,7 +100,9 @@ def cmd_init(args):
         print()
         print("Next steps:")
         print("  1. Edit config.yaml in the state root if needed")
-        print("  2. Register a peer:  orchctl peer add my-worker --type worker --cwd /path/to/project")
+        print(
+            "  2. Register a peer:  orchctl peer add my-worker --type worker --cwd /path/to/project"
+        )
         print("  3. Run health check: orchctl doctor")
         print("  4. Try the demo:     See docs/quickstart.md")
 

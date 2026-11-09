@@ -1,4 +1,5 @@
 """Retrying a client request must not silently create a second task/worker."""
+
 from pathlib import Path
 import sys
 from types import SimpleNamespace
@@ -13,17 +14,28 @@ from lib import pipeline, storage, dispatch
 @pytest.fixture
 def env(tmp_path, monkeypatch):
     root = tmp_path / "state"
-    for key, tail in (("ORCHESTRATOR_DIR", ""), ("ROOMS_DIR", "rooms"),
-                      ("HANDOFFS_DIR", "handoffs"), ("TEMPLATE_DIR", "rooms/TEMPLATE")):
+    for key, tail in (
+        ("ORCHESTRATOR_DIR", ""),
+        ("ROOMS_DIR", "rooms"),
+        ("HANDOFFS_DIR", "handoffs"),
+        ("TEMPLATE_DIR", "rooms/TEMPLATE"),
+    ):
         path = root / tail
         path.mkdir(parents=True, exist_ok=True)
         monkeypatch.setattr(storage, key, str(path))
-    storage.write_state(str(root / "rooms/TEMPLATE/state.yaml"), {"room": {}, "context": {}, "lifecycle": {}})
+    storage.write_state(
+        str(root / "rooms/TEMPLATE/state.yaml"), {"room": {}, "context": {}, "lifecycle": {}}
+    )
     (root / "rooms/TEMPLATE/log.md").write_text("# Log\n")
     cwd = tmp_path / "task"
     cwd.mkdir()
-    args = SimpleNamespace(message="One task", cwd=str(cwd), peer="worker-1",
-                           priority="medium", request_id="client-one")
+    args = SimpleNamespace(
+        message="One task",
+        cwd=str(cwd),
+        peer="worker-1",
+        priority="medium",
+        request_id="client-one",
+    )
     launch = Mock()
     monkeypatch.setattr(dispatch, "cmd_handoff_dispatch", launch)
     return root, args, launch
@@ -49,9 +61,11 @@ def test_changed_payload_for_existing_request_is_rejected(env):
 def test_partial_preparation_rolls_back_and_can_retry(env, monkeypatch):
     root, args, launch = env
     original = pipeline._step_create_handoff
+
     def fail(*a, **kw):
         original(*a, **kw)
         raise OSError("simulated disk failure")
+
     monkeypatch.setattr(pipeline, "_step_create_handoff", fail)
     with pytest.raises(SystemExit):
         pipeline.cmd_task_run(args)

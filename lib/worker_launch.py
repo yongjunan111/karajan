@@ -11,6 +11,7 @@ This script runs as a standalone process (not as a package import), so it keeps
 its config lookup self-contained. It honors KARAJAN_STATE_ROOT when live state
 is kept outside the product repo.
 """
+
 import os
 import sys
 import argparse
@@ -34,12 +35,14 @@ def _load_config_standalone():
     if repo_root not in sys.path:
         sys.path.insert(0, repo_root)
     from lib.config import load_config
+
     return load_config(path=config_path)
 
 
 def build_cmd(bootstrap_path: str, config: dict) -> list:
     """Build the claude CLI command from config. Separated for testability."""
     from lib.config import validate_config
+
     validate_config(config)
     claude_bin = config.get("worker", {}).get("claude_bin", "claude") or "claude"
     mode = config.get("worker", {}).get("permissions_mode", "normal")
@@ -70,18 +73,24 @@ def main():
     parser.add_argument("--attempt-token", required=True)
     args = parser.parse_args()
     sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-    from lib.sessions import claim_worker_attempt, acknowledge_worker, finish_worker_attempt, fail_unstarted_attempt
+    from lib.sessions import (
+        claim_worker_attempt,
+        acknowledge_worker,
+        finish_worker_attempt,
+        fail_unstarted_attempt,
+    )
     from lib.config import load_config
 
     from lib.cli_latest import preflight_cli
+
     # Direct invocation must not bypass the dispatch-side gate.
     try:
         if not os.path.isfile(args.bootstrap_path):
-            raise FileNotFoundError(f'bootstrap file not found: {args.bootstrap_path}')
-        cmd=build_cmd(args.bootstrap_path,load_config())
-        provenance=preflight_cli(cmd[0],'claude')
+            raise FileNotFoundError(f"bootstrap file not found: {args.bootstrap_path}")
+        cmd = build_cmd(args.bootstrap_path, load_config())
+        provenance = preflight_cli(cmd[0], "claude")
     except Exception as exc:
-        print(f'Error: official latest CLI preflight blocked: {exc}',file=sys.stderr)
+        print(f"Error: official latest CLI preflight blocked: {exc}", file=sys.stderr)
         # Atomically fail only an unclaimed matching attempt; a concurrent
         # owner is preserved and receives only the existing warning.
         fail_unstarted_attempt(args.session_id, args.attempt_token, str(exc))
@@ -89,16 +98,18 @@ def main():
 
     owner = os.getpid()
     if not claim_worker_attempt(args.session_id, args.attempt_token, owner):
-        print("Error: stale or already claimed worker attempt; worker not started.", file=sys.stderr)
+        print(
+            "Error: stale or already claimed worker attempt; worker not started.", file=sys.stderr
+        )
         return 1
     try:
         if not os.path.isfile(args.bootstrap_path):
             raise FileNotFoundError(f"bootstrap file not found: {args.bootstrap_path}")
-        provenance=preflight_cli(cmd[0],'claude',provenance['cli'])
-        print(json.dumps({'cli_preflight':provenance},ensure_ascii=False),flush=True)
+        provenance = preflight_cli(cmd[0], "claude", provenance["cli"])
+        print(json.dumps({"cli_preflight": provenance}, ensure_ascii=False), flush=True)
         # Popen returns only after exec succeeded (or raises its exec error).
         # No metadata transaction is held across spawning or waiting.
-        child = subprocess.Popen(cmd,env={**os.environ,'DISABLE_AUTOUPDATER':'1'})
+        child = subprocess.Popen(cmd, env={**os.environ, "DISABLE_AUTOUPDATER": "1"})
     except Exception as e:
         finish_worker_attempt(args.session_id, args.attempt_token, owner, 127, str(e))
         print(f"Error: worker startup failed: {e}", file=sys.stderr)

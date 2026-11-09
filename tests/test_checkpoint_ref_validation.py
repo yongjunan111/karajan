@@ -12,6 +12,7 @@ Invariant exercised here:
 - Shell-exit checkpoints (the primary high-volume path) must warn to stderr
   and write exactly one checkpoint marker — no crash, no duplicate artifacts.
 """
+
 import argparse
 import io
 import os
@@ -114,10 +115,13 @@ class CheckpointRefValidationTestBase(unittest.TestCase):
         )
 
     def _checkpoint_count(self, session_id):
-        return len([
-            f for f in os.listdir(self.checkpoints_dir)
-            if f.startswith(session_id + "-") and f.endswith(".md")
-        ])
+        return len(
+            [
+                f
+                for f in os.listdir(self.checkpoints_dir)
+                if f.startswith(session_id + "-") and f.endswith(".md")
+            ]
+        )
 
 
 class TestCheckpointValidRefs(CheckpointRefValidationTestBase):
@@ -130,10 +134,7 @@ class TestCheckpointValidRefs(CheckpointRefValidationTestBase):
 
         self.assertEqual(self._checkpoint_count("sess-a"), 1)
         # Find and read the checkpoint file
-        files = [
-            f for f in os.listdir(self.checkpoints_dir)
-            if f.startswith("sess-a-")
-        ]
+        files = [f for f in os.listdir(self.checkpoints_dir) if f.startswith("sess-a-")]
         with open(os.path.join(self.checkpoints_dir, files[0])) as f:
             content = f.read()
         # Real handoff + room content present (not the "not available" fallbacks)
@@ -147,16 +148,16 @@ class TestCheckpointInvalidRefs(CheckpointRefValidationTestBase):
     def _assert_single_marker_with_warning(self, session_id, expected_warning_fragment):
         stderr_buf = io.StringIO()
         with redirect_stderr(stderr_buf):
-            checkpoints.cmd_session_checkpoint(
-                _make_args(session_id, "shell-exit")
-            )
+            checkpoints.cmd_session_checkpoint(_make_args(session_id, "shell-exit"))
         self.assertEqual(
-            self._checkpoint_count(session_id), 1,
+            self._checkpoint_count(session_id),
+            1,
             "shell-exit checkpoint must write exactly one marker",
         )
         stderr = stderr_buf.getvalue()
         self.assertIn(
-            expected_warning_fragment, stderr,
+            expected_warning_fragment,
+            stderr,
             f"expected stderr to contain {expected_warning_fragment!r}, got: {stderr!r}",
         )
 
@@ -179,9 +180,7 @@ class TestCheckpointInvalidRefs(CheckpointRefValidationTestBase):
                 room_id="../../../etc/passwd",
                 handoff_id=None,
             )
-            self._assert_single_marker_with_warning(
-                "sess-traverse-room", "unsafe room_id"
-            )
+            self._assert_single_marker_with_warning("sess-traverse-room", "unsafe room_id")
             # Guard must never have been invoked with the unsafe value.
             self.assertNotIn("../../../etc/passwd", called_with)
         finally:
@@ -202,9 +201,7 @@ class TestCheckpointInvalidRefs(CheckpointRefValidationTestBase):
                 room_id=None,
                 handoff_id="../../etc/passwd",
             )
-            self._assert_single_marker_with_warning(
-                "sess-traverse-handoff", "unsafe handoff_id"
-            )
+            self._assert_single_marker_with_warning("sess-traverse-handoff", "unsafe handoff_id")
             self.assertNotIn("../../etc/passwd", called_with)
         finally:
             storage.handoff_path = original_handoff_path
@@ -215,9 +212,7 @@ class TestCheckpointInvalidRefs(CheckpointRefValidationTestBase):
             room_id="evil;rm -rf /",
             handoff_id=None,
         )
-        self._assert_single_marker_with_warning(
-            "sess-shell-room", "unsafe room_id"
-        )
+        self._assert_single_marker_with_warning("sess-shell-room", "unsafe room_id")
 
     def test_both_refs_invalid_writes_single_marker(self):
         self._write_session(
@@ -227,9 +222,7 @@ class TestCheckpointInvalidRefs(CheckpointRefValidationTestBase):
         )
         stderr_buf = io.StringIO()
         with redirect_stderr(stderr_buf):
-            checkpoints.cmd_session_checkpoint(
-                _make_args("sess-both-bad", "shell-exit")
-            )
+            checkpoints.cmd_session_checkpoint(_make_args("sess-both-bad", "shell-exit"))
         self.assertEqual(self._checkpoint_count("sess-both-bad"), 1)
         stderr = stderr_buf.getvalue()
         self.assertIn("unsafe room_id", stderr)
@@ -240,9 +233,7 @@ class TestCheckpointInvalidRefs(CheckpointRefValidationTestBase):
         self._write_session("sess-no-refs")
         stderr_buf = io.StringIO()
         with redirect_stderr(stderr_buf):
-            checkpoints.cmd_session_checkpoint(
-                _make_args("sess-no-refs", "shell-exit")
-            )
+            checkpoints.cmd_session_checkpoint(_make_args("sess-no-refs", "shell-exit"))
         self.assertEqual(self._checkpoint_count("sess-no-refs"), 1)
         self.assertEqual(stderr_buf.getvalue(), "")
 
@@ -255,27 +246,26 @@ class TestCheckpointManualFailClosed(CheckpointRefValidationTestBase):
     and refuse to write any checkpoint marker.
     """
 
-    def _assert_fail_closed(self, session_id, expected_error_fragment,
-                            event="manual-checkpoint"):
+    def _assert_fail_closed(self, session_id, expected_error_fragment, event="manual-checkpoint"):
         stderr_buf = io.StringIO()
         with redirect_stderr(stderr_buf):
             with self.assertRaises(SystemExit) as ctx:
-                checkpoints.cmd_session_checkpoint(
-                    _make_args(session_id, event)
-                )
+                checkpoints.cmd_session_checkpoint(_make_args(session_id, event))
         self.assertEqual(
-            ctx.exception.code, 1,
+            ctx.exception.code,
+            1,
             "manual checkpoint must exit 1 on unsafe ref",
         )
         self.assertEqual(
-            self._checkpoint_count(session_id), 0,
+            self._checkpoint_count(session_id),
+            0,
             "manual checkpoint must NOT write a marker on unsafe ref",
         )
         stderr = stderr_buf.getvalue()
         self.assertIn(
-            expected_error_fragment, stderr,
-            f"expected stderr to contain {expected_error_fragment!r}, "
-            f"got: {stderr!r}",
+            expected_error_fragment,
+            stderr,
+            f"expected stderr to contain {expected_error_fragment!r}, got: {stderr!r}",
         )
         # Manual path reports an error, not a warning.
         self.assertIn("Error:", stderr)
@@ -335,7 +325,8 @@ class TestCheckpointManualFailClosed(CheckpointRefValidationTestBase):
             handoff_id=None,
         )
         self._assert_fail_closed(
-            "sess-manual-custom", "unsafe room_id",
+            "sess-manual-custom",
+            "unsafe room_id",
             event="pre-compact",
         )
 
@@ -348,9 +339,7 @@ class TestCheckpointManualFailClosed(CheckpointRefValidationTestBase):
             room_id="ok-room",
             handoff_id="ok-handoff",
         )
-        checkpoints.cmd_session_checkpoint(
-            _make_args("sess-manual-ok", "manual-checkpoint")
-        )
+        checkpoints.cmd_session_checkpoint(_make_args("sess-manual-ok", "manual-checkpoint"))
         self.assertEqual(self._checkpoint_count("sess-manual-ok"), 1)
 
 

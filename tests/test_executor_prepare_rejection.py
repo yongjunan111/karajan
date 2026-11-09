@@ -1,4 +1,5 @@
 """A process that never prepared a run must not write into that run's inbox."""
+
 import json
 
 import pytest
@@ -13,7 +14,9 @@ from executor import run
         "Existing output is not the same bound run",
     ],
 )
-def test_prepare_failure_is_rejected_without_a_decision_packet(tmp_path, monkeypatch, capsys, message):
+def test_prepare_failure_is_rejected_without_a_decision_packet(
+    tmp_path, monkeypatch, capsys, message
+):
     out = tmp_path / "run"
     out.mkdir()
     # State of a run that belongs to another controller or another binding.

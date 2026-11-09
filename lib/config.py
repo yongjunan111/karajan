@@ -6,6 +6,7 @@ Example:     <state-root>/config.example.yaml
 Missing config file is not an error — all values have sensible defaults.
 Set KARAJAN_STATE_ROOT to keep live state outside the product repo.
 """
+
 import os
 import yaml
 
@@ -66,9 +67,11 @@ def validate_config(config: dict) -> None:
     for section in ("worker", "dispatch", "wiki"):
         if not isinstance(config.get(section, {}), dict):
             raise ConfigError(f"{section} must be a mapping")
-    for section, key in (("dispatch", "auto_launch_worker"),
-                         ("dispatch", "auto_register_peer"),
-                         ("wiki", "auto_suggest")):
+    for section, key in (
+        ("dispatch", "auto_launch_worker"),
+        ("dispatch", "auto_register_peer"),
+        ("wiki", "auto_suggest"),
+    ):
         if key in config.get(section, {}) and type(config[section][key]) is not bool:
             raise ConfigError(f"{section}.{key} must be true or false (unquoted)")
     worker = config.get("worker", {})
@@ -82,6 +85,7 @@ def validate_config(config: dict) -> None:
 def _deep_copy_defaults() -> dict:
     """Return a fresh deep copy of defaults."""
     import copy
+
     return copy.deepcopy(_DEFAULTS)
 
 

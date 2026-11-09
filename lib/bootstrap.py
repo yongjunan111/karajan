@@ -1,4 +1,5 @@
 """Session bootstrap — derived startup packet."""
+
 import os
 import sys
 
@@ -35,14 +36,20 @@ def cmd_session_bootstrap(args):
         if room_id:
             validate_slug(room_id, "session.room_id")
     except SystemExit:
-        print(f"Warning: session '{session_id}' has invalid room_id '{room_id}' — treating as unset.", file=sys.stderr)
+        print(
+            f"Warning: session '{session_id}' has invalid room_id '{room_id}' — treating as unset.",
+            file=sys.stderr,
+        )
         room_id = ""
 
     try:
         if handoff_id:
             validate_slug(handoff_id, "session.handoff_id")
     except SystemExit:
-        print(f"Warning: session '{session_id}' has invalid handoff_id '{handoff_id}' — treating as unset.", file=sys.stderr)
+        print(
+            f"Warning: session '{session_id}' has invalid handoff_id '{handoff_id}' — treating as unset.",
+            file=sys.stderr,
+        )
         handoff_id = ""
 
     # Load room state (fallback None if missing/malformed)
@@ -66,15 +73,12 @@ def cmd_session_bootstrap(args):
             handoff_state = None
 
     # Find latest relevant checkpoint
-    checkpoint_path, checkpoint_snippet = _find_latest_checkpoint(
-        session_id, handoff_id, room_id
-    )
+    checkpoint_path, checkpoint_snippet = _find_latest_checkpoint(session_id, handoff_id, room_id)
 
     # Build artifact
     now = storage.now_iso()
     content = _render_bootstrap(
-        session_id, s, room_state, handoff_state,
-        checkpoint_path, checkpoint_snippet, now
+        session_id, s, room_state, handoff_state, checkpoint_path, checkpoint_snippet, now
     )
 
     # Write
@@ -153,9 +157,9 @@ After `orchctl handoff complete` succeeds, wind down without ending your own ses
 - If CTO review or rework is expected, leave the pane idle and respond to ledger updates rather than ending the session."""
 
 
-def _render_team_lead_protocol(peer_id: str = "<your-peer-id>",
-                               execution_mode: str = "",
-                               handoff_id: str = "<handoff-id>") -> str:
+def _render_team_lead_protocol(
+    peer_id: str = "<your-peer-id>", execution_mode: str = "", handoff_id: str = "<handoff-id>"
+) -> str:
     from .invocation import shell_command
 
     claim_command = shell_command("handoff", "claim", handoff_id, "--by", peer_id)
@@ -288,8 +292,9 @@ If the handoff kind is `discovery`, sub-agents should **research and report**, n
     return prefix + body
 
 
-def _render_bootstrap(session_id, s, room_state, handoff_state,
-                      checkpoint_path, checkpoint_snippet, now):
+def _render_bootstrap(
+    session_id, s, room_state, handoff_state, checkpoint_path, checkpoint_snippet, now
+):
     def _fmt(v):
         if v is None or v == "":
             return "(none)"
@@ -369,11 +374,15 @@ def _render_bootstrap(session_id, s, room_state, handoff_state,
 
     # Team lead protocol
     lines.append("")
-    lines.append(_render_team_lead_protocol(
-        _fmt(s.get("peer_id")),
-        execution_mode=_extract_execution_mode(handoff_state),
-        handoff_id=_fmt((handoff_state or {}).get("handoff", {}).get("id") or s.get("handoff_id")),
-    ))
+    lines.append(
+        _render_team_lead_protocol(
+            _fmt(s.get("peer_id")),
+            execution_mode=_extract_execution_mode(handoff_state),
+            handoff_id=_fmt(
+                (handoff_state or {}).get("handoff", {}).get("id") or s.get("handoff_id")
+            ),
+        )
+    )
 
     # Dispatch artifact pointer
     handoff_id_val = s.get("handoff_id")
@@ -411,6 +420,8 @@ def _render_bootstrap(session_id, s, room_state, handoff_state,
 
     lines.append("")
     lines.append("---")
-    lines.append("*This file is a derived bootstrap packet. The source of truth is room/handoff/session YAML state and checkpoint artifacts. Do not edit manually.*")
+    lines.append(
+        "*This file is a derived bootstrap packet. The source of truth is room/handoff/session YAML state and checkpoint artifacts. Do not edit manually.*"
+    )
 
     return "\n".join(lines)

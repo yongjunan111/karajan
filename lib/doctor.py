@@ -1,4 +1,5 @@
 """orchctl doctor — environment and configuration health check."""
+
 import os
 import shutil
 import subprocess
@@ -55,7 +56,9 @@ def cmd_doctor(args):
     if core_failed or runtime_failed:
         print()
         if core_failed:
-            print("Fix the core FAIL items above to use orchctl. Run 'orchctl init' to set up missing directories.")
+            print(
+                "Fix the core FAIL items above to use orchctl. Run 'orchctl init' to set up missing directories."
+            )
         if runtime_failed:
             print("Fix the runtime FAIL items above to use the tmux-claude reference deployment.")
         sys.exit(1)
@@ -110,6 +113,7 @@ def _check_python():
 def _check_pyyaml():
     try:
         import yaml
+
         return "ok", f"PyYAML {yaml.__version__}"
     except ImportError:
         return "fail", "PyYAML not installed. Run: uv sync"
@@ -167,7 +171,10 @@ def _check_claude():
 
     if claude_bin != "claude":
         return "fail", f"'{claude_bin}' (from config) not found in PATH"
-    return "warn", "claude CLI not found in PATH or common locations. Worker dispatch will not auto-launch."
+    return (
+        "warn",
+        "claude CLI not found in PATH or common locations. Worker dispatch will not auto-launch.",
+    )
 
 
 def _check_claude_version(path: str, note: str):
@@ -198,11 +205,15 @@ def _check_peer_registry():
     if os.path.isfile(storage.PEER_REGISTRY_PATH):
         try:
             from . import storage as st
+
             reg = st.read_state(storage.PEER_REGISTRY_PATH)
             peers = reg.get("peers") or []
             count = len(peers)
             if count == 0:
-                return "warn", "Peer registry exists but has no peers. Add one: orchctl peer add <id> --type worker"
+                return (
+                    "warn",
+                    "Peer registry exists but has no peers. Add one: orchctl peer add <id> --type worker",
+                )
             return "ok", f"{count} peer(s) registered"
         except Exception as e:
             return "fail", f"Peer registry exists but cannot be parsed: {e}"
@@ -212,7 +223,10 @@ def _check_peer_registry():
 def _check_handoffs_dir():
     if os.path.isdir(storage.HANDOFFS_DIR):
         return "ok", storage.HANDOFFS_DIR
-    return "warn", f"Missing: {storage.HANDOFFS_DIR}\nWill be created on first handoff, or run: orchctl init"
+    return (
+        "warn",
+        f"Missing: {storage.HANDOFFS_DIR}\nWill be created on first handoff, or run: orchctl init",
+    )
 
 
 def _check_runtime_dirs():
@@ -224,7 +238,9 @@ def _check_runtime_dirs():
         if not os.path.isdir(path):
             issues.append(f"Missing: {name}")
     if issues:
-        return "warn", "\n".join(issues) + "\nWill be created on first dispatch, or run: orchctl init"
+        return "warn", "\n".join(
+            issues
+        ) + "\nWill be created on first dispatch, or run: orchctl init"
     return "ok", "runtime/ and runtime/sessions/ exist"
 
 
@@ -236,4 +252,7 @@ def _check_config():
             return "ok", f"permissions_mode={mode}"
         except Exception as e:
             return "fail", f"Config parse error: {e}"
-    return "warn", f"No config.yaml found (using defaults). Copy config.example.yaml to config.yaml to customize."
+    return (
+        "warn",
+        f"No config.yaml found (using defaults). Copy config.example.yaml to config.yaml to customize.",
+    )

@@ -3,6 +3,7 @@
 Hermetic: tmp git repos, monkeypatched storage, no real tmux, no network.
 Calls cmd_session_archive directly via argparse.Namespace (Approach A).
 """
+
 import argparse
 import hashlib
 import os
@@ -32,6 +33,7 @@ _ROOM_ID = "room-cli-1"
 # ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------
+
 
 def _sha256_file(path: str) -> str:
     h = hashlib.sha256()
@@ -103,15 +105,9 @@ def _patch_storage(monkeypatch, base: str) -> None:
 
 
 def _write_state_files(base: str):
-    session_yaml = os.path.join(
-        base, ".orchestrator", "runtime", "sessions", f"{_SESSION_ID}.yaml"
-    )
-    handoff_yaml = os.path.join(
-        base, ".orchestrator", "handoffs", f"{_HANDOFF_ID}.yaml"
-    )
-    room_yaml = os.path.join(
-        base, ".orchestrator", "rooms", _ROOM_ID, "state.yaml"
-    )
+    session_yaml = os.path.join(base, ".orchestrator", "runtime", "sessions", f"{_SESSION_ID}.yaml")
+    handoff_yaml = os.path.join(base, ".orchestrator", "handoffs", f"{_HANDOFF_ID}.yaml")
+    room_yaml = os.path.join(base, ".orchestrator", "rooms", _ROOM_ID, "state.yaml")
     with open(session_yaml, "w") as f:
         yaml.dump(
             {
@@ -122,17 +118,20 @@ def _write_state_files(base: str):
                     "status": "idle",
                 }
             },
-            f, sort_keys=False,
+            f,
+            sort_keys=False,
         )
     with open(handoff_yaml, "w") as f:
         yaml.dump(
             {"handoff": {"id": _HANDOFF_ID, "status": "completed"}},
-            f, sort_keys=False,
+            f,
+            sort_keys=False,
         )
     with open(room_yaml, "w") as f:
         yaml.dump(
             {"room": {"id": _ROOM_ID, "status": "active"}},
-            f, sort_keys=False,
+            f,
+            sort_keys=False,
         )
     return session_yaml, handoff_yaml, room_yaml
 
@@ -162,9 +161,15 @@ def _build_report(
         "session_id": session_id,
         "audit_verdict": audit_verdict,
         "snapshots": {
-            "session_yaml_sha256": session_sha_override if session_sha_override is not None else _sha256_file(session_yaml),
-            "handoff_yaml_sha256": handoff_sha_override if handoff_sha_override is not None else _sha256_file(handoff_yaml),
-            "room_yaml_sha256": room_sha_override if room_sha_override is not None else _sha256_file(room_yaml),
+            "session_yaml_sha256": session_sha_override
+            if session_sha_override is not None
+            else _sha256_file(session_yaml),
+            "handoff_yaml_sha256": handoff_sha_override
+            if handoff_sha_override is not None
+            else _sha256_file(handoff_yaml),
+            "room_yaml_sha256": room_sha_override
+            if room_sha_override is not None
+            else _sha256_file(room_yaml),
         },
         "git": {
             "head_sha": head_sha,
@@ -189,6 +194,7 @@ def _args(session_id: str, from_report: str) -> argparse.Namespace:
 # ---------------------------------------------------------------------------
 # Fixtures
 # ---------------------------------------------------------------------------
+
 
 @pytest.fixture
 def repo(tmp_path):
@@ -224,10 +230,12 @@ def good_state(repo, monkeypatch):
 # Test 1: missing --from-report raises SystemExit (argparse error)
 # ---------------------------------------------------------------------------
 
+
 def _load_orchctl():
     """Load orchctl (no .py extension) via importlib SourceFileLoader."""
     import importlib.machinery
     import importlib.util
+
     orchctl_path = os.path.join(_REPO_ROOT, "orchctl")
     loader = importlib.machinery.SourceFileLoader("orchctl", orchctl_path)
     spec = importlib.util.spec_from_loader("orchctl", loader)
@@ -249,6 +257,7 @@ def test_missing_from_report_argparse_error():
 # Test 2: relative report path -> parse_error, exit 1
 # ---------------------------------------------------------------------------
 
+
 def test_relative_report_path_returns_parse_error_exit_1(good_state, capsys, monkeypatch):
     relative = os.path.relpath(good_state["report_path"])
     assert not os.path.isabs(relative)
@@ -262,6 +271,7 @@ def test_relative_report_path_returns_parse_error_exit_1(good_state, capsys, mon
 # ---------------------------------------------------------------------------
 # Test 3: report path outside repo -> unsafe_to_archive, exit 1
 # ---------------------------------------------------------------------------
+
 
 def test_outside_repo_report_returns_unsafe_to_archive_exit_1(good_state, tmp_path, capsys):
     outside = str(tmp_path / "outside.yaml")
@@ -278,6 +288,7 @@ def test_outside_repo_report_returns_unsafe_to_archive_exit_1(good_state, tmp_pa
 # Test 4: session_id mismatch -> report_mismatch, exit 1
 # ---------------------------------------------------------------------------
 
+
 def test_session_id_mismatch_returns_report_mismatch_exit_1(good_state, capsys):
     args = _args("wrong-session-id", good_state["report_path"])
     rc = cmd_session_archive(args)
@@ -289,6 +300,7 @@ def test_session_id_mismatch_returns_report_mismatch_exit_1(good_state, capsys):
 # ---------------------------------------------------------------------------
 # Test 5: happy path — exit 0, stdout starts with "archived: ", files exist
 # ---------------------------------------------------------------------------
+
 
 def test_promoted_fresh_report_returns_archived_exit_0(good_state, capsys):
     args = _args(_SESSION_ID, good_state["report_path"])
@@ -327,6 +339,7 @@ def test_promoted_fresh_report_returns_archived_exit_0(good_state, capsys):
 # Test 6: re-run on already-archived session -> already_archived, exit 1
 # ---------------------------------------------------------------------------
 
+
 def test_rerun_after_archived_returns_already_archived_exit_1(good_state, capsys):
     args = _args(_SESSION_ID, good_state["report_path"])
     # First run succeeds
@@ -355,6 +368,7 @@ def test_rerun_after_archived_returns_already_archived_exit_1(good_state, capsys
 # Test 7: at-risk verdict -> unsafe_to_archive, exit 1
 # ---------------------------------------------------------------------------
 
+
 def test_at_risk_verdict_returns_unsafe_to_archive_exit_1(good_state, capsys):
     repo = good_state["repo"]
     bad_report = dict(good_state["report"])
@@ -371,6 +385,7 @@ def test_at_risk_verdict_returns_unsafe_to_archive_exit_1(good_state, capsys):
 # Test 8: yaml drift (stale report) -> stale_report, exit 1
 # ---------------------------------------------------------------------------
 
+
 def test_yaml_drift_returns_stale_report_exit_1(good_state, capsys):
     # Mutate session yaml AFTER the report was built
     with open(good_state["session_yaml"], "a") as f:
@@ -386,6 +401,7 @@ def test_yaml_drift_returns_stale_report_exit_1(good_state, capsys):
 # Test 9 (hardening): validation failure writes no bundle or marker
 # ---------------------------------------------------------------------------
 
+
 def test_validation_failure_writes_no_bundle_or_marker(good_state, capsys):
     """On any non-archived exit: no files under session-archives, no archive key."""
     repo = good_state["repo"]
@@ -397,9 +413,7 @@ def test_validation_failure_writes_no_bundle_or_marker(good_state, capsys):
     assert rc == 1
 
     # No files under session-archives
-    archives_dir = os.path.join(
-        repo, ".orchestrator", "runtime", "session-archives"
-    )
+    archives_dir = os.path.join(repo, ".orchestrator", "runtime", "session-archives")
     leaked = []
     if os.path.isdir(archives_dir):
         for root, _, files in os.walk(archives_dir):
@@ -418,6 +432,7 @@ def test_validation_failure_writes_no_bundle_or_marker(good_state, capsys):
 # ---------------------------------------------------------------------------
 # Test 10: stamp-time CAS — session yaml drift between bundle write and stamp
 # ---------------------------------------------------------------------------
+
 
 def test_stamp_time_cas_session_yaml_drift_returns_stale_report_no_marker(
     good_state, capsys, monkeypatch
@@ -451,6 +466,7 @@ def test_stamp_time_cas_session_yaml_drift_returns_stale_report_no_marker(
 # Test 11: stamp-time CAS — handoff yaml drift
 # ---------------------------------------------------------------------------
 
+
 def test_stamp_time_cas_handoff_yaml_drift_returns_stale_report_no_marker(
     good_state, capsys, monkeypatch
 ):
@@ -482,6 +498,7 @@ def test_stamp_time_cas_handoff_yaml_drift_returns_stale_report_no_marker(
 # ---------------------------------------------------------------------------
 # Test 12: stamp-time CAS — room yaml drift
 # ---------------------------------------------------------------------------
+
 
 def test_stamp_time_cas_room_yaml_drift_returns_stale_report_no_marker(
     good_state, capsys, monkeypatch
@@ -515,6 +532,7 @@ def test_stamp_time_cas_room_yaml_drift_returns_stale_report_no_marker(
 # Test 13: cmd_session_archive returns int on failure (no SystemExit)
 # ---------------------------------------------------------------------------
 
+
 def test_cmd_session_archive_returns_int_not_sys_exit_on_failure(good_state, capsys):
     """After T5 refactor, failures must return 1, not raise SystemExit."""
     relative = os.path.relpath(good_state["report_path"])
@@ -529,6 +547,7 @@ def test_cmd_session_archive_returns_int_not_sys_exit_on_failure(good_state, cap
 #          included here for explicitness of return-int contract)
 # ---------------------------------------------------------------------------
 
+
 def test_cmd_session_archive_returns_0_on_success(good_state, capsys):
     args = _args(_SESSION_ID, good_state["report_path"])
     rc = cmd_session_archive(args)
@@ -538,6 +557,7 @@ def test_cmd_session_archive_returns_0_on_success(good_state, capsys):
 # ---------------------------------------------------------------------------
 # Test 15: orchctl main propagates return code via sys.exit
 # ---------------------------------------------------------------------------
+
 
 def test_orchctl_main_propagates_return_code(good_state, monkeypatch):
     """main() must call sys.exit(rc) with the handler's return value."""
@@ -555,6 +575,7 @@ def test_orchctl_main_propagates_return_code(good_state, monkeypatch):
 # ---------------------------------------------------------------------------
 # Test 16: CLI hash invariant — handoff + room yaml unchanged; session yaml changed
 # ---------------------------------------------------------------------------
+
 
 def test_room_handoff_yaml_hash_invariant_after_successful_archive(good_state, capsys):
     """Successful archive must not alter handoff/room YAMLs; session yaml MUST change."""
@@ -576,4 +597,6 @@ def test_room_handoff_yaml_hash_invariant_after_successful_archive(good_state, c
 
     assert handoff_sha_after == handoff_sha_before, "handoff yaml must not change"
     assert room_sha_after == room_sha_before, "room yaml must not change"
-    assert session_sha_after != session_sha_before, "session yaml must change (archive marker stamped)"
+    assert session_sha_after != session_sha_before, (
+        "session yaml must change (archive marker stamped)"
+    )

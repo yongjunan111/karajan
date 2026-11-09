@@ -121,7 +121,9 @@ def test_core_and_runtime_modes_are_mutually_exclusive(doctor_state, capsys):
 def test_relative_claude_found_on_path_warns_with_absolute_path(doctor_state, monkeypatch, capsys):
     monkeypatch.setattr(doctor.shutil, "which", lambda name: f"/opt/tools/bin/{name}")
     monkeypatch.setattr(doctor, "_check_tmux", lambda: ("ok", "tmux 3.4 (/opt/tools/bin/tmux)"))
-    monkeypatch.setattr(doctor, "_check_claude_version", lambda path, note: ("ok", f"2.1.0 ({path})"))
+    monkeypatch.setattr(
+        doctor, "_check_claude_version", lambda path, note: ("ok", f"2.1.0 ({path})")
+    )
 
     doctor.cmd_doctor(types.SimpleNamespace(core=False, runtime=None))
 
@@ -134,7 +136,9 @@ def test_relative_claude_found_on_path_warns_with_absolute_path(doctor_state, mo
 def test_runtime_mode_fails_when_claude_bin_is_relative(doctor_state, monkeypatch, capsys):
     monkeypatch.setattr(doctor.shutil, "which", lambda name: f"/opt/tools/bin/{name}")
     monkeypatch.setattr(doctor, "_check_tmux", lambda: ("ok", "tmux 3.4 (/opt/tools/bin/tmux)"))
-    monkeypatch.setattr(doctor, "_check_claude_version", lambda path, note: ("ok", f"2.1.0 ({path})"))
+    monkeypatch.setattr(
+        doctor, "_check_claude_version", lambda path, note: ("ok", f"2.1.0 ({path})")
+    )
 
     with pytest.raises(SystemExit) as exc:
         doctor.cmd_doctor(types.SimpleNamespace(core=False, runtime="tmux-claude"))

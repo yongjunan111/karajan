@@ -1,4 +1,5 @@
 """Handoff dispatch — read-only plan and executable allocation."""
+
 import os
 import re
 import sys
@@ -14,9 +15,9 @@ from .config import load_config, ConfigError
 from .sessions import reserve_attempt, prepare_worker_attempt, fail_unstarted_attempt
 
 
-_TMUX_NAME_RE = re.compile(r'^[A-Za-z0-9_-]+$')
+_TMUX_NAME_RE = re.compile(r"^[A-Za-z0-9_-]+$")
 # tmux pane id format: %N where N is one or more digits.
-_TMUX_TARGET_RE = re.compile(r'^%[0-9]+$')
+_TMUX_TARGET_RE = re.compile(r"^%[0-9]+$")
 
 
 def _is_safe_tmux_name(name: str) -> bool:
@@ -81,21 +82,33 @@ def cmd_handoff_dispatch_plan(args):
         verdict, reason = _evaluate_session_eligibility(
             sess_state, target_peer, handoff_room, handoff_id, handoff_kind
         )
-        session_evaluations.append({
-            "state": sess_state,
-            "verdict": verdict,
-            "reason": reason,
-        })
+        session_evaluations.append(
+            {
+                "state": sess_state,
+                "verdict": verdict,
+                "reason": reason,
+            }
+        )
 
     # Decide outcome
     decision = _compute_dispatch_decision(
-        h, peer_entry, target_peer, handoff_room, handoff_id,
-        handoff_status, handoff_kind, review_state,
-        peer_sessions, session_evaluations, session_parse_errors,
-        room_blocker_summary, room_blocked_by,
+        h,
+        peer_entry,
+        target_peer,
+        handoff_room,
+        handoff_id,
+        handoff_status,
+        handoff_kind,
+        review_state,
+        peer_sessions,
+        session_evaluations,
+        session_parse_errors,
+        room_blocker_summary,
+        room_blocked_by,
     )
     try:
         from .cto import check_budget
+
         check_budget(handoff_state)
     except ValueError as exc:
         decision = {"outcome": "cannot_allocate", "reasons": [str(exc)], "chosen_session": None}
@@ -108,9 +121,19 @@ def cmd_handoff_dispatch_plan(args):
 
     # Render
     output = _render_dispatch_plan(
-        h, target_peer, peer_entry, handoff_kind, handoff_status, review_state,
-        room_phase, room_blocker_summary, room_blocked_by,
-        session_evaluations, session_parse_errors, outcome, reasons,
+        h,
+        target_peer,
+        peer_entry,
+        handoff_kind,
+        handoff_status,
+        review_state,
+        room_phase,
+        room_blocker_summary,
+        room_blocked_by,
+        session_evaluations,
+        session_parse_errors,
+        outcome,
+        reasons,
     )
     print(output)
 
@@ -136,7 +159,11 @@ def cmd_handoff_dispatch(args):
             print(f"Error: {e}", file=sys.stderr)
             sys.exit(1)
         execution_cwd = (room_state.get("context") or {}).get("execution_cwd") or ""
-        if config.get("dispatch", {}).get("auto_register_peer", True) and execution_cwd and os.path.isdir(execution_cwd):
+        if (
+            config.get("dispatch", {}).get("auto_register_peer", True)
+            and execution_cwd
+            and os.path.isdir(execution_cwd)
+        ):
             peer_entry = {"id": target_peer, "type": "worker", "cwd": execution_cwd}
 
     sessions, session_parse_errors = _scan_sessions()
@@ -154,13 +181,23 @@ def cmd_handoff_dispatch(args):
     room_blocked_by = room_lifecycle.get("blocked_by") or ""
 
     decision = _compute_dispatch_decision(
-        h, peer_entry, target_peer, handoff_room, handoff_id,
-        handoff_status, handoff_kind, review_state,
-        peer_sessions, session_evaluations, session_parse_errors,
-        room_blocker_summary, room_blocked_by,
+        h,
+        peer_entry,
+        target_peer,
+        handoff_room,
+        handoff_id,
+        handoff_status,
+        handoff_kind,
+        review_state,
+        peer_sessions,
+        session_evaluations,
+        session_parse_errors,
+        room_blocker_summary,
+        room_blocked_by,
     )
     try:
         from .cto import check_budget
+
         check_budget(handoff_state)
     except ValueError as exc:
         decision = {"outcome": "cannot_allocate", "reasons": [str(exc)], "chosen_session": None}
@@ -214,13 +251,30 @@ def cmd_handoff_dispatch(args):
 
     if outcome == "fresh_session":
         result = _execute_fresh_dispatch(
-            handoff_state, room_state, target_peer, handoff_id, handoff_room,
-            handoff_kind, cwd, now, lease_until, expected_peer=peer_entry
+            handoff_state,
+            room_state,
+            target_peer,
+            handoff_id,
+            handoff_room,
+            handoff_kind,
+            cwd,
+            now,
+            lease_until,
+            expected_peer=peer_entry,
         )
     elif outcome == "reuse_existing_session":
         result = _execute_reuse_dispatch(
-            handoff_state, room_state, chosen_session, target_peer, handoff_id,
-            handoff_room, handoff_kind, now, lease_until, expected_cwd=cwd, expected_peer=peer_entry
+            handoff_state,
+            room_state,
+            chosen_session,
+            target_peer,
+            handoff_id,
+            handoff_room,
+            handoff_kind,
+            now,
+            lease_until,
+            expected_cwd=cwd,
+            expected_peer=peer_entry,
         )
     else:
         print(f"Error: unhandled outcome '{outcome}'.", file=sys.stderr)
@@ -244,8 +298,7 @@ def cmd_handoff_dispatch(args):
     launch_parts = result.get("launch_parts") or {}
     if launch_parts:
         parts_str = " ".join(
-            f"{k}={launch_parts.get(k, '?')}"
-            for k in ("artifact", "hooks", "bootstrap", "worker")
+            f"{k}={launch_parts.get(k, '?')}" for k in ("artifact", "hooks", "bootstrap", "worker")
         )
         print(f"  launch_parts:  {parts_str}")
     launch_reasons = result.get("launch_reasons") or []
@@ -261,6 +314,7 @@ def cmd_handoff_dispatch(args):
 # ---------------------------------------------------------------------------
 # Peer / session helpers
 # ---------------------------------------------------------------------------
+
 
 def _cwd_conflict(expected: str, actual: str, label: str) -> str:
     """Compare filesystem identities so equivalent symlink spellings agree."""
@@ -284,7 +338,9 @@ def _dispatch_cwd_conflict(room_state, peer_entry, session_state=None) -> str:
             return error
         expected = expected or peer_cwd
     if session_state is not None:
-        return _cwd_conflict(expected, (session_state.get("session") or {}).get("cwd") or "", "session cwd")
+        return _cwd_conflict(
+            expected, (session_state.get("session") or {}).get("cwd") or "", "session cwd"
+        )
     return ""
 
 
@@ -463,10 +519,19 @@ def _evaluate_session_eligibility(sess_state, target_peer, handoff_room, handoff
 
 
 def _compute_dispatch_decision(
-    h, peer_entry, target_peer, handoff_room, handoff_id,
-    handoff_status, handoff_kind, review_state,
-    peer_sessions, session_evaluations, session_parse_errors,
-    room_blocker_summary, room_blocked_by,
+    h,
+    peer_entry,
+    target_peer,
+    handoff_room,
+    handoff_id,
+    handoff_status,
+    handoff_kind,
+    review_state,
+    peer_sessions,
+    session_evaluations,
+    session_parse_errors,
+    room_blocker_summary,
+    room_blocked_by,
 ):
     """Returns dict: {outcome, reasons, chosen_session}."""
     reasons = []
@@ -515,7 +580,9 @@ def _compute_dispatch_decision(
             f"{len(session_parse_errors)} session file(s) could not be parsed: "
             f"{', '.join(session_parse_errors)}"
         )
-        reasons.append("Cannot trust runtime state for allocation — fix or remove the malformed file(s).")
+        reasons.append(
+            "Cannot trust runtime state for allocation — fix or remove the malformed file(s)."
+        )
         return {"outcome": "cannot_allocate", "reasons": reasons, "chosen_session": None}
 
     # Fix 1: wait_for_existing_assignment: same handoff already assigned to a busy session
@@ -529,7 +596,11 @@ def _compute_dispatch_decision(
                 stale_skipped.append(s.get("id", "?"))
                 continue
             reasons.append(f"Handoff already assigned to busy session '{s.get('id')}'")
-            return {"outcome": "wait_for_existing_assignment", "reasons": reasons, "chosen_session": None}
+            return {
+                "outcome": "wait_for_existing_assignment",
+                "reasons": reasons,
+                "chosen_session": None,
+            }
 
     # Fix 1: wait_for_existing_assignment: handoff already bound to any session (non-busy)
     # Same stale-tmux guard applies.
@@ -542,7 +613,11 @@ def _compute_dispatch_decision(
                     stale_skipped.append(s.get("id", "?"))
                 continue
             reasons.append(f"Handoff already bound to session '{s.get('id')}'")
-            return {"outcome": "wait_for_existing_assignment", "reasons": reasons, "chosen_session": None}
+            return {
+                "outcome": "wait_for_existing_assignment",
+                "reasons": reasons,
+                "chosen_session": None,
+            }
 
     if stale_skipped:
         reasons.append(
@@ -573,6 +648,7 @@ def _compute_dispatch_decision(
 # Tmux helpers
 # ---------------------------------------------------------------------------
 
+
 def _tmux_session_exists(name: str) -> bool:
     # Narrow prefilter: values from session YAML reach here via the allocation
     # path; if the on-disk name is structurally unsafe we refuse to spawn a
@@ -582,10 +658,7 @@ def _tmux_session_exists(name: str) -> bool:
     if not _is_safe_tmux_name(name):
         return False
     try:
-        result = subprocess.run(
-            ["tmux", "has-session", "-t", name],
-            capture_output=True, timeout=5
-        )
+        result = subprocess.run(["tmux", "has-session", "-t", name], capture_output=True, timeout=5)
         return result.returncode == 0
     except Exception:
         return False
@@ -606,7 +679,9 @@ def _tmux_capture_pane_target(session_name: str) -> tuple:
     try:
         result = subprocess.run(
             ["tmux", "display-message", "-p", "-t", session_name, "#{pane_id}"],
-            capture_output=True, text=True, timeout=5,
+            capture_output=True,
+            text=True,
+            timeout=5,
         )
     except FileNotFoundError:
         return False, "tmux command not found"
@@ -631,7 +706,9 @@ def _tmux_target_exists(target: str) -> bool:
     try:
         result = subprocess.run(
             ["tmux", "display-message", "-p", "-t", target, "#{pane_id}"],
-            capture_output=True, text=True, timeout=5,
+            capture_output=True,
+            text=True,
+            timeout=5,
         )
     except Exception:
         return False
@@ -647,7 +724,9 @@ def _tmux_pane_cwd(target: str) -> tuple:
     try:
         result = subprocess.run(
             ["tmux", "display-message", "-p", "-t", target, "#{pane_current_path}"],
-            capture_output=True, text=True, timeout=5,
+            capture_output=True,
+            text=True,
+            timeout=5,
         )
     except Exception as e:
         return False, f"tmux pane cwd observation failed: {e}"
@@ -678,13 +757,18 @@ def _idle_shell_ready(target, expected_cwd):
     try:
         result = subprocess.run(
             ["tmux", "display-message", "-p", "-t", target, "#{pane_current_command}"],
-            capture_output=True, text=True, timeout=5,
+            capture_output=True,
+            text=True,
+            timeout=5,
         )
     except Exception as e:
         return False, f"cannot observe idle shell: {e}"
     command = (result.stdout or "").strip().lstrip("-")
     if result.returncode != 0 or command not in {"bash", "zsh", "sh", "dash", "ksh", "fish"}:
-        return False, f"pane is not a verified idle shell (observed {command!r}); live worker reuse is unsupported"
+        return (
+            False,
+            f"pane is not a verified idle shell (observed {command!r}); live worker reuse is unsupported",
+        )
     return True, ""
 
 
@@ -695,7 +779,9 @@ def _pane_presence(target):
     try:
         result = subprocess.run(
             ["tmux", "list-panes", "-a", "-F", "#{pane_id}"],
-            capture_output=True, text=True, timeout=5,
+            capture_output=True,
+            text=True,
+            timeout=5,
         )
     except Exception:
         return "unknown"
@@ -718,7 +804,9 @@ def _tmux_create_session(name: str, cwd: str) -> tuple:
     try:
         result = subprocess.run(
             ["tmux", "new-session", "-d", "-s", name, "-c", cwd],
-            capture_output=True, text=True, timeout=10
+            capture_output=True,
+            text=True,
+            timeout=10,
         )
         if result.returncode != 0:
             return False, result.stderr.strip() or "tmux new-session failed"
@@ -732,10 +820,7 @@ def _tmux_create_session(name: str, cwd: str) -> tuple:
 def _tmux_kill_session(name: str) -> None:
     """Best-effort cleanup. Ignore errors."""
     try:
-        subprocess.run(
-            ["tmux", "kill-session", "-t", name],
-            capture_output=True, timeout=5
-        )
+        subprocess.run(["tmux", "kill-session", "-t", name], capture_output=True, timeout=5)
     except Exception:
         pass
 
@@ -749,8 +834,7 @@ def _tmux_send_keys(name: str, keys: str) -> bool:
     """
     try:
         result = subprocess.run(
-            ["tmux", "send-keys", "-t", name, keys, "Enter"],
-            capture_output=True, timeout=5
+            ["tmux", "send-keys", "-t", name, keys, "Enter"], capture_output=True, timeout=5
         )
         return result.returncode == 0
     except Exception:
@@ -760,6 +844,7 @@ def _tmux_send_keys(name: str, keys: str) -> bool:
 # ---------------------------------------------------------------------------
 # Naming / ID helpers
 # ---------------------------------------------------------------------------
+
 
 def _slug_safe(s: str, max_len: int = 30) -> str:
     """Make a string slug-safe and truncate."""
@@ -823,9 +908,7 @@ def _acquire_session_lock(session_id: str) -> tuple:
     except OSError as e:
         return False, f"runtime dir realpath failed: {e}"
     if not (locks_real == runtime_real or locks_real.startswith(runtime_real + os.sep)):
-        return False, (
-            f"locks dir '{LOCKS_DIR}' escapes runtime root '{storage.RUNTIME_DIR}'"
-        )
+        return False, (f"locks dir '{LOCKS_DIR}' escapes runtime root '{storage.RUNTIME_DIR}'")
 
     lock_path = _session_lock_path(session_id)
 
@@ -934,14 +1017,12 @@ def _revalidate_reuse_target(
     # tmux_session must not have been re-pointed since the decision snapshot
     if sess_tmux != expected_tmux_name:
         return False, (
-            f"tmux_session changed from '{expected_tmux_name}' to '{sess_tmux}' "
-            f"since decision"
+            f"tmux_session changed from '{expected_tmux_name}' to '{sess_tmux}' since decision"
         )
     # tmux_target must not have drifted either
     if sess_target != expected_tmux_target:
         return False, (
-            f"tmux_target changed from '{expected_tmux_target}' to '{sess_target}' "
-            f"since decision"
+            f"tmux_target changed from '{expected_tmux_target}' to '{sess_target}' since decision"
         )
 
     # Eligibility re-check (mirror of _evaluate_session_eligibility)
@@ -979,6 +1060,7 @@ def _revalidate_reuse_target(
 # Lease helper
 # ---------------------------------------------------------------------------
 
+
 def _conservative_lease(now_iso: str) -> str:
     """Return now + 1 hour as ISO string. Conservative default."""
     try:
@@ -994,6 +1076,7 @@ def _conservative_lease(now_iso: str) -> str:
 # ---------------------------------------------------------------------------
 # Session hook helpers
 # ---------------------------------------------------------------------------
+
 
 def _install_session_hook_file() -> tuple:
     """Install the session hook template to runtime dir.
@@ -1023,7 +1106,9 @@ def _get_orchctl_invocation() -> tuple:
     return get_orchctl_invocation()
 
 
-def _inject_session_hooks(tmux_target: str, session_id: str, handoff_id: str, room_id: str) -> tuple:
+def _inject_session_hooks(
+    tmux_target: str, session_id: str, handoff_id: str, room_id: str
+) -> tuple:
     """Inject env vars + source hook file into the EXACT pane identified by
     tmux_target. Best effort, idempotent. Caller is responsible for passing a
     target captured/revalidated under the appropriate guard.
@@ -1071,8 +1156,7 @@ def _inject_session_hooks(tmux_target: str, session_id: str, handoff_id: str, ro
 _WORKER_STATUSES_OK = ("starting", "launched", "skipped_disabled")
 
 
-def _aggregate_launch_status(artifact_ok, artifact_reason,
-                             hooks_raw, bootstrap_path, worker_raw):
+def _aggregate_launch_status(artifact_ok, artifact_reason, hooks_raw, bootstrap_path, worker_raw):
     """Aggregate launch-step outcomes into (status, parts, reasons).
 
     - artifact_ok: bool, artifact_reason: str (from caller's try/except).
@@ -1123,10 +1207,7 @@ def _aggregate_launch_status(artifact_ok, artifact_reason,
         reasons.append(f"worker: {worker_reason or worker_status}")
 
     all_steps_ok = (
-        artifact_ok
-        and hooks_ok
-        and bootstrap_ok
-        and worker_status in _WORKER_STATUSES_OK
+        artifact_ok and hooks_ok and bootstrap_ok and worker_status in _WORKER_STATUSES_OK
     )
     if not all_steps_ok:
         return "degraded", parts, reasons
@@ -1164,7 +1245,10 @@ def _update_last_launch_status_locked(session_id, launch_status, attempt_token=N
         sess = state.get("session") or {}
         if not isinstance(sess, dict):
             return
-        if attempt_token is not None and (sess.get("launch_attempt") or {}).get("token") != attempt_token:
+        if (
+            attempt_token is not None
+            and (sess.get("launch_attempt") or {}).get("token") != attempt_token
+        ):
             return
         sess["last_launch_status"] = launch_status
         sess["last_launch_at"] = storage.now_iso()
@@ -1201,6 +1285,7 @@ def _validate_reservation_contract(handoff_state, room_state, expected_peer=None
     except (KeyError, OSError) as e:
         raise ValueError(f"allocation contract is unavailable: {e}") from e
     from .cto import check_budget
+
     check_budget(latest_handoff)
     if latest_handoff != handoff_state or latest_room != room_state:
         raise ValueError("handoff or room changed since dispatch decision; rerun dispatch")
@@ -1217,38 +1302,71 @@ def _validate_reservation_contract(handoff_state, room_state, expected_peer=None
 # Dispatch execution
 # ---------------------------------------------------------------------------
 
+
 def _execute_fresh_dispatch(
-    handoff_state, room_state, target_peer, handoff_id, handoff_room,
-    handoff_kind, cwd, now, lease_until, expected_peer=None
+    handoff_state,
+    room_state,
+    target_peer,
+    handoff_id,
+    handoff_room,
+    handoff_kind,
+    cwd,
+    now,
+    lease_until,
+    expected_peer=None,
 ):
     internal_id = (handoff_state.get("handoff") or {}).get("id")
     if not is_slug_safe(internal_id):
         return {"ok": False, "error": "handoff internal id is not slug-safe"}
-    error = _cwd_conflict((room_state.get("context") or {}).get("execution_cwd") or "", cwd, "dispatch cwd")
+    error = _cwd_conflict(
+        (room_state.get("context") or {}).get("execution_cwd") or "", cwd, "dispatch cwd"
+    )
     if error:
         return {"ok": False, "error": error}
     session_id = _generate_session_id(target_peer, handoff_id)
-    if not is_slug_safe(session_id) or not _is_safe_tmux_name(_generate_tmux_name(target_peer, handoff_id)):
+    if not is_slug_safe(session_id) or not _is_safe_tmux_name(
+        _generate_tmux_name(target_peer, handoff_id)
+    ):
         return {"ok": False, "error": "generated session/tmux identity is unsafe"}
     ok, lock = _acquire_session_lock(session_id)
     if not ok:
         return {"ok": False, "error": lock}
     try:
         return _execute_fresh_dispatch_locked(
-            handoff_state, room_state, target_peer, handoff_id, handoff_room,
-            handoff_kind, cwd, now, lease_until, expected_peer)
+            handoff_state,
+            room_state,
+            target_peer,
+            handoff_id,
+            handoff_room,
+            handoff_kind,
+            cwd,
+            now,
+            lease_until,
+            expected_peer,
+        )
     finally:
         _release_session_lock(lock)
 
 
 def _execute_fresh_dispatch_locked(
-    handoff_state, room_state, target_peer, handoff_id, handoff_room,
-    handoff_kind, cwd, now, lease_until, expected_peer=None
+    handoff_state,
+    room_state,
+    target_peer,
+    handoff_id,
+    handoff_room,
+    handoff_kind,
+    cwd,
+    now,
+    lease_until,
+    expected_peer=None,
 ):
     # Validate handoff.id slug BEFORE any tmux creation or state mutation
     handoff_id_internal = handoff_state.get("handoff", {}).get("id", "")
     if not is_slug_safe(handoff_id_internal):
-        return {"ok": False, "error": f"handoff internal id '{handoff_id_internal}' is not slug-safe"}
+        return {
+            "ok": False,
+            "error": f"handoff internal id '{handoff_id_internal}' is not slug-safe",
+        }
 
     tmux_name = _generate_tmux_name(target_peer, handoff_id)
     session_id = _generate_session_id(target_peer, handoff_id)
@@ -1258,7 +1376,8 @@ def _execute_fresh_dispatch_locked(
     if not _is_safe_tmux_name(tmux_name):
         return {"ok": False, "error": f"generated tmux name '{tmux_name}' is unsafe"}
     cwd_error = _cwd_conflict(
-        (room_state.get("context") or {}).get("execution_cwd") or "", cwd, "dispatch cwd")
+        (room_state.get("context") or {}).get("execution_cwd") or "", cwd, "dispatch cwd"
+    )
     if cwd_error:
         return {"ok": False, "error": cwd_error}
 
@@ -1277,8 +1396,14 @@ def _execute_fresh_dispatch_locked(
     if os.path.isfile(storage.session_path(session_id)):
         previous_session = storage.read_state(storage.session_path(session_id))
         prior = previous_session.get("session") or {}
-        if prior.get("status") != "offline" or (prior.get("launch_attempt") or {}).get("state") != "released":
-            return {"ok": False, "error": f"session '{session_id}' state already exists; release its stopped attempt first"}
+        if (
+            prior.get("status") != "offline"
+            or (prior.get("launch_attempt") or {}).get("state") != "released"
+        ):
+            return {
+                "ok": False,
+                "error": f"session '{session_id}' state already exists; release its stopped attempt first",
+            }
 
     # Create tmux session
     ok, err = _tmux_create_session(tmux_name, cwd)
@@ -1331,6 +1456,7 @@ def _execute_fresh_dispatch_locked(
                 sess_state["session"]["launch_attempt"] = prior.get("launch_attempt")
                 sess_state["session"]["launch_attempts"] = prior.get("launch_attempts") or []
             from .cto import reserve_dispatch
+
             reserve_dispatch(handoff_state)
             _reject_other_attempts(handoff_id, session_id)
             attempt_token = reserve_attempt(sess_state["session"], handoff_id)
@@ -1345,7 +1471,12 @@ def _execute_fresh_dispatch_locked(
     artifact_reason = ""
     try:
         artifact_path = _write_dispatch_artifact(
-            handoff_state, room_state, session_id, tmux_name, target_peer, now,
+            handoff_state,
+            room_state,
+            session_id,
+            tmux_name,
+            target_peer,
+            now,
             tmux_target=tmux_target,
         )
     except Exception as e:
@@ -1359,15 +1490,21 @@ def _execute_fresh_dispatch_locked(
     # Return value drives degraded-launch surfacing; failure does NOT roll back
     # the tmux/session state created above.
     ready, reason = _idle_shell_ready(tmux_target, cwd)
-    hooks_raw = (_inject_session_hooks(tmux_target, session_id, handoff_id, handoff_room)
-                 if ready else (False, reason))
+    hooks_raw = (
+        _inject_session_hooks(tmux_target, session_id, handoff_id, handoff_room)
+        if ready
+        else (False, reason)
+    )
 
     # Generate bootstrap and launch worker. Empty bootstrap_path means the
     # bootstrap subprocess failed; the launch step then reports
     # skipped_no_bootstrap and overall launch is degraded.
     bootstrap_path = _run_bootstrap_and_display(tmux_target, session_id)
-    worker_raw = (_launch_worker(tmux_target, session_id, bootstrap_path, attempt_token)
-                  if ready else ("failed", reason))
+    worker_raw = (
+        _launch_worker(tmux_target, session_id, bootstrap_path, attempt_token)
+        if ready
+        else ("failed", reason)
+    )
     _finish_dispatch_attempt(session_id, attempt_token, worker_raw)
 
     launch_status, launch_parts, launch_reasons = _aggregate_launch_status(
@@ -1388,16 +1525,30 @@ def _execute_fresh_dispatch_locked(
 
 
 def _execute_reuse_dispatch(
-    handoff_state, room_state, chosen_session, target_peer, handoff_id,
-    handoff_room, handoff_kind, now, lease_until, expected_cwd=None, expected_peer=None
+    handoff_state,
+    room_state,
+    chosen_session,
+    target_peer,
+    handoff_id,
+    handoff_room,
+    handoff_kind,
+    now,
+    lease_until,
+    expected_cwd=None,
+    expected_peer=None,
 ):
     # Validate handoff.id slug BEFORE any state mutation
     handoff_id_internal = handoff_state.get("handoff", {}).get("id", "")
     if not is_slug_safe(handoff_id_internal):
-        return {"ok": False, "error": f"handoff internal id '{handoff_id_internal}' is not slug-safe"}
+        return {
+            "ok": False,
+            "error": f"handoff internal id '{handoff_id_internal}' is not slug-safe",
+        }
 
     s = chosen_session.get("session", {})
-    expected_cwd = expected_cwd or (room_state.get("context") or {}).get("execution_cwd") or s.get("cwd") or ""
+    expected_cwd = (
+        expected_cwd or (room_state.get("context") or {}).get("execution_cwd") or s.get("cwd") or ""
+    )
     if not expected_cwd:
         return {"ok": False, "error": "chosen session has no execution cwd configured"}
     cwd_error = _cwd_conflict(expected_cwd, s.get("cwd") or "", "session cwd")
@@ -1419,10 +1570,16 @@ def _execute_reuse_dispatch(
         if reuse_handoff_id:
             validate_slug(reuse_handoff_id, "session.handoff_id")
     except SystemExit:
-        return {"ok": False, "error": f"chosen session '{session_id}' has invalid room_id or handoff_id — cannot reuse"}
+        return {
+            "ok": False,
+            "error": f"chosen session '{session_id}' has invalid room_id or handoff_id — cannot reuse",
+        }
 
     if not tmux_name or not _is_safe_tmux_name(tmux_name):
-        return {"ok": False, "error": f"chosen session '{session_id}' has unsafe tmux_session name '{tmux_name}'"}
+        return {
+            "ok": False,
+            "error": f"chosen session '{session_id}' has unsafe tmux_session name '{tmux_name}'",
+        }
 
     # Exact pane targeting is mandatory for reuse. Legacy sessions without a
     # tmux_target are NOT reusable: bail before lock acquire so we don't write
@@ -1458,9 +1615,15 @@ def _execute_reuse_dispatch(
         # Preflight: both tmux session AND exact pane target must exist
         # (cheap fast-fail before disk re-read).
         if not _tmux_session_exists(tmux_name):
-            return {"ok": False, "error": f"reuse candidate's tmux session '{tmux_name}' does not exist"}
+            return {
+                "ok": False,
+                "error": f"reuse candidate's tmux session '{tmux_name}' does not exist",
+            }
         if not _tmux_target_exists(tmux_target):
-            return {"ok": False, "error": f"reuse candidate's tmux_target '{tmux_target}' does not exist"}
+            return {
+                "ok": False,
+                "error": f"reuse candidate's tmux_target '{tmux_target}' does not exist",
+            }
 
         # CAS-style revalidation: re-read session state from disk and re-check
         # every eligibility condition against the snapshot's expectations.
@@ -1478,7 +1641,8 @@ def _execute_reuse_dispatch(
 
         fresh_state = revalid_value
         cwd_error = _cwd_conflict(
-            expected_cwd, (fresh_state.get("session") or {}).get("cwd") or "", "session cwd")
+            expected_cwd, (fresh_state.get("session") or {}).get("cwd") or "", "session cwd"
+        )
         if cwd_error:
             return {"ok": False, "error": cwd_error}
 
@@ -1503,6 +1667,7 @@ def _execute_reuse_dispatch(
                 if sess != fresh_state.get("session", {}):
                     raise ValueError("session changed after runtime readiness check")
                 from .cto import reserve_dispatch
+
                 reserve_dispatch(handoff_state)
                 _reject_other_attempts(handoff_id, session_id)
                 attempt_token = reserve_attempt(sess, handoff_id)
@@ -1521,7 +1686,12 @@ def _execute_reuse_dispatch(
         artifact_reason = ""
         try:
             artifact_path = _write_dispatch_artifact(
-                handoff_state, room_state, session_id, tmux_name, target_peer, now,
+                handoff_state,
+                room_state,
+                session_id,
+                tmux_name,
+                target_peer,
+                now,
                 tmux_target=tmux_target,
             )
         except Exception as e:
@@ -1574,7 +1744,10 @@ def _run_bootstrap_and_display(tmux_target: str, session_id: str) -> str:
     try:
         result = subprocess.run(
             [venv_python, orchctl_script, "session", "bootstrap", session_id],
-            capture_output=True, text=True, timeout=15, env=child_env()
+            capture_output=True,
+            text=True,
+            timeout=15,
+            env=child_env(),
         )
         if result.returncode == 0:
             success = True
@@ -1593,7 +1766,9 @@ def _get_worker_launch_script() -> str:
     return os.path.join(os.path.dirname(os.path.abspath(__file__)), "worker_launch.py")
 
 
-def _launch_worker(tmux_target: str, session_id: str, bootstrap_path: str, attempt_token=None) -> tuple:
+def _launch_worker(
+    tmux_target: str, session_id: str, bootstrap_path: str, attempt_token=None
+) -> tuple:
     """Launch a Claude worker in the EXACT pane identified by tmux_target.
 
     Returns (status, reason). Callers must NOT roll back tmux/session state
@@ -1626,15 +1801,19 @@ def _launch_worker(tmux_target: str, session_id: str, bootstrap_path: str, attem
 
     # Check if a worker process (claude) is already running in the pane
     if _pane_has_worker(tmux_target):
-        print(f"Warning: pane {tmux_target} already has a worker process — skipping launch.", file=sys.stderr)
+        print(
+            f"Warning: pane {tmux_target} already has a worker process — skipping launch.",
+            file=sys.stderr,
+        )
         return "failed", "pane already has a worker process; release requires an idle shell"
 
     # Gate before worker reservation/send-keys; standalone child rechecks.
     try:
         from .cli_latest import preflight_cli
-        preflight_cli(config.get('worker',{}).get('claude_bin'),'claude')
+
+        preflight_cli(config.get("worker", {}).get("claude_bin"), "claude")
     except Exception as exc:
-        return 'failed', f'official latest CLI preflight blocked: {exc}'
+        return "failed", f"official latest CLI preflight blocked: {exc}"
 
     launch_script = _get_worker_launch_script()
     venv_python, _ = _get_orchctl_invocation()
@@ -1644,8 +1823,17 @@ def _launch_worker(tmux_target: str, session_id: str, bootstrap_path: str, attem
         return "failed", f"worker reservation unavailable: {e}"
 
     # Single command sent to tmux — no multiline, no quoting issues
-    cmd = pinned_shell_command([venv_python, launch_script, bootstrap_path,
-                                "--session-id", session_id, "--attempt-token", token])
+    cmd = pinned_shell_command(
+        [
+            venv_python,
+            launch_script,
+            bootstrap_path,
+            "--session-id",
+            session_id,
+            "--attempt-token",
+            token,
+        ]
+    )
     if not _tmux_send_keys(tmux_target, cmd):
         return "failed", "tmux send-keys failed for worker launch"
     return "starting", "launch command sent; waiting for child startup acknowledgement"
@@ -1662,7 +1850,9 @@ def _pane_has_worker(tmux_target: str) -> bool:
     try:
         result = subprocess.run(
             ["tmux", "display-message", "-p", "-t", tmux_target, "#{pane_current_command}"],
-            capture_output=True, text=True, timeout=5,
+            capture_output=True,
+            text=True,
+            timeout=5,
         )
         if result.returncode != 0:
             return True
@@ -1672,7 +1862,9 @@ def _pane_has_worker(tmux_target: str) -> bool:
         return True
 
 
-def _write_dispatch_artifact(handoff_state, room_state, session_id, tmux_name, target_peer, now, tmux_target=None):
+def _write_dispatch_artifact(
+    handoff_state, room_state, session_id, tmux_name, target_peer, now, tmux_target=None
+):
     from .handoffs import _render_brief
 
     DISPATCHES_DIR = os.path.join(storage.RUNTIME_DIR, "dispatches")
@@ -1689,7 +1881,7 @@ def _write_dispatch_artifact(handoff_state, room_state, session_id, tmux_name, t
     content = f"""# Dispatch Artifact: {handoff_id}
 
 - **Handoff ID:** {handoff_id}
-- **Room ID:** {h.get('room_id', '?')}
+- **Room ID:** {h.get("room_id", "?")}
 - **Target peer:** {target_peer}
 - **Kind:** {_get_handoff_kind(handoff_state)}
 - **Session ID:** {session_id}
@@ -1715,10 +1907,21 @@ def _write_dispatch_artifact(handoff_state, room_state, session_id, tmux_name, t
 # Dispatch plan renderer
 # ---------------------------------------------------------------------------
 
+
 def _render_dispatch_plan(
-    h, target_peer, peer_entry, handoff_kind, handoff_status, review_state,
-    room_phase, room_blocker_summary, room_blocked_by,
-    session_evaluations, session_parse_errors, outcome, reasons,
+    h,
+    target_peer,
+    peer_entry,
+    handoff_kind,
+    handoff_status,
+    review_state,
+    room_phase,
+    room_blocker_summary,
+    room_blocked_by,
+    session_evaluations,
+    session_parse_errors,
+    outcome,
+    reasons,
 ):
     handoff_id = h.get("id", "?")
     room_id = h.get("room_id", "?")

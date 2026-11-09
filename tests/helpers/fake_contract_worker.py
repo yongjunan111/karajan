@@ -3,6 +3,7 @@
 This intentionally understands only the deterministic fixture task below. It
 tests the handoff transport, not an agent's coding ability or Karajan dispatch.
 """
+
 import json
 import os
 from pathlib import Path
@@ -14,7 +15,8 @@ import sys
 
 def instruction(packet, action):
     candidates = [
-        command for command in re.findall(r"`([^`\n]+)`", packet)
+        command
+        for command in re.findall(r"`([^`\n]+)`", packet)
         if f" handoff {action} " in command
     ]
     if len(candidates) != 1:
@@ -23,9 +25,7 @@ def instruction(packet, action):
 
 
 def execute(command):
-    result = subprocess.run(
-        ["/bin/sh", "-c", command], capture_output=True, text=True, timeout=20
-    )
+    result = subprocess.run(["/bin/sh", "-c", command], capture_output=True, text=True, timeout=20)
     if result.returncode:
         raise RuntimeError(f"Worker instruction failed: {result.stderr}")
 
@@ -39,11 +39,16 @@ result = {
 }
 Path("worker-result.json").write_text(json.dumps(result))
 evidence = [
-    "--file", "worker-result.json",
-    "--verification", "fixture computed 2 + 3 == 5",
-    "--validation-cover", "1:fixture computed 2 + 3 == 5",
-    "--task-criterion-cover", "1:worker-result.json contains answer=5",
-    "--room-criterion-cover", "1:result saved in assigned task directory",
+    "--file",
+    "worker-result.json",
+    "--verification",
+    "fixture computed 2 + 3 == 5",
+    "--validation-cover",
+    "1:fixture computed 2 + 3 == 5",
+    "--task-criterion-cover",
+    "1:worker-result.json contains answer=5",
+    "--room-criterion-cover",
+    "1:result saved in assigned task directory",
 ]
 complete = instruction(packet, "complete")
 execute(complete + " " + shlex.join(evidence))

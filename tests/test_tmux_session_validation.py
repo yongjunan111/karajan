@@ -9,6 +9,7 @@ into runtime/sessions/<id>.yaml.
 Also covers the `_tmux_session_exists` narrow prefilter in lib/dispatch.py:
 unsafe names must be rejected before spawning a tmux subprocess at all.
 """
+
 import argparse
 import os
 import shutil
@@ -168,7 +169,8 @@ class TestTmuxSessionExistsPrefilter(unittest.TestCase):
             self.assertFalse(dispatch._tmux_session_exists("foo$(id)"))
             # No subprocess call should have been made for any of the unsafe names.
             self.assertEqual(
-                calls, [],
+                calls,
+                [],
                 f"expected no subprocess calls for unsafe names, got {calls!r}",
             )
         finally:

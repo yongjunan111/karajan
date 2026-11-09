@@ -3,6 +3,7 @@
 Hermetic: tmp git repos, monkeypatched storage + _repo_root, no real tmux,
 no network. Calls cmd_session_archive_report directly via argparse.Namespace.
 """
+
 import argparse
 import hashlib
 import os
@@ -34,6 +35,7 @@ _ROOM_ID = "report-room-1"
 # Helpers
 # ---------------------------------------------------------------------------
 
+
 def _sha256_file(path: str) -> str:
     h = hashlib.sha256()
     with open(path, "rb") as f:
@@ -64,7 +66,9 @@ def _make_repo(base: str) -> str:
     os.makedirs(os.path.join(base, ".orchestrator", "rooms", _ROOM_ID), exist_ok=True)
     os.makedirs(os.path.join(base, ".orchestrator", "handoffs"), exist_ok=True)
     os.makedirs(os.path.join(base, ".orchestrator", "runtime", "sessions"), exist_ok=True)
-    os.makedirs(os.path.join(base, ".orchestrator", "runtime", "session-archive-reports"), exist_ok=True)
+    os.makedirs(
+        os.path.join(base, ".orchestrator", "runtime", "session-archive-reports"), exist_ok=True
+    )
 
     _git(base, "init", "-q")
     _git(base, "config", "commit.gpgsign", "false")
@@ -110,15 +114,9 @@ def _write_state_files(
     handoff_status: str = "completed",
     review_outcome: str = "approved",
 ) -> tuple:
-    session_yaml = os.path.join(
-        base, ".orchestrator", "runtime", "sessions", f"{_SESSION_ID}.yaml"
-    )
-    handoff_yaml = os.path.join(
-        base, ".orchestrator", "handoffs", f"{_HANDOFF_ID}.yaml"
-    )
-    room_yaml = os.path.join(
-        base, ".orchestrator", "rooms", _ROOM_ID, "state.yaml"
-    )
+    session_yaml = os.path.join(base, ".orchestrator", "runtime", "sessions", f"{_SESSION_ID}.yaml")
+    handoff_yaml = os.path.join(base, ".orchestrator", "handoffs", f"{_HANDOFF_ID}.yaml")
+    room_yaml = os.path.join(base, ".orchestrator", "rooms", _ROOM_ID, "state.yaml")
     os.makedirs(os.path.dirname(room_yaml), exist_ok=True)
 
     with open(session_yaml, "w") as f:
@@ -131,7 +129,8 @@ def _write_state_files(
                     "status": "idle",
                 }
             },
-            f, sort_keys=False,
+            f,
+            sort_keys=False,
         )
 
     handoff_data: dict = {
@@ -149,7 +148,8 @@ def _write_state_files(
     with open(room_yaml, "w") as f:
         yaml.dump(
             {"room": {"id": _ROOM_ID, "status": "active"}},
-            f, sort_keys=False,
+            f,
+            sort_keys=False,
         )
 
     return session_yaml, handoff_yaml, room_yaml
@@ -166,6 +166,7 @@ def _archive_args(session_id: str, from_report: str) -> argparse.Namespace:
 # ---------------------------------------------------------------------------
 # Fixtures
 # ---------------------------------------------------------------------------
+
 
 @pytest.fixture
 def repo(tmp_path):
@@ -196,6 +197,7 @@ def good_state(repo, monkeypatch):
 # Test 1: happy path — promoted verdict, file written, stdout is abs path
 # ---------------------------------------------------------------------------
 
+
 def test_happy_path_promoted_report_written(good_state, capsys):
     args = _args(_SESSION_ID)
     cmd_session_archive_report(args)
@@ -208,7 +210,10 @@ def test_happy_path_promoted_report_written(good_state, capsys):
     # File under expected reports dir
     expected_prefix = os.path.join(
         good_state["repo"],
-        ".orchestrator", "runtime", "session-archive-reports", _SESSION_ID,
+        ".orchestrator",
+        "runtime",
+        "session-archive-reports",
+        _SESSION_ID,
     )
     assert abs_path.startswith(os.path.realpath(expected_prefix)), abs_path
 
@@ -216,6 +221,7 @@ def test_happy_path_promoted_report_written(good_state, capsys):
 # ---------------------------------------------------------------------------
 # Test 2: report YAML has all required V2-contract keys
 # ---------------------------------------------------------------------------
+
 
 def test_report_yaml_has_required_keys(good_state, capsys):
     cmd_session_archive_report(_args(_SESSION_ID))
@@ -240,6 +246,7 @@ def test_report_yaml_has_required_keys(good_state, capsys):
 # Test 3: sha256s match the on-disk YAML files at producer run time
 # ---------------------------------------------------------------------------
 
+
 def test_sha256_snapshots_match_on_disk_files(good_state, capsys):
     cmd_session_archive_report(_args(_SESSION_ID))
     abs_path = capsys.readouterr().out.strip()
@@ -257,6 +264,7 @@ def test_sha256_snapshots_match_on_disk_files(good_state, capsys):
 # Test 4: git.head_sha matches repo HEAD; clean repo -> worktree_dirty=False
 # ---------------------------------------------------------------------------
 
+
 def test_git_fields_match_repo(good_state, capsys):
     repo = good_state["repo"]
     cmd_session_archive_report(_args(_SESSION_ID))
@@ -273,6 +281,7 @@ def test_git_fields_match_repo(good_state, capsys):
 # ---------------------------------------------------------------------------
 # Test 5: dirty worktree -> worktree_dirty=True
 # ---------------------------------------------------------------------------
+
 
 def test_dirty_worktree_reflected(good_state, capsys):
     repo = good_state["repo"]
@@ -294,6 +303,7 @@ def test_dirty_worktree_reflected(good_state, capsys):
 # Test 6: non-promoted handoff (open status) -> audit_verdict='at-risk'
 # ---------------------------------------------------------------------------
 
+
 def test_open_handoff_produces_at_risk(repo, monkeypatch, capsys):
     _patch_storage(monkeypatch, repo)
     _write_state_files(repo, handoff_status="open", review_outcome="")
@@ -313,6 +323,7 @@ def test_open_handoff_produces_at_risk(repo, monkeypatch, capsys):
 # ---------------------------------------------------------------------------
 # Test 7: completed but review not approved -> audit_verdict='at-risk'
 # ---------------------------------------------------------------------------
+
 
 def test_completed_but_changes_requested_produces_at_risk(repo, monkeypatch, capsys):
     _patch_storage(monkeypatch, repo)
@@ -334,6 +345,7 @@ def test_completed_but_changes_requested_produces_at_risk(repo, monkeypatch, cap
 # Test 8: missing session YAML -> sys.exit(1) with stderr
 # ---------------------------------------------------------------------------
 
+
 def test_missing_session_yaml_exits_1(repo, monkeypatch, capsys):
     _patch_storage(monkeypatch, repo)
     monkeypatch.setattr(session_archive_report, "_repo_root", lambda: repo)
@@ -350,6 +362,7 @@ def test_missing_session_yaml_exits_1(repo, monkeypatch, capsys):
 # Test 9: unsafe slug session_id -> sys.exit(1) with stderr
 # ---------------------------------------------------------------------------
 
+
 def test_unsafe_slug_session_id_exits_1(repo, monkeypatch, capsys):
     _patch_storage(monkeypatch, repo)
     monkeypatch.setattr(session_archive_report, "_repo_root", lambda: repo)
@@ -364,6 +377,7 @@ def test_unsafe_slug_session_id_exits_1(repo, monkeypatch, capsys):
 # ---------------------------------------------------------------------------
 # Test 10: chained e2e — producer -> archive consumer -> archived
 # ---------------------------------------------------------------------------
+
 
 def test_chained_e2e_producer_then_archive(repo, monkeypatch, capsys):
     """archive-report output piped into session archive -> archived (exit 0)."""
@@ -413,14 +427,13 @@ def test_chained_e2e_producer_then_archive(repo, monkeypatch, capsys):
 
 
 def good_state_session_yaml_path(repo: str) -> str:
-    return os.path.join(
-        repo, ".orchestrator", "runtime", "sessions", f"{_SESSION_ID}.yaml"
-    )
+    return os.path.join(repo, ".orchestrator", "runtime", "sessions", f"{_SESSION_ID}.yaml")
 
 
 # ---------------------------------------------------------------------------
 # Test 11: collision suffix — same UTC-second produces <ts>-1.yaml
 # ---------------------------------------------------------------------------
+
 
 def test_collision_suffix_on_same_second(good_state, monkeypatch, capsys):
     """If same timestamp fires twice, second file gets -1 suffix."""
@@ -456,32 +469,38 @@ def test_collision_suffix_on_same_second(good_state, monkeypatch, capsys):
 # handoff. Producer must recognize that layout.
 # ---------------------------------------------------------------------------
 
+
 def test_top_level_review_block_produces_promoted(repo, monkeypatch, capsys):
     _patch_storage(monkeypatch, repo)
-    session_yaml = os.path.join(
-        repo, ".orchestrator", "runtime", "sessions", f"{_SESSION_ID}.yaml"
-    )
-    handoff_yaml = os.path.join(
-        repo, ".orchestrator", "handoffs", f"{_HANDOFF_ID}.yaml"
-    )
-    room_yaml = os.path.join(
-        repo, ".orchestrator", "rooms", _ROOM_ID, "state.yaml"
-    )
+    session_yaml = os.path.join(repo, ".orchestrator", "runtime", "sessions", f"{_SESSION_ID}.yaml")
+    handoff_yaml = os.path.join(repo, ".orchestrator", "handoffs", f"{_HANDOFF_ID}.yaml")
+    room_yaml = os.path.join(repo, ".orchestrator", "rooms", _ROOM_ID, "state.yaml")
     os.makedirs(os.path.dirname(room_yaml), exist_ok=True)
     with open(session_yaml, "w") as f:
-        yaml.dump({"session": {"id": _SESSION_ID, "handoff_id": _HANDOFF_ID,
-                               "room_id": _ROOM_ID, "status": "idle"}},
-                  f, sort_keys=False)
+        yaml.dump(
+            {
+                "session": {
+                    "id": _SESSION_ID,
+                    "handoff_id": _HANDOFF_ID,
+                    "room_id": _ROOM_ID,
+                    "status": "idle",
+                }
+            },
+            f,
+            sort_keys=False,
+        )
     # Top-level review block (canonical layout)
     with open(handoff_yaml, "w") as f:
         yaml.dump(
-            {"handoff": {"id": _HANDOFF_ID, "status": "completed"},
-             "review": {"outcome": "approved", "reviewed_by": "cto"}},
-            f, sort_keys=False,
+            {
+                "handoff": {"id": _HANDOFF_ID, "status": "completed"},
+                "review": {"outcome": "approved", "reviewed_by": "cto"},
+            },
+            f,
+            sort_keys=False,
         )
     with open(room_yaml, "w") as f:
-        yaml.dump({"room": {"id": _ROOM_ID, "status": "active"}},
-                  f, sort_keys=False)
+        yaml.dump({"room": {"id": _ROOM_ID, "status": "active"}}, f, sort_keys=False)
     _git(repo, "add", "-A")
     _git(repo, "commit", "-q", "-m", "state-yamls-canonical")
 
@@ -500,6 +519,7 @@ def test_top_level_review_block_produces_promoted(repo, monkeypatch, capsys):
 # pointing outside the repo (or anywhere) must be refused before write.
 # ---------------------------------------------------------------------------
 
+
 def test_symlink_in_parent_chain_before_session_dir_is_refused(repo, monkeypatch, capsys):
     """Regression: producer's safe_write_text base_dir is reports-root, not the
     session-specific subdir. A pre-existing symlink at <reports-root>/<sid>
@@ -514,9 +534,7 @@ def test_symlink_in_parent_chain_before_session_dir_is_refused(repo, monkeypatch
     # BEFORE the producer creates the session dir. The safe_write_text chain
     # walk from target_parent (=<sid>) up to base_dir (=<reports-root>) must
     # detect this symlink and refuse the write.
-    reports_root = os.path.join(
-        repo, ".orchestrator", "runtime", "session-archive-reports"
-    )
+    reports_root = os.path.join(repo, ".orchestrator", "runtime", "session-archive-reports")
     os.makedirs(reports_root, exist_ok=True)
     sid_path = os.path.join(reports_root, _SESSION_ID)
     # Symlink target is outside the repo entirely.
@@ -541,6 +559,7 @@ def test_symlink_in_parent_chain_before_session_dir_is_refused(repo, monkeypatch
 # at .orchestrator/runtime or .orchestrator/runtime/session-archive-reports.
 # ---------------------------------------------------------------------------
 
+
 def test_symlink_above_reports_root_is_refused(repo, monkeypatch, capsys, tmp_path):
     """Regression: symlink at .orchestrator/runtime/session-archive-reports
     (i.e. ABOVE the per-session subdir) must be refused. base_dir for
@@ -558,6 +577,7 @@ def test_symlink_above_reports_root_is_refused(repo, monkeypatch, capsys, tmp_pa
     # _make_repo creates reports_root as a real dir; remove it first so we
     # can plant the symlink in its place.
     import shutil
+
     if os.path.isdir(reports_root) and not os.path.islink(reports_root):
         shutil.rmtree(reports_root)
     outside_dir = str(tmp_path / "outside-escape")
@@ -579,6 +599,7 @@ def test_symlink_above_reports_root_is_refused(repo, monkeypatch, capsys, tmp_pa
 # preserved (simulates concurrent producer occupying the same timestamp path)
 # ---------------------------------------------------------------------------
 
+
 def test_atomic_reservation_does_not_overwrite_concurrent_producer_file(
     good_state, monkeypatch, capsys
 ):
@@ -589,8 +610,11 @@ def test_atomic_reservation_does_not_overwrite_concurrent_producer_file(
     monkeypatch.setattr(session_archive_report, "_utc_now_iso", lambda: _FIXED_TS)
 
     sid_dir = os.path.join(
-        good_state["repo"], ".orchestrator", "runtime",
-        "session-archive-reports", _SESSION_ID,
+        good_state["repo"],
+        ".orchestrator",
+        "runtime",
+        "session-archive-reports",
+        _SESSION_ID,
     )
     os.makedirs(sid_dir, exist_ok=True)
     pre_planted = os.path.join(sid_dir, f"{_FIXED_TS}.yaml")
@@ -619,15 +643,17 @@ def test_atomic_reservation_does_not_overwrite_concurrent_producer_file(
 # Test C: O_EXCL race — pre-planted file at both base and -1 path forces -2
 # ---------------------------------------------------------------------------
 
-def test_atomic_reservation_skips_multiple_existing_paths(
-    good_state, monkeypatch, capsys
-):
+
+def test_atomic_reservation_skips_multiple_existing_paths(good_state, monkeypatch, capsys):
     _FIXED_TS = "2026-04-26T09:00:00Z"
     monkeypatch.setattr(session_archive_report, "_utc_now_iso", lambda: _FIXED_TS)
 
     sid_dir = os.path.join(
-        good_state["repo"], ".orchestrator", "runtime",
-        "session-archive-reports", _SESSION_ID,
+        good_state["repo"],
+        ".orchestrator",
+        "runtime",
+        "session-archive-reports",
+        _SESSION_ID,
     )
     os.makedirs(sid_dir, exist_ok=True)
     p0 = os.path.join(sid_dir, f"{_FIXED_TS}.yaml")
@@ -650,6 +676,7 @@ def test_atomic_reservation_skips_multiple_existing_paths(
 # Finding 1: macOS /var -> /private/var or any above-repo symlink must NOT
 # cause false rejection.
 # ---------------------------------------------------------------------------
+
 
 def test_archive_report_succeeds_under_symlinked_ancestor(tmp_path, monkeypatch, capsys):
     """Finding 1: macOS /var -> /private/var or any above-repo symlink must NOT
@@ -688,6 +715,7 @@ def test_archive_report_succeeds_under_symlinked_ancestor(tmp_path, monkeypatch,
 # swapped to a symlink AFTER fd acquisition, content lands in the original
 # inode (not the symlink target).
 # ---------------------------------------------------------------------------
+
 
 def test_dirfd_write_is_immune_to_post_open_path_swap(tmp_path, monkeypatch):
     """Finding 2: TOCTOU regression. Open dirfd to a real session_dir, then
@@ -736,6 +764,7 @@ def test_dirfd_write_is_immune_to_post_open_path_swap(tmp_path, monkeypatch):
 # didn't regress.
 # ---------------------------------------------------------------------------
 
+
 def test_symlink_at_runtime_inside_orchestrator_is_refused(repo, monkeypatch, capsys, tmp_path):
     """Preserved invariant: a symlink AT or BELOW .orchestrator must be refused
     via O_NOFOLLOW. Pre-plant runtime/ -> outside, run producer, exit 1, no escape."""
@@ -749,6 +778,7 @@ def test_symlink_at_runtime_inside_orchestrator_is_refused(repo, monkeypatch, ca
     # Wipe pre-existing runtime dir from _patch_storage / _make_repo and replace with symlink
     if os.path.exists(runtime_dir) and not os.path.islink(runtime_dir):
         import shutil
+
         shutil.rmtree(runtime_dir)
     outside = str(tmp_path / "outside-runtime-escape")
     os.makedirs(outside, exist_ok=True)
@@ -768,6 +798,7 @@ def test_symlink_at_runtime_inside_orchestrator_is_refused(repo, monkeypatch, ca
 # O_NOFOLLOW — above-repo symlinks allowed), then openat('.orchestrator',
 # O_NOFOLLOW, dir_fd=repo_fd) to catch the symlink atomically.
 # ---------------------------------------------------------------------------
+
 
 def test_symlink_at_orchestrator_root_is_refused(tmp_path, monkeypatch, capsys):
     """Codex finding (post rework-4): .orchestrator itself being a symlink to
@@ -801,13 +832,30 @@ def test_symlink_at_orchestrator_root_is_refused(tmp_path, monkeypatch, capsys):
     os.makedirs(os.path.join(outside, "handoffs"), exist_ok=True)
     os.makedirs(os.path.join(outside, "runtime", "sessions"), exist_ok=True)
     with open(os.path.join(outside, "runtime", "sessions", f"{_SESSION_ID}.yaml"), "w") as f:
-        yaml.dump({"session": {"id": _SESSION_ID, "handoff_id": _HANDOFF_ID,
-                               "room_id": _ROOM_ID, "status": "idle"}},
-                  f, sort_keys=False)
+        yaml.dump(
+            {
+                "session": {
+                    "id": _SESSION_ID,
+                    "handoff_id": _HANDOFF_ID,
+                    "room_id": _ROOM_ID,
+                    "status": "idle",
+                }
+            },
+            f,
+            sort_keys=False,
+        )
     with open(os.path.join(outside, "handoffs", f"{_HANDOFF_ID}.yaml"), "w") as f:
-        yaml.dump({"handoff": {"id": _HANDOFF_ID, "status": "completed",
-                               "review": {"outcome": "approved"}}},
-                  f, sort_keys=False)
+        yaml.dump(
+            {
+                "handoff": {
+                    "id": _HANDOFF_ID,
+                    "status": "completed",
+                    "review": {"outcome": "approved"},
+                }
+            },
+            f,
+            sort_keys=False,
+        )
     with open(os.path.join(outside, "rooms", _ROOM_ID, "state.yaml"), "w") as f:
         yaml.dump({"room": {"id": _ROOM_ID, "status": "active"}}, f, sort_keys=False)
 

@@ -7,6 +7,7 @@ Covers:
 - Existing peer is not overwritten.
 - os.getcwd() is never used as fallback for worker cwd.
 """
+
 import os
 import shutil
 import sys
@@ -134,8 +135,11 @@ class TestEnsurePeerAutoCreate(PeerAutoRegisterTestBase):
 
     def test_existing_peer_with_matching_cwd_keeps_capabilities(self):
         existing = {
-            "id": "worker-1", "name": "Custom Worker", "type": "specialist",
-            "cwd": self.worker_cwd, "capabilities": ["python", "rust"],
+            "id": "worker-1",
+            "name": "Custom Worker",
+            "type": "specialist",
+            "cwd": self.worker_cwd,
+            "capabilities": ["python", "rust"],
         }
         storage.write_state(self.peer_registry, {"peers": [existing]})
         peer, err = dispatch._ensure_peer("worker-1", self._room_state(self.worker_cwd))
@@ -147,7 +151,9 @@ class TestEnsurePeerAutoCreate(PeerAutoRegisterTestBase):
         """Ensure _ensure_peer never uses os.getcwd() as fallback."""
         room_state = self._room_state(execution_cwd="")
 
-        with mock.patch("os.getcwd", side_effect=AssertionError("os.getcwd() should not be called")):
+        with mock.patch(
+            "os.getcwd", side_effect=AssertionError("os.getcwd() should not be called")
+        ):
             peer, err = dispatch._ensure_peer("worker-1", room_state)
 
         self.assertIsNone(peer)

@@ -4,6 +4,7 @@ All tests are hermetic: tmp dirs, no real tmux, real git only inside an
 isolated tmp git repo. The module under test is purely read-only — these
 tests verify that invariant explicitly via source grep + behavioral checks.
 """
+
 import hashlib
 import os
 import re
@@ -54,9 +55,7 @@ def _git(repo: str, *args, check: bool = True) -> subprocess.CompletedProcess:
         env=env,
     )
     if check and proc.returncode != 0:
-        raise RuntimeError(
-            f"git {' '.join(args)} failed: {proc.stderr.strip()}"
-        )
+        raise RuntimeError(f"git {' '.join(args)} failed: {proc.stderr.strip()}")
     return proc
 
 
@@ -97,13 +96,24 @@ def _make_repo(base: str) -> str:
 
 def _write_state_files(repo: str):
     session_yaml = os.path.join(
-        repo, ".orchestrator", "runtime", "sessions", f"{_SESSION_ID}.yaml",
+        repo,
+        ".orchestrator",
+        "runtime",
+        "sessions",
+        f"{_SESSION_ID}.yaml",
     )
     handoff_yaml = os.path.join(
-        repo, ".orchestrator", "handoffs", f"{_HANDOFF_ID}.yaml",
+        repo,
+        ".orchestrator",
+        "handoffs",
+        f"{_HANDOFF_ID}.yaml",
     )
     room_yaml = os.path.join(
-        repo, ".orchestrator", "rooms", _ROOM_ID, "state.yaml",
+        repo,
+        ".orchestrator",
+        "rooms",
+        _ROOM_ID,
+        "state.yaml",
     )
 
     with open(session_yaml, "w") as f:
@@ -149,9 +159,7 @@ def _build_report(
     room_sha_override: str | None = None,
 ) -> dict:
     head_proc = _git(repo, "rev-parse", "HEAD")
-    head_sha = (head_sha_override
-                if head_sha_override is not None
-                else head_proc.stdout.strip())
+    head_sha = head_sha_override if head_sha_override is not None else head_proc.stdout.strip()
 
     status_proc = _git(repo, "status", "--porcelain")
     if worktree_dirty_override is not None:
@@ -163,15 +171,19 @@ def _build_report(
         "session_id": session_id,
         "audit_verdict": audit_verdict,
         "snapshots": {
-            "session_yaml_sha256": (session_sha_override
-                                    if session_sha_override is not None
-                                    else _sha256_file(session_yaml)),
-            "handoff_yaml_sha256": (handoff_sha_override
-                                    if handoff_sha_override is not None
-                                    else _sha256_file(handoff_yaml)),
-            "room_yaml_sha256": (room_sha_override
-                                 if room_sha_override is not None
-                                 else _sha256_file(room_yaml)),
+            "session_yaml_sha256": (
+                session_sha_override
+                if session_sha_override is not None
+                else _sha256_file(session_yaml)
+            ),
+            "handoff_yaml_sha256": (
+                handoff_sha_override
+                if handoff_sha_override is not None
+                else _sha256_file(handoff_yaml)
+            ),
+            "room_yaml_sha256": (
+                room_sha_override if room_sha_override is not None else _sha256_file(room_yaml)
+            ),
         },
         "git": {
             "head_sha": head_sha,
@@ -224,11 +236,14 @@ def good_state(repo):
 # Step 1 — relative report_path -> parse_error
 # ---------------------------------------------------------------------------
 
+
 def test_relative_report_path_returns_parse_error(good_state):
     relative = os.path.relpath(good_state["report_path"])
     assert not os.path.isabs(relative)
     ctx, result, msg = sav.validate_archive_request(
-        _SESSION_ID, relative, good_state["repo"],
+        _SESSION_ID,
+        relative,
+        good_state["repo"],
     )
     assert ctx is None
     assert result == sav.RESULT_PARSE_ERROR
@@ -237,7 +252,9 @@ def test_relative_report_path_returns_parse_error(good_state):
 
 def test_empty_report_path_returns_parse_error(good_state):
     ctx, result, _ = sav.validate_archive_request(
-        _SESSION_ID, "", good_state["repo"],
+        _SESSION_ID,
+        "",
+        good_state["repo"],
     )
     assert ctx is None
     assert result == sav.RESULT_PARSE_ERROR
@@ -247,12 +264,15 @@ def test_empty_report_path_returns_parse_error(good_state):
 # Step 2 — repo containment + symlink escape -> unsafe_to_archive
 # ---------------------------------------------------------------------------
 
+
 def test_report_outside_repo_returns_unsafe_to_archive(good_state, tmp_path):
     outside = tmp_path / "outside-report.yaml"
     with open(outside, "w") as f:
         yaml.dump(good_state["report"], f)
     ctx, result, msg = sav.validate_archive_request(
-        _SESSION_ID, str(outside), good_state["repo"],
+        _SESSION_ID,
+        str(outside),
+        good_state["repo"],
     )
     assert ctx is None
     assert result == sav.RESULT_UNSAFE_TO_ARCHIVE
@@ -260,7 +280,8 @@ def test_report_outside_repo_returns_unsafe_to_archive(good_state, tmp_path):
 
 
 def test_symlink_escape_outside_repo_returns_unsafe_to_archive(
-    good_state, tmp_path,
+    good_state,
+    tmp_path,
 ):
     """Cited symlink-escape test (REQUIRED by reporting contract)."""
     secret = tmp_path / "outside-secret.yaml"
@@ -271,7 +292,9 @@ def test_symlink_escape_outside_repo_returns_unsafe_to_archive(
     os.symlink(str(secret), link)
 
     ctx, result, msg = sav.validate_archive_request(
-        _SESSION_ID, link, good_state["repo"],
+        _SESSION_ID,
+        link,
+        good_state["repo"],
     )
     assert ctx is None
     assert result == sav.RESULT_UNSAFE_TO_ARCHIVE
@@ -282,9 +305,12 @@ def test_symlink_escape_outside_repo_returns_unsafe_to_archive(
 # Step 3 — session_id arg vs report.session_id -> report_mismatch
 # ---------------------------------------------------------------------------
 
+
 def test_session_id_mismatch_returns_report_mismatch(good_state):
     ctx, result, _ = sav.validate_archive_request(
-        "session-bar-9", good_state["report_path"], good_state["repo"],
+        "session-bar-9",
+        good_state["report_path"],
+        good_state["repo"],
     )
     assert ctx is None
     assert result == sav.RESULT_REPORT_MISMATCH
@@ -293,6 +319,7 @@ def test_session_id_mismatch_returns_report_mismatch(good_state):
 # ---------------------------------------------------------------------------
 # Step 4 — unsafe slug refs -> parse_error
 # ---------------------------------------------------------------------------
+
 
 def test_unsafe_session_id_slug_returns_parse_error(good_state):
     """session_id with path traversal must be rejected as parse_error.
@@ -306,7 +333,9 @@ def test_unsafe_session_id_slug_returns_parse_error(good_state):
     bad_report_path = _write_report(good_state["repo"], "bad-slug.yaml", bad_report)
 
     ctx, result, _ = sav.validate_archive_request(
-        bad_session_id, bad_report_path, good_state["repo"],
+        bad_session_id,
+        bad_report_path,
+        good_state["repo"],
     )
     assert ctx is None
     assert result == sav.RESULT_PARSE_ERROR
@@ -336,7 +365,9 @@ def test_unsafe_handoff_id_slug_returns_parse_error(good_state):
     report_path = _write_report(good_state["repo"], "bad-handoff.yaml", report)
 
     ctx, result, _ = sav.validate_archive_request(
-        _SESSION_ID, report_path, good_state["repo"],
+        _SESSION_ID,
+        report_path,
+        good_state["repo"],
     )
     assert ctx is None
     assert result == sav.RESULT_PARSE_ERROR
@@ -346,13 +377,16 @@ def test_unsafe_handoff_id_slug_returns_parse_error(good_state):
 # Step 5 — audit_verdict gate -> unsafe_to_archive
 # ---------------------------------------------------------------------------
 
+
 @pytest.mark.parametrize("verdict", ["at-risk", "unbound", "parse-error"])
 def test_non_promoted_audit_verdict_returns_unsafe_to_archive(good_state, verdict):
     bad_report = dict(good_state["report"])
     bad_report["audit_verdict"] = verdict
     path = _write_report(good_state["repo"], f"bad-verdict-{verdict}.yaml", bad_report)
     ctx, result, _ = sav.validate_archive_request(
-        _SESSION_ID, path, good_state["repo"],
+        _SESSION_ID,
+        path,
+        good_state["repo"],
     )
     assert ctx is None
     assert result == sav.RESULT_UNSAFE_TO_ARCHIVE
@@ -361,6 +395,7 @@ def test_non_promoted_audit_verdict_returns_unsafe_to_archive(good_state, verdic
 # ---------------------------------------------------------------------------
 # Step 6 — already archived
 # ---------------------------------------------------------------------------
+
 
 def test_already_archived_session_returns_already_archived(good_state):
     # Stamp the session YAML with archive.status='archived' and rebuild report.
@@ -385,7 +420,9 @@ def test_already_archived_session_returns_already_archived(good_state):
     )
     path = _write_report(good_state["repo"], "already-archived.yaml", report)
     ctx, result, _ = sav.validate_archive_request(
-        _SESSION_ID, path, good_state["repo"],
+        _SESSION_ID,
+        path,
+        good_state["repo"],
     )
     assert ctx is None
     assert result == sav.RESULT_ALREADY_ARCHIVED
@@ -395,12 +432,15 @@ def test_already_archived_session_returns_already_archived(good_state):
 # Step 7 — yaml hash drift -> stale_report
 # ---------------------------------------------------------------------------
 
+
 def test_session_yaml_hash_drift_returns_stale_report(good_state):
     # Mutate session yaml after the report was built.
     with open(good_state["session_yaml"], "a") as f:
         f.write("# drift\n")
     ctx, result, _ = sav.validate_archive_request(
-        _SESSION_ID, good_state["report_path"], good_state["repo"],
+        _SESSION_ID,
+        good_state["report_path"],
+        good_state["repo"],
     )
     assert ctx is None
     assert result == sav.RESULT_STALE_REPORT
@@ -410,7 +450,9 @@ def test_handoff_yaml_hash_drift_returns_stale_report(good_state):
     with open(good_state["handoff_yaml"], "a") as f:
         f.write("# drift\n")
     ctx, result, _ = sav.validate_archive_request(
-        _SESSION_ID, good_state["report_path"], good_state["repo"],
+        _SESSION_ID,
+        good_state["report_path"],
+        good_state["repo"],
     )
     assert ctx is None
     assert result == sav.RESULT_STALE_REPORT
@@ -420,7 +462,9 @@ def test_room_yaml_hash_drift_returns_stale_report(good_state):
     with open(good_state["room_yaml"], "a") as f:
         f.write("# drift\n")
     ctx, result, _ = sav.validate_archive_request(
-        _SESSION_ID, good_state["report_path"], good_state["repo"],
+        _SESSION_ID,
+        good_state["report_path"],
+        good_state["repo"],
     )
     assert ctx is None
     assert result == sav.RESULT_STALE_REPORT
@@ -430,6 +474,7 @@ def test_room_yaml_hash_drift_returns_stale_report(good_state):
 # Step 8 — git drift -> stale_report
 # ---------------------------------------------------------------------------
 
+
 def test_git_head_drift_returns_stale_report(good_state):
     # Add a new commit so HEAD moves after the report was built.
     extra = os.path.join(good_state["repo"], "extra.txt")
@@ -438,7 +483,9 @@ def test_git_head_drift_returns_stale_report(good_state):
     _git(good_state["repo"], "add", "extra.txt")
     _git(good_state["repo"], "commit", "-q", "-m", "post-report")
     ctx, result, _ = sav.validate_archive_request(
-        _SESSION_ID, good_state["report_path"], good_state["repo"],
+        _SESSION_ID,
+        good_state["report_path"],
+        good_state["repo"],
     )
     assert ctx is None
     assert result == sav.RESULT_STALE_REPORT
@@ -450,7 +497,9 @@ def test_git_worktree_dirty_drift_returns_stale_report(good_state):
     with open(extra, "w") as f:
         f.write("dirty\n")
     ctx, result, _ = sav.validate_archive_request(
-        _SESSION_ID, good_state["report_path"], good_state["repo"],
+        _SESSION_ID,
+        good_state["report_path"],
+        good_state["repo"],
     )
     assert ctx is None
     assert result == sav.RESULT_STALE_REPORT
@@ -460,14 +509,21 @@ def test_git_worktree_dirty_drift_returns_stale_report(good_state):
 # Parse-error edges
 # ---------------------------------------------------------------------------
 
+
 def test_malformed_yaml_report_returns_parse_error(good_state):
     bad_path = os.path.join(
-        good_state["repo"], ".orchestrator", "runtime", "gc-audits", "broken.yaml",
+        good_state["repo"],
+        ".orchestrator",
+        "runtime",
+        "gc-audits",
+        "broken.yaml",
     )
     with open(bad_path, "w") as f:
         f.write("not: a: valid: yaml: : :\n  -\n  -\n :\n")
     ctx, result, msg = sav.validate_archive_request(
-        _SESSION_ID, bad_path, good_state["repo"],
+        _SESSION_ID,
+        bad_path,
+        good_state["repo"],
     )
     assert ctx is None
     assert result == sav.RESULT_PARSE_ERROR
@@ -478,7 +534,9 @@ def test_missing_required_key_returns_parse_error(good_state):
     del bad["audit_verdict"]
     path = _write_report(good_state["repo"], "missing-key.yaml", bad)
     ctx, result, msg = sav.validate_archive_request(
-        _SESSION_ID, path, good_state["repo"],
+        _SESSION_ID,
+        path,
+        good_state["repo"],
     )
     assert ctx is None
     assert result == sav.RESULT_PARSE_ERROR
@@ -490,7 +548,9 @@ def test_missing_snapshots_block_returns_parse_error(good_state):
     bad.pop("snapshots", None)
     path = _write_report(good_state["repo"], "missing-snapshots.yaml", bad)
     ctx, result, _ = sav.validate_archive_request(
-        _SESSION_ID, path, good_state["repo"],
+        _SESSION_ID,
+        path,
+        good_state["repo"],
     )
     assert ctx is None
     assert result == sav.RESULT_PARSE_ERROR
@@ -501,7 +561,9 @@ def test_missing_git_block_returns_parse_error(good_state):
     bad.pop("git", None)
     path = _write_report(good_state["repo"], "missing-git.yaml", bad)
     ctx, result, _ = sav.validate_archive_request(
-        _SESSION_ID, path, good_state["repo"],
+        _SESSION_ID,
+        path,
+        good_state["repo"],
     )
     assert ctx is None
     assert result == sav.RESULT_PARSE_ERROR
@@ -511,16 +573,27 @@ def test_missing_git_block_returns_parse_error(good_state):
 # Success path
 # ---------------------------------------------------------------------------
 
+
 def test_fresh_promoted_report_returns_archived(good_state):
     ctx, result, msg = sav.validate_archive_request(
-        _SESSION_ID, good_state["report_path"], good_state["repo"],
+        _SESSION_ID,
+        good_state["report_path"],
+        good_state["repo"],
     )
     assert result == sav.RESULT_ARCHIVED
     assert msg is None
     assert isinstance(ctx, dict)
     expected_keys = {
-        "report", "report_path", "session_id", "handoff_id", "room_id",
-        "session_state", "handoff_state", "room_state", "snapshots", "git",
+        "report",
+        "report_path",
+        "session_id",
+        "handoff_id",
+        "room_id",
+        "session_state",
+        "handoff_state",
+        "room_state",
+        "snapshots",
+        "git",
     }
     assert expected_keys.issubset(ctx.keys())
     assert ctx["session_id"] == _SESSION_ID
@@ -540,21 +613,25 @@ def test_fresh_promoted_report_returns_archived(good_state):
 # Result-enum coverage
 # ---------------------------------------------------------------------------
 
+
 def test_result_enum_lock():
     # The locked enum is immutable across V2.
-    assert sav.VALID_RESULTS == frozenset({
-        "archived",
-        "stale_report",
-        "unsafe_to_archive",
-        "report_mismatch",
-        "parse_error",
-        "already_archived",
-    })
+    assert sav.VALID_RESULTS == frozenset(
+        {
+            "archived",
+            "stale_report",
+            "unsafe_to_archive",
+            "report_mismatch",
+            "parse_error",
+            "already_archived",
+        }
+    )
 
 
 # ---------------------------------------------------------------------------
 # Source-grep invariants
 # ---------------------------------------------------------------------------
+
 
 def _module_code_only(src: str) -> str:
     """Return module source with comments stripped via tokenize.
@@ -567,6 +644,7 @@ def _module_code_only(src: str) -> str:
     """
     import io
     import tokenize
+
     out = []
     g = tokenize.generate_tokens(io.StringIO(src).readline)
     for tok in g:
@@ -585,6 +663,7 @@ def _module_executable_text(src: str) -> str:
     """
     import io
     import tokenize
+
     out = []
     g = tokenize.generate_tokens(io.StringIO(src).readline)
     for tok in g:
@@ -617,17 +696,11 @@ def test_module_source_has_no_disallowed_io_calls():
         r"\bsubprocess\.check_output\b",
     ]
     for pat in forbidden_in_code:
-        assert not re.search(pat, code), (
-            f"forbidden pattern matched in executable code: {pat!r}"
-        )
+        assert not re.search(pat, code), f"forbidden pattern matched in executable code: {pat!r}"
 
     # String-literal scan: any open(...) with a write/append/exclusive mode.
-    write_open_re = re.compile(
-        r'open\s*\([^)]*?["\']([rwabx+t]*[wax+][rwabx+t]*)["\']'
-    )
-    assert not write_open_re.search(src), (
-        "module appears to call open() with a write-mode literal"
-    )
+    write_open_re = re.compile(r'open\s*\([^)]*?["\']([rwabx+t]*[wax+][rwabx+t]*)["\']')
+    assert not write_open_re.search(src), "module appears to call open() with a write-mode literal"
 
     # Disallowed git verbs anywhere (string literals included).
     for verb in ("commit", "push", "fetch"):
@@ -647,10 +720,7 @@ def test_module_only_uses_allowed_git_subcommands():
     # An argv list always contains a `"-C"` token or a verb adjacent to "git".
     # Restrict to lines that look like argv elements (start with leading
     # whitespace + bracket or comma-leading element).
-    argv_lines = [
-        ln for ln in src.splitlines()
-        if re.search(r'\[\s*["\']git["\']', ln)
-    ]
+    argv_lines = [ln for ln in src.splitlines() if re.search(r'\[\s*["\']git["\']', ln)]
     assert len(argv_lines) == 2, argv_lines
     assert any("rev-parse" in ln for ln in argv_lines) or any(
         "rev-parse" in nxt

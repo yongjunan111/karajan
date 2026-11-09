@@ -4,6 +4,7 @@ Pure file IO and dict serialization. Touches session YAML only — never room or
 handoff YAML. No external process invocation, no network, no derived-artifact
 mutation outside the locked archive path.
 """
+
 import os
 from datetime import datetime, timezone
 from typing import Any, Dict, Optional, Tuple
@@ -78,8 +79,17 @@ def _enrich_validated_context(ctx: Dict) -> Dict:
     if result.get("session_summary") is None:
         sess = session_state.get("session") or {} if isinstance(session_state, dict) else {}
         if sess and isinstance(sess, dict):
-            keys = ("id", "peer_id", "status", "mode", "room_id", "handoff_id",
-                    "last_active_at", "lease_until", "dirty")
+            keys = (
+                "id",
+                "peer_id",
+                "status",
+                "mode",
+                "room_id",
+                "handoff_id",
+                "last_active_at",
+                "lease_until",
+                "dirty",
+            )
             result["session_summary"] = {k: sess[k] for k in keys if k in sess}
         else:
             result["session_summary"] = {}
@@ -114,7 +124,9 @@ def _enrich_validated_context(ctx: Dict) -> Dict:
     # --- completion_state ---
     if result.get("completion_state") is None:
         handoff = handoff_state.get("handoff") or {} if isinstance(handoff_state, dict) else {}
-        resolution = handoff_state.get("resolution") or {} if isinstance(handoff_state, dict) else {}
+        resolution = (
+            handoff_state.get("resolution") or {} if isinstance(handoff_state, dict) else {}
+        )
         status = handoff.get("status") if isinstance(handoff, dict) else None
         if status == "completed" and isinstance(resolution, dict):
             result["completion_state"] = {
@@ -158,7 +170,9 @@ def _enrich_validated_context(ctx: Dict) -> Dict:
 
     # --- worker_evidence ---
     if result.get("worker_evidence") is None:
-        resolution = handoff_state.get("resolution") or {} if isinstance(handoff_state, dict) else {}
+        resolution = (
+            handoff_state.get("resolution") or {} if isinstance(handoff_state, dict) else {}
+        )
         evidence = resolution.get("verification") if isinstance(resolution, dict) else None
         result["worker_evidence"] = list(evidence) if isinstance(evidence, list) else []
 
@@ -166,9 +180,7 @@ def _enrich_validated_context(ctx: Dict) -> Dict:
     if result.get("git_info") is None:
         if git and isinstance(git, dict):
             result["git_info"] = {
-                k: git[k]
-                for k in ("cwd", "head_sha", "worktree_dirty")
-                if k in git
+                k: git[k] for k in ("cwd", "head_sha", "worktree_dirty") if k in git
             }
         else:
             result["git_info"] = {}
@@ -176,7 +188,9 @@ def _enrich_validated_context(ctx: Dict) -> Dict:
     # --- next_action ---
     if result.get("next_action") is None:
         lifecycle = room_state.get("lifecycle") or {} if isinstance(room_state, dict) else {}
-        result["next_action"] = lifecycle.get("next_action", "") if isinstance(lifecycle, dict) else ""
+        result["next_action"] = (
+            lifecycle.get("next_action", "") if isinstance(lifecycle, dict) else ""
+        )
 
     # --- wiki_candidates ---
     if result.get("wiki_candidates") is None:
@@ -191,17 +205,15 @@ def _enrich_validated_context(ctx: Dict) -> Dict:
 
     # --- gc_audit_or_idle_snapshot_refs ---
     if result.get("gc_audit_or_idle_snapshot_refs") is None:
-        result["gc_audit_or_idle_snapshot_refs"] = (
-            [report_path] if report_path else []
-        )
+        result["gc_audit_or_idle_snapshot_refs"] = [report_path] if report_path else []
 
     # --- completion_note ---
     if result.get("completion_note") is None:
-        resolution = handoff_state.get("resolution") or {} if isinstance(handoff_state, dict) else {}
+        resolution = (
+            handoff_state.get("resolution") or {} if isinstance(handoff_state, dict) else {}
+        )
         result["completion_note"] = (
-            resolution.get("completion_note", "")
-            if isinstance(resolution, dict)
-            else ""
+            resolution.get("completion_note", "") if isinstance(resolution, dict) else ""
         )
 
     return result
@@ -286,9 +298,7 @@ def _render_bundle_md(session_id: str, archived_at: str, payload: Dict) -> str:
     return "\n".join(lines) + "\n"
 
 
-def write_archive_bundle(
-    validated_context: Dict, repo_root: str
-) -> Tuple[str, str]:
+def write_archive_bundle(validated_context: Dict, repo_root: str) -> Tuple[str, str]:
     """Write archive bundle YAML+MD pair under the locked archive path.
 
     Both files share the same basename (UTC ISO timestamp, second precision).
@@ -386,6 +396,7 @@ def stamp_session_archive_marker(
     }
 
     storage.safe_write_text(
-        state_root, sess_path,
+        state_root,
+        sess_path,
         yaml.safe_dump(state, default_flow_style=False, allow_unicode=True, sort_keys=False),
     )

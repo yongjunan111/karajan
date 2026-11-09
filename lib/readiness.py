@@ -1,4 +1,5 @@
 """Room readiness assessment — derived read-only packet."""
+
 import os
 import sys
 
@@ -70,36 +71,63 @@ def cmd_room_readiness(args):
 
     # Decision logic
     recommendation, reasons = _compute_recommendation(
-        status_counts, review_counts, unreworked_changes,
-        problem_statement, chosen_direction, open_questions,
-        implementation_unknowns, blocker_summary, blocked_by,
+        status_counts,
+        review_counts,
+        unreworked_changes,
+        problem_statement,
+        chosen_direction,
+        open_questions,
+        implementation_unknowns,
+        blocker_summary,
+        blocked_by,
         parse_errors,
     )
 
     # Render
     output = _render_readiness(
-        room_id, phase, next_action, goal,
-        problem_statement, chosen_direction, confirmed_facts,
-        implementation_unknowns, options_considered, decisions_made,
-        constraints, acceptance_criteria,
-        open_questions, blocker_summary, blocked_by,
-        status_counts, review_counts,
-        parse_errors, recommendation, reasons,
+        room_id,
+        phase,
+        next_action,
+        goal,
+        problem_statement,
+        chosen_direction,
+        confirmed_facts,
+        implementation_unknowns,
+        options_considered,
+        decisions_made,
+        constraints,
+        acceptance_criteria,
+        open_questions,
+        blocker_summary,
+        blocked_by,
+        status_counts,
+        review_counts,
+        parse_errors,
+        recommendation,
+        reasons,
     )
     print(output)
 
 
 def _compute_recommendation(
-    status_counts, review_counts, unreworked_changes,
-    problem_statement, chosen_direction, open_questions,
-    implementation_unknowns, blocker_summary, blocked_by,
+    status_counts,
+    review_counts,
+    unreworked_changes,
+    problem_statement,
+    chosen_direction,
+    open_questions,
+    implementation_unknowns,
+    blocker_summary,
+    blocked_by,
     parse_errors,
 ):
     reasons = []
 
     # Parse errors → conservative
     if parse_errors:
-        reasons.append(f"{len(parse_errors)} handoff file(s) could not be parsed — readiness assessment may be incomplete")
+        reasons.append(
+            f"{len(parse_errors)} handoff file(s) could not be parsed — readiness assessment may be incomplete"
+        )
 
     # Blocked handoff or room blocker
     if status_counts["blocked"] > 0 or blocker_summary or blocked_by:
@@ -124,7 +152,9 @@ def _compute_recommendation(
 
     # Unreworked changes_requested
     if unreworked_changes:
-        reasons.append(f"{len(unreworked_changes)} changes_requested handoff(s) without rework: {', '.join(unreworked_changes)}")
+        reasons.append(
+            f"{len(unreworked_changes)} changes_requested handoff(s) without rework: {', '.join(unreworked_changes)}"
+        )
         return "create_rework_handoff", reasons
 
     # Discovery gaps
@@ -142,14 +172,18 @@ def _compute_recommendation(
         return "clarify_in_room", reasons
 
     if has_direction and has_unknowns and len(implementation_unknowns) >= 3:
-        reasons.append(f"Chosen direction exists but {len(implementation_unknowns)} implementation unknowns remain — consider discovery work first")
+        reasons.append(
+            f"Chosen direction exists but {len(implementation_unknowns)} implementation unknowns remain — consider discovery work first"
+        )
         return "create_discovery_handoff", reasons
 
     # Implementation-ready check (conservative)
     if has_problem and has_direction and not has_open_questions:
         reasons.append("Problem defined, direction chosen, no open questions, no active handoffs")
         if has_unknowns:
-            reasons.append(f"Note: {len(implementation_unknowns)} implementation unknown(s) remain — reviewer should assess risk")
+            reasons.append(
+                f"Note: {len(implementation_unknowns)} implementation unknown(s) remain — reviewer should assess risk"
+            )
         return "create_implementation_handoff", reasons
 
     if has_problem and has_direction:
@@ -168,13 +202,26 @@ def _compute_recommendation(
 
 
 def _render_readiness(
-    room_id, phase, next_action, goal,
-    problem_statement, chosen_direction, confirmed_facts,
-    implementation_unknowns, options_considered, decisions_made,
-    constraints, acceptance_criteria,
-    open_questions, blocker_summary, blocked_by,
-    status_counts, review_counts,
-    parse_errors, recommendation, reasons,
+    room_id,
+    phase,
+    next_action,
+    goal,
+    problem_statement,
+    chosen_direction,
+    confirmed_facts,
+    implementation_unknowns,
+    options_considered,
+    decisions_made,
+    constraints,
+    acceptance_criteria,
+    open_questions,
+    blocker_summary,
+    blocked_by,
+    status_counts,
+    review_counts,
+    parse_errors,
+    recommendation,
+    reasons,
 ):
     def _present(val):
         return "present" if val and val.strip() else "missing"
@@ -216,23 +263,29 @@ def _render_readiness(
 
     if parse_errors:
         lines.append("")
-        lines.append(f"**WARNING:** {len(parse_errors)} handoff file(s) could not be parsed: {', '.join(parse_errors)}")
+        lines.append(
+            f"**WARNING:** {len(parse_errors)} handoff file(s) could not be parsed: {', '.join(parse_errors)}"
+        )
         lines.append("Readiness assessment may be incomplete.")
 
-    lines.extend([
-        "",
-        "## Recommended Next Action",
-        f"**{recommendation}**",
-        "",
-        "### Why",
-    ])
+    lines.extend(
+        [
+            "",
+            "## Recommended Next Action",
+            f"**{recommendation}**",
+            "",
+            "### Why",
+        ]
+    )
     for r in reasons:
         lines.append(f"- {r}")
 
-    lines.extend([
-        "",
-        "---",
-        "*This is a derived read-only assessment. No state has been modified. The operator should validate the recommendation before acting.*",
-    ])
+    lines.extend(
+        [
+            "",
+            "---",
+            "*This is a derived read-only assessment. No state has been modified. The operator should validate the recommendation before acting.*",
+        ]
+    )
 
     return "\n".join(lines)

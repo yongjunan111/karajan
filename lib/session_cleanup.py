@@ -18,6 +18,7 @@ V1 invariants (locked by handoff `orch-session-cleanup-policy-v1`):
 - The report is informational, not authoritative state. CLI wiring is a V1.5
   follow-up; in V1 the report is callable from Python only.
 """
+
 from __future__ import annotations
 
 import os
@@ -42,27 +43,31 @@ AWAITING_REVIEW_EVIDENCE = "awaiting_review_evidence"
 LEFTOVER_AFTER_COMPLETE = "leftover_after_complete"
 PARSE_ERROR = "parse_error"
 
-RECOMMENDATION_TOKENS = frozenset({
-    NEEDS_WORKER_COMPLETE,
-    NEEDS_CTO_REVIEW,
-    NEEDS_SESSION_CHECKPOINT,
-    AWAITING_REVIEW_EVIDENCE,
-    LEFTOVER_AFTER_COMPLETE,
-    PARSE_ERROR,
-})
+RECOMMENDATION_TOKENS = frozenset(
+    {
+        NEEDS_WORKER_COMPLETE,
+        NEEDS_CTO_REVIEW,
+        NEEDS_SESSION_CHECKPOINT,
+        AWAITING_REVIEW_EVIDENCE,
+        LEFTOVER_AFTER_COMPLETE,
+        PARSE_ERROR,
+    }
+)
 
 # Forbidden tokens — a defensive grep target. None of these may appear in the
 # rendered markdown. They are recorded here as a regression magnet for future
 # refactors that might be tempted to re-introduce kill-implying language.
-FORBIDDEN_TOKENS = frozenset({
-    "auto_kill",
-    "safe_to_kill",
-    "archive_ready",
-    "can_archive",
-    "green_light",
-    "ready_for_archive",
-    "auto_archive_eligible",
-})
+FORBIDDEN_TOKENS = frozenset(
+    {
+        "auto_kill",
+        "safe_to_kill",
+        "archive_ready",
+        "can_archive",
+        "green_light",
+        "ready_for_archive",
+        "auto_archive_eligible",
+    }
+)
 
 # Invariants we surface inside the report so operators reading the markdown
 # know what V1 promises and what it explicitly does not do.
@@ -78,6 +83,7 @@ _INVARIANTS_ACKNOWLEDGED = (
 # ---------------------------------------------------------------------------
 # Time helpers
 # ---------------------------------------------------------------------------
+
 
 def _parse_iso_timestamp(raw):
     """Parse a YAML timestamp value into an aware UTC datetime.
@@ -131,6 +137,7 @@ def _compute_idle_minutes(session_dict, now_utc):
 # Checkpoint presence (read-only filesystem listing)
 # ---------------------------------------------------------------------------
 
+
 def _has_checkpoint(session_id):
     """Return whether a readable checkpoint has exact session identity."""
     from .checkpoint_index import latest_checkpoint
@@ -143,8 +150,15 @@ def _has_checkpoint(session_id):
 # Recommendation routing
 # ---------------------------------------------------------------------------
 
-def _classify(session_dict, related_handoff_status, related_review_state,
-              idle_minutes, threshold_minutes, has_checkpoint):
+
+def _classify(
+    session_dict,
+    related_handoff_status,
+    related_review_state,
+    idle_minutes,
+    threshold_minutes,
+    has_checkpoint,
+):
     """Pick a single recommendation token per the locked routing rules.
 
     Order matters. Review-pending / changes-requested are checked before any
@@ -214,8 +228,8 @@ def _parse_error_candidate(session_id, note):
 # Public API
 # ---------------------------------------------------------------------------
 
-def build_cleanup_report(rooms_filter: Optional[List[str]] = None,
-                         idle_minutes: int = 60) -> Dict:
+
+def build_cleanup_report(rooms_filter: Optional[List[str]] = None, idle_minutes: int = 60) -> Dict:
     """Build the V1 session cleanup report (pure compute, no writes).
 
     Args:
@@ -265,10 +279,12 @@ def build_cleanup_report(rooms_filter: Optional[List[str]] = None,
             if not isinstance(s, dict):
                 raise ValueError("missing 'session' section")
         except Exception as e:  # pragma: no cover - exception text varies
-            candidates.append(_parse_error_candidate(
-                session_id_from_name,
-                f"session YAML failed to parse: {e}",
-            ))
+            candidates.append(
+                _parse_error_candidate(
+                    session_id_from_name,
+                    f"session YAML failed to parse: {e}",
+                )
+            )
             continue
 
         room_id = s.get("room_id")
@@ -281,18 +297,20 @@ def build_cleanup_report(rooms_filter: Optional[List[str]] = None,
         # Reject path-traversal payloads in handoff_id BEFORE constructing any
         # filesystem path. Mirrors the gc-audit / idle-snapshot invariant.
         if raw_handoff_id is not None and not is_slug_safe(raw_handoff_id):
-            candidates.append({
-                "session_id": session_id,
-                "peer_id": s.get("peer_id"),
-                "status": s.get("status"),
-                "room_id": room_id,
-                "handoff_id": None,
-                "idle_minutes": None,
-                "related_handoff_status": None,
-                "related_review_state": None,
-                "recommendation_token": PARSE_ERROR,
-                "note": "handoff_id ref is not slug-safe; binding dropped",
-            })
+            candidates.append(
+                {
+                    "session_id": session_id,
+                    "peer_id": s.get("peer_id"),
+                    "status": s.get("status"),
+                    "room_id": room_id,
+                    "handoff_id": None,
+                    "idle_minutes": None,
+                    "related_handoff_status": None,
+                    "related_review_state": None,
+                    "recommendation_token": PARSE_ERROR,
+                    "note": "handoff_id ref is not slug-safe; binding dropped",
+                }
+            )
             continue
 
         handoff_id = raw_handoff_id
@@ -318,25 +336,29 @@ def build_cleanup_report(rooms_filter: Optional[List[str]] = None,
         has_cp = _has_checkpoint(session_id)
 
         token = _classify(
-            s, related_handoff_status, related_review_state,
-            idle_min, threshold_minutes, has_cp,
+            s,
+            related_handoff_status,
+            related_review_state,
+            idle_min,
+            threshold_minutes,
+            has_cp,
         )
         if token is None:
             continue
 
-        candidates.append({
-            "session_id": session_id,
-            "peer_id": s.get("peer_id"),
-            "status": s.get("status"),
-            "room_id": room_id,
-            "handoff_id": handoff_id,
-            "idle_minutes": (
-                round(idle_min, 2) if idle_min is not None else None
-            ),
-            "related_handoff_status": related_handoff_status,
-            "related_review_state": related_review_state,
-            "recommendation_token": token,
-        })
+        candidates.append(
+            {
+                "session_id": session_id,
+                "peer_id": s.get("peer_id"),
+                "status": s.get("status"),
+                "room_id": room_id,
+                "handoff_id": handoff_id,
+                "idle_minutes": (round(idle_min, 2) if idle_min is not None else None),
+                "related_handoff_status": related_handoff_status,
+                "related_review_state": related_review_state,
+                "recommendation_token": token,
+            }
+        )
 
     return {
         "generated_at": now_utc.strftime("%Y-%m-%dT%H:%M:%SZ"),
@@ -349,6 +371,7 @@ def build_cleanup_report(rooms_filter: Optional[List[str]] = None,
 # ---------------------------------------------------------------------------
 # Markdown rendering
 # ---------------------------------------------------------------------------
+
 
 def _fmt(value):
     if value is None or value == "":
@@ -410,14 +433,8 @@ def render_markdown(report: Dict) -> str:
                 lines.append("- **Idle minutes:** (unknown)")
             else:
                 lines.append(f"- **Idle minutes:** {idle_val}")
-            lines.append(
-                f"- **Related handoff status:** "
-                f"{_fmt(c.get('related_handoff_status'))}"
-            )
-            lines.append(
-                f"- **Related review state:** "
-                f"{_fmt(c.get('related_review_state'))}"
-            )
+            lines.append(f"- **Related handoff status:** {_fmt(c.get('related_handoff_status'))}")
+            lines.append(f"- **Related review state:** {_fmt(c.get('related_review_state'))}")
             lines.append(f"- **Recommendation:** `{token}`")
             note = c.get("note")
             if note:

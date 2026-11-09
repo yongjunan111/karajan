@@ -1,4 +1,5 @@
 """Cooperative state transactions, real process/thread exclusion and recovery."""
+
 import json
 import base64
 import hashlib
@@ -27,9 +28,12 @@ def state_root(tmp_path, monkeypatch):
 
 def child(code, root):
     return subprocess.Popen(
-        [sys.executable, "-c", code], cwd=Path(__file__).resolve().parents[1],
+        [sys.executable, "-c", code],
+        cwd=Path(__file__).resolve().parents[1],
         env={**os.environ, "KARAJAN_STATE_ROOT": str(root)},
-        stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
         text=True,
     )
 
@@ -148,12 +152,15 @@ def test_other_process_reader_waits_for_commit(state_root):
     try:
         with storage.transaction():
             storage.write_state(str(path), {"value": "partial"})
-            process = child("""
+            process = child(
+                """
 from lib import storage
 import os
 print('started', flush=True)
 print(storage.read_state(os.path.join(storage.ORCHESTRATOR_DIR, 'state.yaml'))['value'], flush=True)
-""", state_root)
+""",
+                state_root,
+            )
             assert process.stdout.readline().strip() == "started"
             assert not select.select([process.stdout], [], [], 0.15)[0]
             storage.write_state(str(path), {"value": "complete"})
@@ -170,7 +177,8 @@ def test_process_crash_rolls_back_before_next_read_without_duplicate_logs(state_
     original = state_root / "old.yaml"
     original.write_text("value: old\n")
     (state_root / "log.md").write_text("before\n")
-    process = child("""
+    process = child(
+        """
 from lib import storage
 import os
 root = storage.ORCHESTRATOR_DIR
@@ -179,7 +187,9 @@ with storage.transaction():
     storage.write_state(os.path.join(root, 'new.yaml'), {'value': 'partial'})
     storage.append_log(os.path.join(root, 'log.md'), 'uncommitted event\\n')
     os._exit(17)
-""", state_root)
+""",
+        state_root,
+    )
     _, err = process.communicate(timeout=5)
     assert process.returncode == 17, err
     assert yaml.safe_load(original.read_text())["value"] == "partial"
@@ -193,6 +203,7 @@ with storage.transaction():
 
 def test_corrupt_recovery_journal_fails_closed(state_root):
     from lib import state_transactions
+
     journal = state_root / state_transactions.JOURNAL_NAME
     journal.write_text("{not valid json")
     path = state_root / "state.yaml"
@@ -219,6 +230,7 @@ def test_transaction_rejects_outside_target_and_symlinks(state_root, tmp_path):
 
 def test_symlinked_root_and_lockfile_are_refused(state_root, tmp_path, monkeypatch):
     from lib import state_transactions
+
     alias = tmp_path / "root-alias"
     alias.symlink_to(state_root, target_is_directory=True)
     with pytest.raises((ValueError, OSError)):
@@ -235,11 +247,16 @@ def test_symlinked_root_and_lockfile_are_refused(state_root, tmp_path, monkeypat
 
 def test_recovery_refuses_journal_path_escape_before_any_restore(state_root, tmp_path):
     from lib import state_transactions
+
     outside = tmp_path / "outside.yaml"
     outside.write_text("untouched")
-    journal = {"version": 1, "status": "active", "entries": [
-        {"path": "../outside.yaml", "exists": False, "data": None, "mode": 384},
-    ]}
+    journal = {
+        "version": 1,
+        "status": "active",
+        "entries": [
+            {"path": "../outside.yaml", "exists": False, "data": None, "mode": 384},
+        ],
+    }
     (state_root / state_transactions.JOURNAL_NAME).write_text(json.dumps(journal))
     with pytest.raises(Exception, match="journal|outside|escape|path"):
         with storage.transaction():
@@ -273,6 +290,7 @@ def test_safe_text_writer_enlists_with_yaml_and_log(state_root):
 
 def test_after_commit_runs_unlocked_and_callback_failure_does_not_undo_commit(state_root, capsys):
     from lib import state_transactions
+
     path = state_root / "state.yaml"
     observed = []
 
@@ -297,6 +315,7 @@ def test_after_commit_runs_unlocked_and_callback_failure_does_not_undo_commit(st
 
 def test_journal_publish_failure_prevents_partial_multi_file_mutation(state_root, monkeypatch):
     from lib import state_transactions
+
     one, two = state_root / "one.yaml", state_root / "two.yaml"
     one.write_text("value: first-old\n")
     two.write_text("value: second-old\n")
@@ -319,14 +338,17 @@ def test_journal_publish_failure_prevents_partial_multi_file_mutation(state_root
 def test_crash_after_commit_marker_keeps_committed_changes(state_root):
     path = state_root / "state.yaml"
     path.write_text("value: old\n")
-    process = child("""
+    process = child(
+        """
 from lib import storage, state_transactions
 import os
 state_transactions._Transaction._clear_journal = lambda self: os._exit(19)
 with storage.transaction():
     storage.write_state(os.path.join(storage.ORCHESTRATOR_DIR, 'state.yaml'), {'value': 'committed'})
     storage.append_log(os.path.join(storage.ORCHESTRATOR_DIR, 'log.md'), 'one committed event\\n')
-""", state_root)
+""",
+        state_root,
+    )
     _, err = process.communicate(timeout=5)
     assert process.returncode == 19, err
     assert storage.read_state(str(path)) == {"value": "committed"}
@@ -339,7 +361,8 @@ def test_crash_during_rollback_can_be_recovered_again(state_root):
     for name in ("one.yaml", "two.yaml"):
         (state_root / name).write_text("value: old\n")
     (state_root / "log.md").write_text("before\n")
-    process = child("""
+    process = child(
+        """
 from lib import storage
 import os
 with storage.transaction():
@@ -347,10 +370,13 @@ with storage.transaction():
         storage.write_state(os.path.join(storage.ORCHESTRATOR_DIR, name), {'value': 'partial'})
     storage.append_log(os.path.join(storage.ORCHESTRATOR_DIR, 'log.md'), 'uncommitted\\n')
     os._exit(17)
-""", state_root)
+""",
+        state_root,
+    )
     _, err = process.communicate(timeout=5)
     assert process.returncode == 17, err
-    recovery = child("""
+    recovery = child(
+        """
 from lib import storage, state_transactions
 import os
 original = state_transactions._Transaction._atomic_write
@@ -360,7 +386,9 @@ def interrupt(self, relative, data, mode=0o600):
         os._exit(18)
 state_transactions._Transaction._atomic_write = interrupt
 storage.read_state(os.path.join(storage.ORCHESTRATOR_DIR, 'one.yaml'))
-""", state_root)
+""",
+        state_root,
+    )
     _, err = recovery.communicate(timeout=5)
     assert recovery.returncode == 18, err
     assert (state_root / "log.md").read_text() == "before\n"
@@ -408,6 +436,7 @@ def test_forked_child_does_not_inherit_reentrant_ownership(state_root):
 
 def test_lock_inode_is_stable_across_transactions(state_root):
     from lib import state_transactions
+
     with storage.transaction():
         pass
     lock = state_root / state_transactions.LOCK_NAME
@@ -425,7 +454,9 @@ def test_missing_parent_failure_leaves_no_unrecoverable_journal(state_root):
     assert storage.read_state(str(path)) == {"value": "works"}
 
 
-def test_safe_text_outside_transaction_root_is_refused_before_directory_creation(state_root, tmp_path):
+def test_safe_text_outside_transaction_root_is_refused_before_directory_creation(
+    state_root, tmp_path
+):
     outside = tmp_path / "outside"
     with pytest.raises(ValueError, match="outside"):
         with storage.transaction():
@@ -435,14 +466,24 @@ def test_safe_text_outside_transaction_root_is_refused_before_directory_creation
 
 def test_entire_journal_is_validated_before_any_restore(state_root, tmp_path):
     from lib import state_transactions
+
     path = state_root / "state.yaml"
     path.write_text("value: partial\n")
     original = b"value: old\n"
-    journal = {"version": 1, "status": "active", "entries": [
-        {"path": "../outside.yaml", "exists": False, "data": None, "mode": 384},
-        {"path": "state.yaml", "exists": True, "data": base64.b64encode(original).decode(),
-         "sha256": hashlib.sha256(original).hexdigest(), "mode": 384},
-    ]}
+    journal = {
+        "version": 1,
+        "status": "active",
+        "entries": [
+            {"path": "../outside.yaml", "exists": False, "data": None, "mode": 384},
+            {
+                "path": "state.yaml",
+                "exists": True,
+                "data": base64.b64encode(original).decode(),
+                "sha256": hashlib.sha256(original).hexdigest(),
+                "mode": 384,
+            },
+        ],
+    }
     (state_root / state_transactions.JOURNAL_NAME).write_text(json.dumps(journal))
     with pytest.raises(Exception, match="journal"):
         storage.read_state(str(path))

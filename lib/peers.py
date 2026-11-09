@@ -1,4 +1,5 @@
 """Peer registry management CLI commands."""
+
 import os
 import sys
 
@@ -16,7 +17,10 @@ def cmd_peer_add(args):
 
     peer_type = args.peer_type or "worker"
     if peer_type not in ("worker", "reviewer", "specialist"):
-        print(f"Error: --type must be worker, reviewer, or specialist (got '{peer_type}').", file=sys.stderr)
+        print(
+            f"Error: --type must be worker, reviewer, or specialist (got '{peer_type}').",
+            file=sys.stderr,
+        )
         sys.exit(1)
 
     reg = _load_registry()
@@ -25,7 +29,10 @@ def cmd_peer_add(args):
     # Check for duplicate
     for p in peers:
         if isinstance(p, dict) and p.get("id") == peer_id:
-            print(f"Error: peer '{peer_id}' already exists. Use 'peer show {peer_id}' to inspect.", file=sys.stderr)
+            print(
+                f"Error: peer '{peer_id}' already exists. Use 'peer show {peer_id}' to inspect.",
+                file=sys.stderr,
+            )
             sys.exit(1)
 
     entry = {
@@ -33,7 +40,9 @@ def cmd_peer_add(args):
         "name": args.name or peer_id,
         "type": peer_type,
         "cwd": args.cwd or "",
-        "capabilities": [c.strip() for c in args.capabilities.split(",")] if args.capabilities else [],
+        "capabilities": [c.strip() for c in args.capabilities.split(",")]
+        if args.capabilities
+        else [],
         "status": "available",
         "last_seen": None,
     }
@@ -80,7 +89,9 @@ def cmd_peer_show(args):
 
     for p in peers:
         if isinstance(p, dict) and p.get("id") == peer_id:
-            print(yaml.dump(p, default_flow_style=False, allow_unicode=True, sort_keys=False).strip())
+            print(
+                yaml.dump(p, default_flow_style=False, allow_unicode=True, sort_keys=False).strip()
+            )
             return
 
     print(f"Error: peer '{peer_id}' not found.", file=sys.stderr)

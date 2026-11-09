@@ -3,6 +3,7 @@
 Hermetic: tmp dirs, monkeypatched storage paths, no real tmux, no network,
 no subprocess.
 """
+
 import hashlib
 import os
 import sys
@@ -20,6 +21,7 @@ from lib import storage, session_archive_bundle  # noqa: E402
 # ---------------------------------------------------------------------------
 # Fixtures / helpers
 # ---------------------------------------------------------------------------
+
 
 def _patch_storage(monkeypatch, base_dir):
     orch_dir = os.path.join(base_dir, ".orchestrator")
@@ -64,9 +66,7 @@ def _write_session(base_dir, session_id, extra=None):
     }
     if extra:
         sess["session"].update(extra)
-    p = os.path.join(
-        base_dir, ".orchestrator", "runtime", "sessions", f"{session_id}.yaml"
-    )
+    p = os.path.join(base_dir, ".orchestrator", "runtime", "sessions", f"{session_id}.yaml")
     with open(p, "w") as f:
         yaml.safe_dump(sess, f, sort_keys=False)
     return p
@@ -87,9 +87,7 @@ def _write_room(base_dir, room_id):
 
 
 def _write_handoff(base_dir, handoff_id, room_id="test-room"):
-    p = os.path.join(
-        base_dir, ".orchestrator", "handoffs", f"{handoff_id}.yaml"
-    )
+    p = os.path.join(base_dir, ".orchestrator", "handoffs", f"{handoff_id}.yaml")
     h = {
         "handoff": {
             "id": handoff_id,
@@ -158,6 +156,7 @@ def _make_validated_context(session_id="test-session"):
 # Tests
 # ---------------------------------------------------------------------------
 
+
 def test_write_creates_yaml_and_md_at_locked_path(monkeypatch, tmp_path):
     base = _patch_storage(monkeypatch, str(tmp_path))
     ctx = _make_validated_context()
@@ -166,9 +165,7 @@ def test_write_creates_yaml_and_md_at_locked_path(monkeypatch, tmp_path):
     assert os.path.isfile(yaml_path)
     assert os.path.isfile(md_path)
     expected_dir = os.path.realpath(
-        os.path.join(
-            base, ".orchestrator", "runtime", "session-archives", "test-session"
-        )
+        os.path.join(base, ".orchestrator", "runtime", "session-archives", "test-session")
     )
     assert os.path.dirname(yaml_path) == expected_dir
     assert os.path.dirname(md_path) == expected_dir
@@ -228,8 +225,12 @@ def test_bundle_yaml_keys_present_when_context_lacks_data(monkeypatch, tmp_path)
     ):
         assert k in loaded
         assert loaded[k] is not None  # normalizer fills {} instead of None
-    for k in ("worker_evidence", "checkpoint_refs", "gc_audit_or_idle_snapshot_refs",
-               "wiki_candidates"):
+    for k in (
+        "worker_evidence",
+        "checkpoint_refs",
+        "gc_audit_or_idle_snapshot_refs",
+        "wiki_candidates",
+    ):
         assert k in loaded
         assert loaded[k] is not None
         assert isinstance(loaded[k], list)
@@ -256,9 +257,7 @@ def test_bundle_md_is_human_readable_not_raw_yaml(monkeypatch, tmp_path):
 
 def test_marker_appends_4_fields_and_preserves_existing(monkeypatch, tmp_path):
     base = _patch_storage(monkeypatch, str(tmp_path))
-    sess_path = _write_session(
-        base, "test-session", extra={"custom_field": "keep-me"}
-    )
+    sess_path = _write_session(base, "test-session", extra={"custom_field": "keep-me"})
     archive_yaml = os.path.join(
         base,
         ".orchestrator",
@@ -273,9 +272,7 @@ def test_marker_appends_4_fields_and_preserves_existing(monkeypatch, tmp_path):
     report_path = os.path.join(base, "report.yaml")
     open(report_path, "w").close()
 
-    session_archive_bundle.stamp_session_archive_marker(
-        "test-session", archive_yaml, report_path
-    )
+    session_archive_bundle.stamp_session_archive_marker("test-session", archive_yaml, report_path)
 
     with open(sess_path) as f:
         state = yaml.safe_load(f)
@@ -326,9 +323,7 @@ def test_room_handoff_hash_invariant_on_marker_stamper(monkeypatch, tmp_path):
     open(report_path, "w").close()
     before_room = _file_sha256(room_path)
     before_handoff = _file_sha256(handoff_path)
-    session_archive_bundle.stamp_session_archive_marker(
-        "test-session", archive_yaml, report_path
-    )
+    session_archive_bundle.stamp_session_archive_marker("test-session", archive_yaml, report_path)
     assert _file_sha256(room_path) == before_room
     assert _file_sha256(handoff_path) == before_handoff
 
@@ -338,9 +333,7 @@ def test_path_traversal_session_id_is_rejected(monkeypatch, tmp_path):
     ctx = _make_validated_context(session_id="../etc/passwd")
     with pytest.raises((ValueError, OSError)):
         session_archive_bundle.write_archive_bundle(ctx, base)
-    archives = os.path.join(
-        base, ".orchestrator", "runtime", "session-archives"
-    )
+    archives = os.path.join(base, ".orchestrator", "runtime", "session-archives")
     leaked = []
     if os.path.isdir(archives):
         for root, _, files in os.walk(archives):
@@ -351,9 +344,7 @@ def test_path_traversal_session_id_is_rejected(monkeypatch, tmp_path):
     assert not os.path.exists("/tmp/etc/passwd_should_never_exist")  # sanity
 
 
-def test_atomic_marker_write_preserves_original_on_os_error(
-    monkeypatch, tmp_path
-):
+def test_atomic_marker_write_preserves_original_on_os_error(monkeypatch, tmp_path):
     base = _patch_storage(monkeypatch, str(tmp_path))
     sess_path = _write_session(base, "test-session")
     original_bytes = open(sess_path, "rb").read()
@@ -388,21 +379,15 @@ def test_atomic_marker_write_preserves_original_on_os_error(
     assert after_bytes == original_bytes
     # No tempfiles left behind in sessions dir
     sessions_dir = os.path.dirname(sess_path)
-    leftovers = [
-        f for f in os.listdir(sessions_dir) if f.endswith(".tmp")
-    ]
+    leftovers = [f for f in os.listdir(sessions_dir) if f.endswith(".tmp")]
     assert leftovers == []
 
 
 def test_repeated_writes_produce_distinct_bundles(monkeypatch, tmp_path):
     base = _patch_storage(monkeypatch, str(tmp_path))
     ctx = _make_validated_context()
-    timestamps = iter(
-        ["2026-04-25T08:55:00Z", "2026-04-25T08:55:01Z"]
-    )
-    monkeypatch.setattr(
-        session_archive_bundle, "_utc_now_iso", lambda: next(timestamps)
-    )
+    timestamps = iter(["2026-04-25T08:55:00Z", "2026-04-25T08:55:01Z"])
+    monkeypatch.setattr(session_archive_bundle, "_utc_now_iso", lambda: next(timestamps))
     y1, m1 = session_archive_bundle.write_archive_bundle(ctx, base)
     y2, m2 = session_archive_bundle.write_archive_bundle(ctx, base)
     assert y1 != y2
@@ -446,15 +431,11 @@ def test_archive_path_is_repo_relative(monkeypatch, tmp_path):
     open(archive_yaml, "w").close()
     report_path = os.path.join(base, "report.yaml")
     open(report_path, "w").close()
-    session_archive_bundle.stamp_session_archive_marker(
-        "test-session", archive_yaml, report_path
-    )
+    session_archive_bundle.stamp_session_archive_marker("test-session", archive_yaml, report_path)
     state = yaml.safe_load(open(sess_path))
     arc_path = state["session"]["archive"]["archive_path"]
     assert not os.path.isabs(arc_path), arc_path
-    assert (
-        ".orchestrator/runtime/session-archives/test-session" in arc_path
-    )
+    assert ".orchestrator/runtime/session-archives/test-session" in arc_path
 
 
 def test_marker_from_report_resolves_symlink_to_realpath(monkeypatch, tmp_path):
@@ -474,9 +455,7 @@ def test_marker_from_report_resolves_symlink_to_realpath(monkeypatch, tmp_path):
     open(real_report, "w").close()
     sym_report = os.path.join(base, "sym-report.yaml")
     os.symlink(real_report, sym_report)
-    session_archive_bundle.stamp_session_archive_marker(
-        "test-session", archive_yaml, sym_report
-    )
+    session_archive_bundle.stamp_session_archive_marker("test-session", archive_yaml, sym_report)
     state = yaml.safe_load(open(sess_path))
     arc = state["session"]["archive"]
     assert arc["from_report"] == os.path.realpath(sym_report)
@@ -487,9 +466,7 @@ def test_module_does_not_import_subprocess_or_network_libs():
     import lib.session_archive_bundle as mod
 
     for forbidden in ("subprocess", "requests", "httpx", "urllib"):
-        assert not hasattr(mod, forbidden), (
-            f"module should not have attribute '{forbidden}'"
-        )
+        assert not hasattr(mod, forbidden), f"module should not have attribute '{forbidden}'"
 
 
 def test_collision_in_same_utc_second_produces_distinct_files(monkeypatch, tmp_path):

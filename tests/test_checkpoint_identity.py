@@ -1,4 +1,5 @@
 """Checkpoint identity is structured, exact, and shared by every reader."""
+
 import argparse
 from concurrent.futures import ThreadPoolExecutor
 import json
@@ -48,8 +49,9 @@ def legacy(session="dev", handoff="h1", room="r1", note="old record", event="man
 
 
 def structured(**overrides):
-    metadata = dict(schema=1, session_id="dev", handoff_id="h1", room_id="r1",
-                    event="manual", created_at=NOW)
+    metadata = dict(
+        schema=1, session_id="dev", handoff_id="h1", room_id="r1", event="manual", created_at=NOW
+    )
     metadata.update(overrides)
     return META_PREFIX + json.dumps(metadata) + " -->\n" + legacy()
 
@@ -83,23 +85,29 @@ def test_exact_session_wins_over_newer_prefix(checkpoint_dir, reader):
     assert result == (True if reader == "cleanup" else expected)
 
 
-@pytest.mark.parametrize("handoff,room,note", [
-    ("h10", "r1", "ordinary"),
-    ("h1-api", "r1", "ordinary"),
-    ("other", "h1", "ordinary"),
-    ("other", "r1", "mentions **ID:** h1"),
-])
+@pytest.mark.parametrize(
+    "handoff,room,note",
+    [
+        ("h10", "r1", "ordinary"),
+        ("h1-api", "r1", "ordinary"),
+        ("other", "h1", "ordinary"),
+        ("other", "r1", "mentions **ID:** h1"),
+    ],
+)
 def test_handoff_match_is_exact_and_section_scoped(checkpoint_dir, handoff, room, note):
     write_cp(checkpoint_dir, "worker-manual.md", legacy("worker", handoff, room, note))
     assert bootstrap._find_latest_checkpoint("absent", "h1", "") == (None, None)
 
 
-@pytest.mark.parametrize("handoff,room,note", [
-    ("h1", "r10", "ordinary"),
-    ("h1", "r1-api", "ordinary"),
-    ("r1", "other", "ordinary"),
-    ("h1", "other", "mentions **Room:** r1"),
-])
+@pytest.mark.parametrize(
+    "handoff,room,note",
+    [
+        ("h1", "r10", "ordinary"),
+        ("h1", "r1-api", "ordinary"),
+        ("r1", "other", "ordinary"),
+        ("h1", "other", "mentions **Room:** r1"),
+    ],
+)
 def test_room_match_is_exact_and_section_scoped(checkpoint_dir, handoff, room, note):
     write_cp(checkpoint_dir, "worker-manual.md", legacy("worker", handoff, room, note))
     assert bootstrap._find_latest_checkpoint("absent", "", "r1") == (None, None)
@@ -114,24 +122,33 @@ def test_priority_remains_session_then_handoff_then_room(checkpoint_dir):
     assert bootstrap._find_latest_checkpoint("absent", "absent", "r1")[0] == room
 
 
-@pytest.mark.parametrize("event,handoff,room", [
-    ("manual-checkpoint", "h1-api", "r1"), ("shell-exit", None, None),
-])
+@pytest.mark.parametrize(
+    "event,handoff,room",
+    [
+        ("manual-checkpoint", "h1-api", "r1"),
+        ("shell-exit", None, None),
+    ],
+)
 def test_unambiguous_legacy_checkpoint_remains_readable(checkpoint_dir, event, handoff, room):
-    expected = write_cp(checkpoint_dir, f"dev-{event}-old.md",
-                        legacy(event=event, handoff=handoff, room=room))
+    expected = write_cp(
+        checkpoint_dir, f"dev-{event}-old.md", legacy(event=event, handoff=handoff, room=room)
+    )
     assert bootstrap._find_latest_checkpoint("dev", "", "")[0] == expected
     assert idle_snapshot._latest_checkpoint("dev") == expected
     assert session_cleanup._has_checkpoint("dev")
 
 
 def test_legacy_loaded_sections_and_long_notes_remain_readable(checkpoint_dir):
-    content = legacy(note="long note " * 600).replace(
-        "- (handoff state not available)",
-        "- **Room:** r1\n- **Status:** completed\n- **Summary:** mentions **ID:** h10",
-    ).replace(
-        "- (room state not available)",
-        "- **Goal:** finish\n\n### Lifecycle\n- **Phase:** review",
+    content = (
+        legacy(note="long note " * 600)
+        .replace(
+            "- (handoff state not available)",
+            "- **Room:** r1\n- **Status:** completed\n- **Summary:** mentions **ID:** h10",
+        )
+        .replace(
+            "- (room state not available)",
+            "- **Goal:** finish\n\n### Lifecycle\n- **Phase:** review",
+        )
     )
     expected = write_cp(checkpoint_dir, "worker-old.md", content)
     assert bootstrap._find_latest_checkpoint("absent", "h1", "")[0] == expected
@@ -144,13 +161,16 @@ def test_legacy_conflicting_room_references_are_ignored(checkpoint_dir):
     assert bootstrap._find_latest_checkpoint("dev", "h1", "r1") == (None, None)
 
 
-@pytest.mark.parametrize("body", [
-    "# checkpoint\n",
-    legacy(note="note\n\n## Handoff\n- **ID:** injected"),
-    legacy().replace("- **ID:** h1", "- **ID:** h1\n- **ID:** h2"),
-    legacy().replace("- **ID:** h1", "- **ID:** ../h1"),
-    legacy().replace("## Room", "## Handoff"),
-])
+@pytest.mark.parametrize(
+    "body",
+    [
+        "# checkpoint\n",
+        legacy(note="note\n\n## Handoff\n- **ID:** injected"),
+        legacy().replace("- **ID:** h1", "- **ID:** h1\n- **ID:** h2"),
+        legacy().replace("- **ID:** h1", "- **ID:** ../h1"),
+        legacy().replace("## Room", "## Handoff"),
+    ],
+)
 def test_ambiguous_or_unsafe_legacy_is_ignored(checkpoint_dir, body):
     write_cp(checkpoint_dir, "dev-manual-old.md", body)
     assert bootstrap._find_latest_checkpoint("dev", "h1", "r1") == (None, None)
@@ -158,12 +178,19 @@ def test_ambiguous_or_unsafe_legacy_is_ignored(checkpoint_dir, body):
     assert not session_cleanup._has_checkpoint("dev")
 
 
-@pytest.mark.parametrize("overrides", [
-    {"session_id": "../dev"}, {"session_id": ["dev"]},
-    {"handoff_id": "h1\n"}, {"room_id": "../r1"},
-    {"schema": 99}, {"schema": True}, {"event": "../manual"},
-    {"created_at": "invalid"},
-])
+@pytest.mark.parametrize(
+    "overrides",
+    [
+        {"session_id": "../dev"},
+        {"session_id": ["dev"]},
+        {"handoff_id": "h1\n"},
+        {"room_id": "../r1"},
+        {"schema": 99},
+        {"schema": True},
+        {"event": "../manual"},
+        {"created_at": "invalid"},
+    ],
+)
 def test_invalid_metadata_never_falls_back_to_prose(checkpoint_dir, overrides):
     write_cp(checkpoint_dir, "dev-manual-old.md", structured(**overrides))
     assert bootstrap._find_latest_checkpoint("dev", "h1", "r1") == (None, None)
@@ -171,10 +198,13 @@ def test_invalid_metadata_never_falls_back_to_prose(checkpoint_dir, overrides):
     assert not session_cleanup._has_checkpoint("dev")
 
 
-@pytest.mark.parametrize("prefix", [
-    META_PREFIX + "{broken} -->\n",
-    META_PREFIX + '{"session_id":"dev","session_id":"other"} -->\n',
-])
+@pytest.mark.parametrize(
+    "prefix",
+    [
+        META_PREFIX + "{broken} -->\n",
+        META_PREFIX + '{"session_id":"dev","session_id":"other"} -->\n',
+    ],
+)
 def test_malformed_or_duplicate_metadata_is_ignored(checkpoint_dir, prefix):
     write_cp(checkpoint_dir, "dev-manual-old.md", prefix + legacy())
     assert bootstrap._find_latest_checkpoint("dev", "h1", "r1") == (None, None)
@@ -189,16 +219,20 @@ def test_deeply_nested_invalid_metadata_does_not_hide_valid_records(checkpoint_d
 
 
 def test_structured_metadata_owns_identity_even_when_body_mentions_other_ids(checkpoint_dir):
-    expected = write_cp(checkpoint_dir, "anything.md", structured(
-        session_id="actual", handoff_id="actual-handoff", room_id="actual-room"))
+    expected = write_cp(
+        checkpoint_dir,
+        "anything.md",
+        structured(session_id="actual", handoff_id="actual-handoff", room_id="actual-room"),
+    )
     assert bootstrap._find_latest_checkpoint("actual", "", "")[0] == expected
     assert bootstrap._find_latest_checkpoint("absent", "h1", "r1") == (None, None)
 
 
 def make_session(session="dev"):
-    storage.write_state(storage.session_path(session), {
-        "session": {"id": session, "room_id": "r1", "handoff_id": "h1"}
-    })
+    storage.write_state(
+        storage.session_path(session),
+        {"session": {"id": session, "room_id": "r1", "handoff_id": "h1"}},
+    )
 
 
 def emit(note, event="manual"):
@@ -248,9 +282,10 @@ def test_writer_publishes_validated_structured_identity(checkpoint_dir):
     emit("mentions **ID:** another-handoff")
     first_line = next(checkpoint_dir.glob("*.md")).read_text().splitlines()[0]
     assert first_line.startswith(META_PREFIX)
-    metadata = json.loads(first_line[len(META_PREFIX):-4])
-    assert metadata == dict(schema=1, session_id="dev", handoff_id="h1", room_id="r1",
-                            event="manual", created_at=NOW)
+    metadata = json.loads(first_line[len(META_PREFIX) : -4])
+    assert metadata == dict(
+        schema=1, session_id="dev", handoff_id="h1", room_id="r1", event="manual", created_at=NOW
+    )
 
 
 @pytest.mark.parametrize("reader", ["bootstrap", "idle", "cleanup"])

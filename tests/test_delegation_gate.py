@@ -11,6 +11,7 @@ Covers:
 
 All tests are hermetic: tmp dirs, monkeypatch, no real state.
 """
+
 import hashlib
 import os
 import sys
@@ -38,6 +39,7 @@ from lib.handoffs import (  # noqa: E402
 # ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------
+
 
 class Args:
     def __init__(self, **kwargs):
@@ -140,18 +142,27 @@ def _claim(handoff_id, peer_id="test-worker"):
     cmd_handoff_claim(Args(handoff_id=handoff_id, by=peer_id))
 
 
-def _add_subtask(parent_id, sub_id, *, model_target="sonnet",
-                 owned_files=None, status="completed", evidence="ok",
-                 parent_criterion=None):
-    cmd_handoff_add_subtask(Args(
-        handoff_id=parent_id,
-        id=sub_id,
-        model_target=model_target,
-        owned_files=list(owned_files) if owned_files is not None else ["lib/x.py"],
-        status=status,
-        evidence=evidence,
-        parent_criterion=parent_criterion,
-    ))
+def _add_subtask(
+    parent_id,
+    sub_id,
+    *,
+    model_target="sonnet",
+    owned_files=None,
+    status="completed",
+    evidence="ok",
+    parent_criterion=None,
+):
+    cmd_handoff_add_subtask(
+        Args(
+            handoff_id=parent_id,
+            id=sub_id,
+            model_target=model_target,
+            owned_files=list(owned_files) if owned_files is not None else ["lib/x.py"],
+            status=status,
+            evidence=evidence,
+            parent_criterion=parent_criterion,
+        )
+    )
 
 
 def _read_handoff(base_dir, handoff_id):
@@ -162,6 +173,7 @@ def _read_handoff(base_dir, handoff_id):
 # ---------------------------------------------------------------------------
 # Schema round-trip
 # ---------------------------------------------------------------------------
+
 
 def test_execution_mode_roundtrips_for_all_enum_values_plus_legacy(monkeypatch, tmp_path):
     """execution.mode must round-trip through YAML save/load for every enum
@@ -227,6 +239,7 @@ def test_create_with_delegate_required_persists(monkeypatch, tmp_path):
 # add-subtask
 # ---------------------------------------------------------------------------
 
+
 def test_add_subtask_appends_well_formed_entry(monkeypatch, tmp_path):
     """add-subtask must append a structured entry to execution.child_handoffs."""
     base = str(tmp_path)
@@ -269,15 +282,17 @@ def test_add_subtask_rejects_unsafe_id(monkeypatch, tmp_path):
     bad_ids = ["../escape", "has spaces", "Upper", "../../etc/passwd", ""]
     for bad in bad_ids:
         with pytest.raises(SystemExit):
-            cmd_handoff_add_subtask(Args(
-                handoff_id="h-unsafe",
-                id=bad,
-                model_target="sonnet",
-                owned_files=["lib/x.py"],
-                status="completed",
-                evidence="ok",
-                parent_criterion=None,
-            ))
+            cmd_handoff_add_subtask(
+                Args(
+                    handoff_id="h-unsafe",
+                    id=bad,
+                    model_target="sonnet",
+                    owned_files=["lib/x.py"],
+                    status="completed",
+                    evidence="ok",
+                    parent_criterion=None,
+                )
+            )
 
     after = _read_handoff(base, "h-unsafe")
     assert after["execution"]["child_handoffs"] == []
@@ -302,8 +317,9 @@ def test_add_subtask_byte_invariant_only_appends_to_children(monkeypatch, tmp_pa
         yaml.dump(before_minus_children, sort_keys=True).encode()
     ).hexdigest()
 
-    _add_subtask("h-inv", "h-inv-sub-1",
-                 owned_files=["lib/x.py"], status="completed", evidence="ok")
+    _add_subtask(
+        "h-inv", "h-inv-sub-1", owned_files=["lib/x.py"], status="completed", evidence="ok"
+    )
 
     after = _read_handoff(base, "h-inv")
     after_minus_children = dict(after)
@@ -327,15 +343,17 @@ def test_add_subtask_rejects_completed_without_owned_files(monkeypatch, tmp_path
 
     cmd_handoff_create(_create_args("h-noown", execution_mode="delegate_required"))
     with pytest.raises(SystemExit):
-        cmd_handoff_add_subtask(Args(
-            handoff_id="h-noown",
-            id="h-noown-sub-1",
-            model_target="sonnet",
-            owned_files=[],
-            status="completed",
-            evidence="ok",
-            parent_criterion=None,
-        ))
+        cmd_handoff_add_subtask(
+            Args(
+                handoff_id="h-noown",
+                id="h-noown-sub-1",
+                model_target="sonnet",
+                owned_files=[],
+                status="completed",
+                evidence="ok",
+                parent_criterion=None,
+            )
+        )
     state = _read_handoff(base, "h-noown")
     assert state["execution"]["child_handoffs"] == []
 
@@ -348,15 +366,17 @@ def test_add_subtask_rejects_completed_without_evidence(monkeypatch, tmp_path):
 
     cmd_handoff_create(_create_args("h-noev", execution_mode="delegate_required"))
     with pytest.raises(SystemExit):
-        cmd_handoff_add_subtask(Args(
-            handoff_id="h-noev",
-            id="h-noev-sub-1",
-            model_target="sonnet",
-            owned_files=["lib/x.py"],
-            status="completed",
-            evidence="   ",
-            parent_criterion=None,
-        ))
+        cmd_handoff_add_subtask(
+            Args(
+                handoff_id="h-noev",
+                id="h-noev-sub-1",
+                model_target="sonnet",
+                owned_files=["lib/x.py"],
+                status="completed",
+                evidence="   ",
+                parent_criterion=None,
+            )
+        )
     state = _read_handoff(base, "h-noev")
     assert state["execution"]["child_handoffs"] == []
 
@@ -364,6 +384,7 @@ def test_add_subtask_rejects_completed_without_evidence(monkeypatch, tmp_path):
 # ---------------------------------------------------------------------------
 # Completion gate
 # ---------------------------------------------------------------------------
+
 
 def test_complete_delegate_required_no_children_fails_closed(monkeypatch, tmp_path):
     """delegate_required parent with no completed children must fail to
@@ -388,8 +409,9 @@ def test_complete_delegate_required_no_children_fails_closed(monkeypatch, tmp_pa
 
     state = _read_handoff(base, "h-fail")
     assert state["handoff"]["status"] == "claimed"
-    assert "completed_at" not in state.get("timestamps", {}) \
-        or state["timestamps"].get("completed_at") in (None, "")
+    assert "completed_at" not in state.get("timestamps", {}) or state["timestamps"].get(
+        "completed_at"
+    ) in (None, "")
 
 
 def test_complete_delegate_required_with_one_completed_child_succeeds(monkeypatch, tmp_path):
@@ -400,8 +422,9 @@ def test_complete_delegate_required_with_one_completed_child_succeeds(monkeypatc
     _setup_world(base)
 
     cmd_handoff_create(_create_args("h-pass", execution_mode="delegate_required"))
-    _add_subtask("h-pass", "h-pass-sub-1",
-                 owned_files=["lib/x.py"], status="completed", evidence="ok")
+    _add_subtask(
+        "h-pass", "h-pass-sub-1", owned_files=["lib/x.py"], status="completed", evidence="ok"
+    )
     _claim("h-pass")
     cmd_handoff_complete(_complete_args("h-pass"))
 
@@ -409,7 +432,9 @@ def test_complete_delegate_required_with_one_completed_child_succeeds(monkeypatc
     assert state["handoff"]["status"] == "completed"
 
 
-def test_complete_delegate_required_rejects_completed_child_with_empty_evidence(monkeypatch, tmp_path):
+def test_complete_delegate_required_rejects_completed_child_with_empty_evidence(
+    monkeypatch, tmp_path
+):
     """The gate must catch a completed child whose evidence is whitespace-only
     even if it slipped past add-subtask (defensive — gate is the last word)."""
     base = str(tmp_path)
@@ -420,13 +445,15 @@ def test_complete_delegate_required_rejects_completed_child_with_empty_evidence(
 
     path = os.path.join(base, ".orchestrator", "handoffs", "h-bad-ev.yaml")
     state = storage.read_state(path)
-    state["execution"]["child_handoffs"] = [{
-        "id": "smuggled",
-        "model_target": "sonnet",
-        "owned_files": ["lib/x.py"],
-        "status": "completed",
-        "evidence": "   ",
-    }]
+    state["execution"]["child_handoffs"] = [
+        {
+            "id": "smuggled",
+            "model_target": "sonnet",
+            "owned_files": ["lib/x.py"],
+            "status": "completed",
+            "evidence": "   ",
+        }
+    ]
     storage.write_state(path, state)
 
     _claim("h-bad-ev")
@@ -456,8 +483,7 @@ def test_complete_legacy_handoff_no_execution_block_succeeds(monkeypatch, tmp_pa
             "kind": "implementation",
         },
         "task": {"description": "legacy", "validation": [], "acceptance_criteria": []},
-        "timestamps": {"created_at": "2026-01-01T00:00:00Z",
-                       "claimed_at": "2026-01-01T00:00:01Z"},
+        "timestamps": {"created_at": "2026-01-01T00:00:00Z", "claimed_at": "2026-01-01T00:00:01Z"},
     }
     with open(os.path.join(handoffs_dir, "legacy.yaml"), "w") as f:
         yaml.dump(legacy_state, f)
@@ -501,6 +527,7 @@ def test_complete_delegate_optional_no_children_succeeds(monkeypatch, tmp_path):
 # Brief rendering
 # ---------------------------------------------------------------------------
 
+
 def test_brief_renders_execution_mode_line_when_block_present(monkeypatch, tmp_path):
     """_render_brief must include 'Execution mode: <value>' for handoffs that
     carry an execution block."""
@@ -518,7 +545,9 @@ def test_brief_renders_execution_mode_line_when_block_present(monkeypatch, tmp_p
     assert "delegate_required" in brief
 
 
-def test_brief_renders_subtask_ledger_only_for_delegate_required_with_children(monkeypatch, tmp_path):
+def test_brief_renders_subtask_ledger_only_for_delegate_required_with_children(
+    monkeypatch, tmp_path
+):
     """The 'Subtask Ledger' section appears iff mode=delegate_required AND
     children are non-empty. Other configurations must not render the section."""
     base = str(tmp_path)
@@ -535,17 +564,22 @@ def test_brief_renders_subtask_ledger_only_for_delegate_required_with_children(m
 
     # delegate_optional + 1 child (forced) -> still no ledger
     cmd_handoff_create(_create_args("h-opt-child", execution_mode="delegate_optional"))
-    _add_subtask("h-opt-child", "h-opt-child-s1",
-                 owned_files=["lib/x.py"], status="completed", evidence="ok")
+    _add_subtask(
+        "h-opt-child", "h-opt-child-s1", owned_files=["lib/x.py"], status="completed", evidence="ok"
+    )
     brief_opt = _render_brief(_read_handoff(base, "h-opt-child"), room_state)
     assert "Subtask Ledger" not in brief_opt
 
     # delegate_required + 1 child -> ledger with the entry
     cmd_handoff_create(_create_args("h-req-child", execution_mode="delegate_required"))
-    _add_subtask("h-req-child", "h-req-child-s1",
-                 model_target="haiku",
-                 owned_files=["lib/x.py", "tests/y.py"],
-                 status="completed", evidence="ok")
+    _add_subtask(
+        "h-req-child",
+        "h-req-child-s1",
+        model_target="haiku",
+        owned_files=["lib/x.py", "tests/y.py"],
+        status="completed",
+        evidence="ok",
+    )
     brief_req = _render_brief(_read_handoff(base, "h-req-child"), room_state)
     assert "Subtask Ledger" in brief_req
     assert "h-req-child-s1" in brief_req

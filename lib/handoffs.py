@@ -1,4 +1,5 @@
 """Handoff command logic."""
+
 import os
 import copy
 import hashlib
@@ -33,8 +34,17 @@ def _execution_policy(state):
     required = execution.get("required_policies", [])
     if not isinstance(required, list) or required:
         _reject("unknown required execution policies; completion/review is blocked")
-    recorded = {"child_handoffs", "wiki_suggest", "review", "evidence", "resolution",
-                "adversarial_review", "completed_at", "attempts", "runtime"}
+    recorded = {
+        "child_handoffs",
+        "wiki_suggest",
+        "review",
+        "evidence",
+        "resolution",
+        "adversarial_review",
+        "completed_at",
+        "attempts",
+        "runtime",
+    }
     return copy.deepcopy({key: value for key, value in execution.items() if key not in recorded})
 
 
@@ -53,25 +63,51 @@ def _contract_snapshot(state, room_state):
         "room_contract_revision": context.get("contract_revision", 0),
     }
     from .fixed_check_conditions import FIELD, declarations
+
     if FIELD in task:
         snapshot[FIELD] = declarations(task)
     for key in ("validation", "task_acceptance", "room_acceptance", "must_address"):
         items = snapshot[key]
-        if not isinstance(items, list) or any(not isinstance(item, str) or not item.strip() for item in items):
+        if not isinstance(items, list) or any(
+            not isinstance(item, str) or not item.strip() for item in items
+        ):
             _reject(f"{key} must contain non-empty text items")
-    if type(snapshot["room_contract_revision"]) is not int or snapshot["room_contract_revision"] < 0:
+    if (
+        type(snapshot["room_contract_revision"]) is not int
+        or snapshot["room_contract_revision"] < 0
+    ):
         _reject("room contract_revision must be a non-negative integer")
     return copy.deepcopy(snapshot)
 
 
 def _contract_digest(snapshot):
-    return hashlib.sha256(json.dumps(snapshot, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
+    return hashlib.sha256(
+        json.dumps(snapshot, sort_keys=True, ensure_ascii=False).encode()
+    ).hexdigest()
 
 
 _COVERAGE_GROUPS = (
-    ("validation", "validation_covers", "validation_index", "validation_text", "--validation-cover"),
-    ("task_acceptance", "task_criterion_covers", "criterion_index", "criterion_text", "--task-criterion-cover"),
-    ("room_acceptance", "room_criterion_covers", "criterion_index", "criterion_text", "--room-criterion-cover"),
+    (
+        "validation",
+        "validation_covers",
+        "validation_index",
+        "validation_text",
+        "--validation-cover",
+    ),
+    (
+        "task_acceptance",
+        "task_criterion_covers",
+        "criterion_index",
+        "criterion_text",
+        "--task-criterion-cover",
+    ),
+    (
+        "room_acceptance",
+        "room_criterion_covers",
+        "criterion_index",
+        "criterion_text",
+        "--room-criterion-cover",
+    ),
     ("must_address", "must_address_covers", "item_index", "item_text", "--must-address-cover"),
 )
 
@@ -93,7 +129,9 @@ def _parse_evidence_submission(args, snapshot):
                 _reject(f"{flag} index {index} out of range; contract has {len(items)} item(s)")
             if not evidence.strip():
                 _reject(f"Evidence for {flag} index {index} is empty")
-            records.append({index_key: index, text_key: items[index - 1], "evidence": evidence.strip()})
+            records.append(
+                {index_key: index, text_key: items[index - 1], "evidence": evidence.strip()}
+            )
         groups[key] = records
     return groups
 
@@ -142,13 +180,18 @@ def _check_contract_evidence(state, room_state):
     required = any(snapshot[key] for key, *_ in _COVERAGE_GROUPS)
     if stored is not None or required:
         if stored != snapshot or resolution.get("contract_sha256") != _contract_digest(snapshot):
-            _reject("stale or missing contract snapshot; supplement evidence for the current contract")
+            _reject(
+                "stale or missing contract snapshot; supplement evidence for the current contract"
+            )
     _validate_coverage(_resolution_groups(resolution), snapshot)
 
 
 def _store_evidence(resolution, groups, snapshot):
     resolution["validation_coverage"] = groups["validation"]
-    resolution["acceptance_coverage"] = {"task": groups["task_acceptance"], "room": groups["room_acceptance"]}
+    resolution["acceptance_coverage"] = {
+        "task": groups["task_acceptance"],
+        "room": groups["room_acceptance"],
+    }
     resolution["must_address_coverage"] = groups["must_address"]
     resolution["contract_snapshot"] = snapshot
     resolution["contract_sha256"] = _contract_digest(snapshot)
@@ -392,8 +435,7 @@ def cmd_handoff_list(args):
         return
 
     files = sorted(
-        f for f in os.listdir(storage.HANDOFFS_DIR)
-        if f.endswith(".yaml") and f != ".gitkeep"
+        f for f in os.listdir(storage.HANDOFFS_DIR) if f.endswith(".yaml") and f != ".gitkeep"
     )
 
     if not files:
@@ -517,6 +559,7 @@ def _load_handoff_with_room(handoff_id: str):
 # brief
 # ---------------------------------------------------------------------------
 
+
 def _field(value) -> str:
     """Return value as string, or 'Not specified' if empty/None."""
     if value is None or value == "":
@@ -557,9 +600,13 @@ def _build_official_completion_steps(handoff_id: str, peer_id: str) -> str:
   and error as a blocker."""
 
 
-def _build_verification(task_criteria, room_criteria, task_validation=None,
-                        handoff_id: str = "<handoff-id>",
-                        peer_id: str = "<your-peer-id>") -> str:
+def _build_verification(
+    task_criteria,
+    room_criteria,
+    task_validation=None,
+    handoff_id: str = "<handoff-id>",
+    peer_id: str = "<your-peer-id>",
+) -> str:
     lines = ["When reporting completion, provide:\n"]
 
     has_specific = False
@@ -643,9 +690,7 @@ def _render_brief(handoff_state: dict, room_state: dict) -> str:
         subtask_ledger_section = (
             "\n## Subtask Ledger\n\n"
             "| ID | Model | Status | Owned Files |\n"
-            "|---|---|---|---|\n"
-            + "\n".join(ledger_rows)
-            + "\n"
+            "|---|---|---|---|\n" + "\n".join(ledger_rows) + "\n"
         )
     else:
         subtask_ledger_section = ""
@@ -700,7 +745,9 @@ def _render_brief(handoff_state: dict, room_state: dict) -> str:
         rework_note = _field(rework_data.get("review_note"))
         rework_must = rework_data.get("must_address") or []
         if rework_must:
-            must_text = "\n".join(f"- [{index}] {item}" for index, item in enumerate(rework_must, 1))
+            must_text = "\n".join(
+                f"- [{index}] {item}" for index, item in enumerate(rework_must, 1)
+            )
         else:
             must_text = "No structured must-address items recorded in source review"
 
@@ -817,6 +864,7 @@ def cmd_handoff_brief(args):
 # room-memory suggestion
 # ---------------------------------------------------------------------------
 
+
 def cmd_handoff_room_memory(args):
     handoff_id = args.handoff_id
     handoff_state, room_state = _load_handoff_with_room(handoff_id)
@@ -831,17 +879,23 @@ def cmd_handoff_room_memory(args):
     if status == "blocked":
         # Blocker suggestions — unchanged
         suggestions = _build_room_memory_suggestions(status, h, task, resolution, room_state)
-        output = _render_room_memory_suggestions(handoff_id, h.get("room_id", ""), status, suggestions)
+        output = _render_room_memory_suggestions(
+            handoff_id, h.get("room_id", ""), status, suggestions
+        )
         print(output)
     elif status == "completed" and review_state == "approved":
         # Success-path suggestions — only after approval
         suggestions = _build_room_memory_suggestions(status, h, task, resolution, room_state)
-        output = _render_room_memory_suggestions(handoff_id, h.get("room_id", ""), status, suggestions)
+        output = _render_room_memory_suggestions(
+            handoff_id, h.get("room_id", ""), status, suggestions
+        )
         print(output)
     elif status == "completed" and review_state == "pending_review":
         print(f"Handoff '{handoff_id}' is completed but not yet reviewed.")
         print(f"Completion-derived room memory updates are withheld until approval.")
-        print(f"Run 'orchctl handoff review {handoff_id}' to inspect, then approve or request changes.")
+        print(
+            f"Run 'orchctl handoff review {handoff_id}' to inspect, then approve or request changes."
+        )
     elif status == "completed" and review_state == "changes_requested":
         print(f"Handoff '{handoff_id}' has review outcome: changes_requested.")
         print(f"Completion result has not been accepted into room broad context.")
@@ -942,14 +996,16 @@ def _render_room_memory_suggestions(handoff_id, room_id, status, suggestions):
         escaped = suggestions["blocked_by"].replace('"', '\\"')
         cmd_parts.append(f'  --blocked-by "{escaped}"')
     if suggestions.get("clear_blocker"):
-        cmd_parts.append(f'  --clear-blocker')
+        cmd_parts.append(f"  --clear-blocker")
 
     lines.append("```bash")
     lines.append(" \\\n".join(cmd_parts))
     lines.append("```")
     lines.append("")
     lines.append("---")
-    lines.append("*Review before applying. This is a suggestion, not an automatic update. No state has been modified.*")
+    lines.append(
+        "*Review before applying. This is a suggestion, not an automatic update. No state has been modified.*"
+    )
 
     return "\n".join(lines)
 
@@ -957,6 +1013,7 @@ def _render_room_memory_suggestions(handoff_id, room_id, status, suggestions):
 # ---------------------------------------------------------------------------
 # review
 # ---------------------------------------------------------------------------
+
 
 def _build_review_signals(task, resolution, room_context, room_lifecycle):
     """Build review signals from evidence and criteria."""
@@ -972,7 +1029,9 @@ def _build_review_signals(task, resolution, room_context, room_lifecycle):
     # Missing verification
     if not verifications:
         if has_criteria:
-            signals.append(("WARNING", "No verification steps recorded, but acceptance criteria are defined"))
+            signals.append(
+                ("WARNING", "No verification steps recorded, but acceptance criteria are defined")
+            )
         else:
             signals.append(("WARNING", "No verification steps recorded"))
 
@@ -1005,14 +1064,31 @@ def _build_review_signals(task, resolution, room_context, room_lifecycle):
 
     if task_validation_steps:
         covered_indices = set(c.get("validation_index") for c in stored_coverage)
-        uncovered_count = sum(1 for i in range(1, len(task_validation_steps) + 1) if i not in covered_indices)
+        uncovered_count = sum(
+            1 for i in range(1, len(task_validation_steps) + 1) if i not in covered_indices
+        )
 
         if not stored_coverage:
-            signals.append(("WARNING", f"Validation contract defines {len(task_validation_steps)} step(s) but no validation coverage was recorded"))
+            signals.append(
+                (
+                    "WARNING",
+                    f"Validation contract defines {len(task_validation_steps)} step(s) but no validation coverage was recorded",
+                )
+            )
         elif uncovered_count > 0:
-            signals.append(("WARNING", f"{uncovered_count} of {len(task_validation_steps)} validation step(s) remain uncovered"))
+            signals.append(
+                (
+                    "WARNING",
+                    f"{uncovered_count} of {len(task_validation_steps)} validation step(s) remain uncovered",
+                )
+            )
         else:
-            signals.append(("NOTE", f"All {len(task_validation_steps)} validation step(s) have explicit coverage recorded — reviewer should verify adequacy"))
+            signals.append(
+                (
+                    "NOTE",
+                    f"All {len(task_validation_steps)} validation step(s) have explicit coverage recorded — reviewer should verify adequacy",
+                )
+            )
 
     # Acceptance criteria coverage signals
     acc_coverage = resolution.get("acceptance_coverage") or {}
@@ -1023,35 +1099,84 @@ def _build_review_signals(task, resolution, room_context, room_lifecycle):
 
     if task_criteria_list:
         covered_task_indices = set(c.get("criterion_index") for c in task_acc_cov)
-        uncovered_task = sum(1 for i in range(1, len(task_criteria_list) + 1) if i not in covered_task_indices)
+        uncovered_task = sum(
+            1 for i in range(1, len(task_criteria_list) + 1) if i not in covered_task_indices
+        )
         if not task_acc_cov:
-            signals.append(("WARNING", f"Task acceptance criteria define {len(task_criteria_list)} item(s) but no coverage was recorded"))
+            signals.append(
+                (
+                    "WARNING",
+                    f"Task acceptance criteria define {len(task_criteria_list)} item(s) but no coverage was recorded",
+                )
+            )
         elif uncovered_task > 0:
-            signals.append(("WARNING", f"{uncovered_task} of {len(task_criteria_list)} task acceptance criteria remain uncovered"))
+            signals.append(
+                (
+                    "WARNING",
+                    f"{uncovered_task} of {len(task_criteria_list)} task acceptance criteria remain uncovered",
+                )
+            )
         else:
-            signals.append(("NOTE", f"All {len(task_criteria_list)} task acceptance criteria have explicit coverage — reviewer should verify adequacy"))
+            signals.append(
+                (
+                    "NOTE",
+                    f"All {len(task_criteria_list)} task acceptance criteria have explicit coverage — reviewer should verify adequacy",
+                )
+            )
 
     if room_criteria_list:
         covered_room_indices = set(c.get("criterion_index") for c in room_acc_cov)
-        uncovered_room = sum(1 for i in range(1, len(room_criteria_list) + 1) if i not in covered_room_indices)
+        uncovered_room = sum(
+            1 for i in range(1, len(room_criteria_list) + 1) if i not in covered_room_indices
+        )
         if not room_acc_cov:
-            signals.append(("WARNING", f"Room acceptance criteria define {len(room_criteria_list)} item(s) but no coverage was recorded"))
+            signals.append(
+                (
+                    "WARNING",
+                    f"Room acceptance criteria define {len(room_criteria_list)} item(s) but no coverage was recorded",
+                )
+            )
         elif uncovered_room > 0:
-            signals.append(("WARNING", f"{uncovered_room} of {len(room_criteria_list)} room acceptance criteria remain uncovered"))
+            signals.append(
+                (
+                    "WARNING",
+                    f"{uncovered_room} of {len(room_criteria_list)} room acceptance criteria remain uncovered",
+                )
+            )
         else:
-            signals.append(("NOTE", f"All {len(room_criteria_list)} room acceptance criteria have explicit coverage — reviewer should verify adequacy"))
+            signals.append(
+                (
+                    "NOTE",
+                    f"All {len(room_criteria_list)} room acceptance criteria have explicit coverage — reviewer should verify adequacy",
+                )
+            )
 
     # Invariants
     if invariants:
-        signals.append(("NOTE", f"{len(invariants)} invariant(s) defined — reviewer should verify these were preserved"))
+        signals.append(
+            (
+                "NOTE",
+                f"{len(invariants)} invariant(s) defined — reviewer should verify these were preserved",
+            )
+        )
 
     # Non-goals
     if non_goals:
-        signals.append(("NOTE", f"{len(non_goals)} non-goal(s) defined — reviewer should confirm no scope creep or forbidden changes"))
+        signals.append(
+            (
+                "NOTE",
+                f"{len(non_goals)} non-goal(s) defined — reviewer should confirm no scope creep or forbidden changes",
+            )
+        )
 
     # Failure examples
     if failure_examples:
-        signals.append(("NOTE", f"{len(failure_examples)} failure example(s) defined — reviewer should confirm these failure modes were avoided"))
+        signals.append(
+            (
+                "NOTE",
+                f"{len(failure_examples)} failure example(s) defined — reviewer should confirm these failure modes were avoided",
+            )
+        )
 
     if not signals:
         signals.append(("OK", "Evidence appears complete — no warnings"))
@@ -1103,13 +1228,25 @@ def _render_review(handoff_state, room_state):
     # Build signals
     signals = _build_review_signals(task, resolution, context, lifecycle)
     snapshot = _contract_snapshot(handoff_state, room_state)
-    contract_fresh = (resolution.get("contract_snapshot") == snapshot and
-                      resolution.get("contract_sha256") == _contract_digest(snapshot))
-    if not contract_fresh and (resolution.get("contract_snapshot") is not None or
-                               any(snapshot[key] for key, *_ in _COVERAGE_GROUPS)):
-        signals = [(level, message) for level, message in signals
-                   if not (level == "NOTE" and "coverage" in message)]
-        signals.insert(0, ("WARNING", "STALE CONTRACT — recorded evidence does not match the current contract snapshot; approval is blocked"))
+    contract_fresh = resolution.get("contract_snapshot") == snapshot and resolution.get(
+        "contract_sha256"
+    ) == _contract_digest(snapshot)
+    if not contract_fresh and (
+        resolution.get("contract_snapshot") is not None
+        or any(snapshot[key] for key, *_ in _COVERAGE_GROUPS)
+    ):
+        signals = [
+            (level, message)
+            for level, message in signals
+            if not (level == "NOTE" and "coverage" in message)
+        ]
+        signals.insert(
+            0,
+            (
+                "WARNING",
+                "STALE CONTRACT — recorded evidence does not match the current contract snapshot; approval is blocked",
+            ),
+        )
     signals_text = "\n".join(f"- **{level}:** {msg}" for level, msg in signals)
 
     # Build contract review prompts
@@ -1160,8 +1297,14 @@ def _render_review(handoff_state, room_state):
     if task_validation_list:
         coverage_lines = [""]
         for i, step in enumerate(task_validation_list, 1):
-            covers = [c for c in stored_coverage if contract_fresh and isinstance(c, dict)
-                      and c.get("validation_index") == i and c.get("validation_text") == step]
+            covers = [
+                c
+                for c in stored_coverage
+                if contract_fresh
+                and isinstance(c, dict)
+                and c.get("validation_index") == i
+                and c.get("validation_text") == step
+            ]
             if covers:
                 coverage_lines.append(f"**[{i}]** {step}")
                 for c in covers:
@@ -1185,8 +1328,14 @@ def _render_review(handoff_state, room_state):
     if task_criteria_raw:
         acc_cov_lines.append("### Task-Level")
         for i, criterion in enumerate(task_criteria_raw, 1):
-            covers = [c for c in task_acc_cov if contract_fresh and isinstance(c, dict)
-                      and c.get("criterion_index") == i and c.get("criterion_text") == criterion]
+            covers = [
+                c
+                for c in task_acc_cov
+                if contract_fresh
+                and isinstance(c, dict)
+                and c.get("criterion_index") == i
+                and c.get("criterion_text") == criterion
+            ]
             acc_cov_lines.append(f"**[{i}]** {criterion}")
             if covers:
                 for c in covers:
@@ -1198,8 +1347,14 @@ def _render_review(handoff_state, room_state):
     if room_criteria_raw:
         acc_cov_lines.append("### Room-Level")
         for i, criterion in enumerate(room_criteria_raw, 1):
-            covers = [c for c in room_acc_cov if contract_fresh and isinstance(c, dict)
-                      and c.get("criterion_index") == i and c.get("criterion_text") == criterion]
+            covers = [
+                c
+                for c in room_acc_cov
+                if contract_fresh
+                and isinstance(c, dict)
+                and c.get("criterion_index") == i
+                and c.get("criterion_text") == criterion
+            ]
             acc_cov_lines.append(f"**[{i}]** {criterion}")
             if covers:
                 for c in covers:
@@ -1217,9 +1372,17 @@ def _render_review(handoff_state, room_state):
     must_coverage = resolution.get("must_address_coverage") or []
     for index, item in enumerate(snapshot["must_address"], 1):
         must_lines.append(f"**[{index}]** {item}")
-        matching = [entry for entry in must_coverage if contract_fresh and isinstance(entry, dict)
-                    and entry.get("item_index") == index and entry.get("item_text") == item]
-        must_lines.extend(f"  - Recorded evidence: {entry.get('evidence', '(none)')}" for entry in matching)
+        matching = [
+            entry
+            for entry in must_coverage
+            if contract_fresh
+            and isinstance(entry, dict)
+            and entry.get("item_index") == index
+            and entry.get("item_text") == item
+        ]
+        must_lines.extend(
+            f"  - Recorded evidence: {entry.get('evidence', '(none)')}" for entry in matching
+        )
         if not matching:
             must_lines.append("  - **UNCOVERED**")
     must_address_coverage_text = "\n".join(must_lines) or "No must-address contract defined."
@@ -1230,14 +1393,16 @@ def _render_review(handoff_state, room_state):
         must_address = review.get("must_address") or []
         must_address_text = ""
         if must_address:
-            must_address_text = "\n- **Must address:**\n" + "\n".join(f"  - {item}" for item in must_address)
+            must_address_text = "\n- **Must address:**\n" + "\n".join(
+                f"  - {item}" for item in must_address
+            )
 
         review_section = f"""
 ## Review Outcome (recorded)
-- **Outcome:** {review['outcome']}
-- **Reviewed by:** {review.get('reviewed_by', 'unknown')}
-- **Reviewed at:** {review.get('reviewed_at', 'unknown')}
-- **Note:** {review.get('note') or '(none)'}{must_address_text}"""
+- **Outcome:** {review["outcome"]}
+- **Reviewed by:** {review.get("reviewed_by", "unknown")}
+- **Reviewed at:** {review.get("reviewed_at", "unknown")}
+- **Note:** {review.get("note") or "(none)"}{must_address_text}"""
     else:
         review_section = """
 ## Review Outcome
@@ -1345,6 +1510,7 @@ def cmd_handoff_review(args):
 # review authority helpers
 # ---------------------------------------------------------------------------
 
+
 def _load_peer(peer_id: str) -> dict:
     """Load peer entry from registry. Returns the peer dict or exits with error."""
     if not os.path.isfile(storage.PEER_REGISTRY_PATH):
@@ -1371,9 +1537,11 @@ def _enforce_review_authority(handoff_state: dict, reviewer_id: str, action_name
     - Reviewer is the completer (resolution.completed_by)
     """
     from .validators import validate_slug
+
     validate_slug(reviewer_id, "peer_id")
 
     from .hierarchy import require_control
+
     try:
         require_control(handoff_state)
     except ValueError as exc:
@@ -1408,8 +1576,7 @@ def _enforce_review_authority(handoff_state: dict, reviewer_id: str, action_name
     completed_by = resolution.get("completed_by", "")
     if completed_by and reviewer_id == completed_by:
         print(
-            f"Error: Peer '{reviewer_id}' completed this handoff. "
-            f"Self-review is not allowed.",
+            f"Error: Peer '{reviewer_id}' completed this handoff. Self-review is not allowed.",
             file=sys.stderr,
         )
         sys.exit(1)
@@ -1418,6 +1585,7 @@ def _enforce_review_authority(handoff_state: dict, reviewer_id: str, action_name
 # ---------------------------------------------------------------------------
 # review outcome
 # ---------------------------------------------------------------------------
+
 
 @storage.mutation
 def cmd_handoff_approve(args):
@@ -1449,6 +1617,7 @@ def cmd_handoff_approve(args):
         sys.exit(1)
 
     from .hierarchy import require_team_approval
+
     try:
         hierarchical_review = require_team_approval(handoff_state, reviewer)
     except ValueError as exc:
@@ -1456,12 +1625,11 @@ def cmd_handoff_approve(args):
     _check_contract_evidence(handoff_state, room_state)
     if (handoff_state.get("execution") or {}).get("cto"):
         from .cto_runtime import require_verified
+
         try:
             require_verified(handoff_state, room_state)
         except ValueError as exc:
             _reject(str(exc))
-
-
 
     # ---------------------------------------------------------------------------
     # delegate_required role-enforcement gate (V1)
@@ -1600,7 +1768,10 @@ def cmd_handoff_approve(args):
 
     # Wiki suggestion (best-effort, after approve output)
     from .wiki_suggest import _try_wiki_suggest_auto
-    storage.after_commit(lambda: _try_wiki_suggest_auto(handoff_id, handoff_state, room_state, "approve"))
+
+    storage.after_commit(
+        lambda: _try_wiki_suggest_auto(handoff_id, handoff_state, room_state, "approve")
+    )
 
 
 @storage.mutation
@@ -1613,8 +1784,10 @@ def cmd_handoff_request_changes(args):
     handoff_state, room_state = _load_handoff_with_room(handoff_id)
     _enforce_review_authority(handoff_state, reviewer, "request changes")
     _preflight_handoff_room(handoff_state)
-    if not isinstance(must_address, list) or not must_address or any(
-        not isinstance(item, str) or not item.strip() for item in must_address
+    if (
+        not isinstance(must_address, list)
+        or not must_address
+        or any(not isinstance(item, str) or not item.strip() for item in must_address)
     ):
         _reject("request-changes requires non-empty must-address items")
 
@@ -1660,6 +1833,7 @@ def cmd_handoff_request_changes(args):
 # rework
 # ---------------------------------------------------------------------------
 
+
 @storage.mutation
 def cmd_handoff_rework(args):
     source_id = args.handoff_id
@@ -1674,34 +1848,46 @@ def cmd_handoff_rework(args):
     source_task = source_state.get("task", {})
     source_review = source_state.get("review", {})
     from .hierarchy import require_control
+
     try:
         require_control(source_state)
     except ValueError as exc:
         _reject(str(exc))
     inherited_policy = _execution_policy(source_state)
     from . import fixed_check_conditions as fixed
+
     try:
-        if fixed.FIELD not in source_task and 'fixed_check_conditions_sha256' in source_state.get('execution', {}):
-            raise ValueError('Fixed-check seal without its declaration; preserve the original contract')
-        fixed.require_seal(source_task, source_state.get('execution', {}).get('fixed_check_conditions_sha256'))
+        if fixed.FIELD not in source_task and "fixed_check_conditions_sha256" in source_state.get(
+            "execution", {}
+        ):
+            raise ValueError(
+                "Fixed-check seal without its declaration; preserve the original contract"
+            )
+        fixed.require_seal(
+            source_task, source_state.get("execution", {}).get("fixed_check_conditions_sha256")
+        )
     except ValueError as exc:
         _reject(str(exc))
     cto = inherited_policy.get("cto")
     if cto is not None:
         from .budget_policy import overall
-        hierarchical=inherited_policy.get('hierarchy')
-        root_policy={}
+
+        hierarchical = inherited_policy.get("hierarchy")
+        root_policy = {}
         if hierarchical:
             from . import hierarchy as org
-            root_policy=org._root(hierarchical['root'])[1]['policy']
-        if not (hierarchical and overall(root_policy)) and cto["rework_depth"] >= cto["limits"]["max_reworks"]:
+
+            root_policy = org._root(hierarchical["root"])[1]["policy"]
+        if (
+            not (hierarchical and overall(root_policy))
+            and cto["rework_depth"] >= cto["limits"]["max_reworks"]
+        ):
             _reject("CTO rework budget exhausted; user decision required")
         if source_state.get("rework_children"):
             _reject("CTO rework already exists; resume the recorded child")
         cto["rework_depth"] += 1
         cto.pop("runtime", None)
         cto.pop("verification", None)
-
 
     _preflight_handoff_room(source_state)
 
@@ -1737,9 +1923,10 @@ def cmd_handoff_rework(args):
 
     # Generate new handoff id
     room_id = source_h.get("room_id")
+
     def candidate(counter):
         suffix = f"-rework-{counter}"
-        return source_id[:64 - len(suffix)].rstrip("-") + suffix
+        return source_id[: 64 - len(suffix)].rstrip("-") + suffix
 
     rework_id = candidate(1)
 
@@ -1801,12 +1988,11 @@ def cmd_handoff_rework(args):
     }
 
     if fixed.FIELD in source_task:
-        new_state['task'][fixed.FIELD] = copy.deepcopy(source_task[fixed.FIELD])
+        new_state["task"][fixed.FIELD] = copy.deepcopy(source_task[fixed.FIELD])
     storage.write_state(storage.handoff_path(rework_id), new_state)
     if cto is not None or source_state.get("execution", {}).get("hierarchy"):
         source_state["rework_children"] = [rework_id]
         storage.write_state(storage.handoff_path(source_id), source_state)
-
 
     # Room log
     log_entry = (
@@ -1828,7 +2014,10 @@ def cmd_handoff_rework(args):
     # Wiki suggestion (best-effort, after rework output)
     # Use source handoff for wiki suggest, not the new rework handoff
     from .wiki_suggest import _try_wiki_suggest_auto
-    storage.after_commit(lambda: _try_wiki_suggest_auto(source_id, source_state, room_state, "rework"))
+
+    storage.after_commit(
+        lambda: _try_wiki_suggest_auto(source_id, source_state, room_state, "rework")
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -1871,6 +2060,7 @@ def _assert_assignee(state: dict, peer_id: str, handoff_id: str) -> None:
 
 def _write_transition(handoff_id: str, state: dict, updates: dict) -> None:
     from .hierarchy import require_control
+
     try:
         require_control(state)
     except ValueError as exc:
@@ -1889,11 +2079,10 @@ def _write_transition(handoff_id: str, state: dict, updates: dict) -> None:
     storage.write_state(storage.handoff_path(handoff_id), state)
 
 
-def _log_transition(room_id: str, handoff_id: str, peer_id: str, action: str, extra: str, now: str) -> None:
-    entry = (
-        f"\n## {now} — {peer_id}\n"
-        f"- Handoff `{handoff_id}` {action} by {peer_id}\n"
-    )
+def _log_transition(
+    room_id: str, handoff_id: str, peer_id: str, action: str, extra: str, now: str
+) -> None:
+    entry = f"\n## {now} — {peer_id}\n- Handoff `{handoff_id}` {action} by {peer_id}\n"
     if extra:
         entry += f"- {extra}\n"
     storage.append_log(storage.room_log_path(room_id), entry)
@@ -1903,6 +2092,7 @@ def _log_transition(room_id: str, handoff_id: str, peer_id: str, action: str, ex
 # ---------------------------------------------------------------------------
 # claim
 # ---------------------------------------------------------------------------
+
 
 @storage.mutation
 def cmd_handoff_claim(args):
@@ -1917,22 +2107,27 @@ def cmd_handoff_claim(args):
     _preflight_handoff_room(state)
 
     now = storage.now_iso()
-    _write_transition(handoff_id, state, {
-        "handoff.status": "claimed",
-        "handoff.to": peer_id,
-        "timestamps.claimed_at": now,
-    })
+    _write_transition(
+        handoff_id,
+        state,
+        {
+            "handoff.status": "claimed",
+            "handoff.to": peer_id,
+            "timestamps.claimed_at": now,
+        },
+    )
 
     room_id = state["handoff"]["room_id"]
     _log_transition(room_id, handoff_id, peer_id, "claimed", "", now)
 
-    if not getattr(args, 'quiet', False):
+    if not getattr(args, "quiet", False):
         print(f"Handoff '{handoff_id}' claimed by '{peer_id}'.")
 
 
 # ---------------------------------------------------------------------------
 # block
 # ---------------------------------------------------------------------------
+
 
 @storage.mutation
 def cmd_handoff_block(args):
@@ -1948,12 +2143,16 @@ def cmd_handoff_block(args):
     _preflight_handoff_room(state)
 
     now = storage.now_iso()
-    _write_transition(handoff_id, state, {
-        "handoff.status": "blocked",
-        "timestamps.blocked_at": now,
-        "resolution.blocked_by": peer_id,
-        "resolution.blocked_reason": reason,
-    })
+    _write_transition(
+        handoff_id,
+        state,
+        {
+            "handoff.status": "blocked",
+            "timestamps.blocked_at": now,
+            "resolution.blocked_by": peer_id,
+            "resolution.blocked_reason": reason,
+        },
+    )
 
     room_id = state["handoff"]["room_id"]
     _log_transition(room_id, handoff_id, peer_id, "blocked", f"Reason: {reason}", now)
@@ -2027,6 +2226,7 @@ def _utc_iso_to_epoch(s):
         return None
     try:
         from datetime import datetime, timezone
+
         if s.endswith("Z"):
             dt = datetime.strptime(s, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
         else:
@@ -2194,10 +2394,7 @@ def _write_adversarial_review_atomic(
     pid = os.getpid()
     try:
         for attempt in range(max_attempts):
-            final_name = (
-                f"{timestamp}.md" if attempt == 0
-                else f"{timestamp}-{attempt}.md"
-            )
+            final_name = f"{timestamp}.md" if attempt == 0 else f"{timestamp}-{attempt}.md"
 
             # Acquire a unique temp name. Name MUST NOT end in '.md' so
             # reader's endswith('.md') filter skips it on partial-write
@@ -2210,8 +2407,7 @@ def _write_adversarial_review_atomic(
                 try:
                     temp_fd = os.open(
                         candidate,
-                        os.O_CREAT | os.O_EXCL | os.O_WRONLY
-                        | os.O_NOFOLLOW | os.O_CLOEXEC,
+                        os.O_CREAT | os.O_EXCL | os.O_WRONLY | os.O_NOFOLLOW | os.O_CLOEXEC,
                         0o600,
                         dir_fd=fd,
                     )
@@ -2258,8 +2454,10 @@ def _write_adversarial_review_atomic(
                 # following any newly-planted symlink at the final name.
                 try:
                     os.link(
-                        temp_name, final_name,
-                        src_dir_fd=fd, dst_dir_fd=fd,
+                        temp_name,
+                        final_name,
+                        src_dir_fd=fd,
+                        dst_dir_fd=fd,
                         follow_symlinks=False,
                     )
                     published = True
@@ -2460,6 +2658,7 @@ def cmd_handoff_add_subtask(args):
         sys.exit(1)
     _execution_policy(state)
     from .hierarchy import require_control
+
     try:
         require_control(state)
     except ValueError as exc:
@@ -2549,15 +2748,19 @@ def cmd_handoff_complete(args):
     _store_evidence(state["resolution"], groups, snapshot)
     state["resolution"]["evidence_revision"] = 1
 
-    _write_transition(handoff_id, state, {
-        "handoff.status": "completed",
-        "timestamps.completed_at": now,
-        "resolution.completed_by": peer_id,
-        "resolution.summary": summary,
-        "resolution.files_changed": files,
-        "resolution.verification": verifications,
-        "resolution.risks": risks,
-    })
+    _write_transition(
+        handoff_id,
+        state,
+        {
+            "handoff.status": "completed",
+            "timestamps.completed_at": now,
+            "resolution.completed_by": peer_id,
+            "resolution.summary": summary,
+            "resolution.files_changed": files,
+            "resolution.verification": verifications,
+            "resolution.risks": risks,
+        },
+    )
 
     room_id = state["handoff"]["room_id"]
     extra_parts = [f"Summary: {summary}"]
@@ -2569,7 +2772,7 @@ def cmd_handoff_complete(args):
         extra_parts.append(f"{len(risks)} risk(s)")
     _log_transition(room_id, handoff_id, peer_id, "completed", " | ".join(extra_parts), now)
 
-    if not getattr(args, 'quiet', False):
+    if not getattr(args, "quiet", False):
         print(f"Handoff '{handoff_id}' completed by '{peer_id}'.")
         print(f"  summary: {summary}")
         if files:
@@ -2599,11 +2802,14 @@ def cmd_handoff_supplement_evidence(args):
     _preflight_handoff_room(state)
     snapshot = _contract_snapshot(state, room_state)
     submitted = _parse_evidence_submission(args, snapshot)
-    stale = (resolution.get("contract_snapshot") != snapshot or
-             resolution.get("contract_sha256") != _contract_digest(snapshot))
+    stale = resolution.get("contract_snapshot") != snapshot or resolution.get(
+        "contract_sha256"
+    ) != _contract_digest(snapshot)
     refresh = getattr(args, "refresh_contract", False)
     if stale and not refresh:
-        _reject("contract changed or snapshot missing; use --refresh-contract and resubmit all coverage")
+        _reject(
+            "contract changed or snapshot missing; use --refresh-contract and resubmit all coverage"
+        )
     if refresh:
         _validate_coverage(submitted, snapshot)
         groups = submitted
@@ -2612,7 +2818,9 @@ def cmd_handoff_supplement_evidence(args):
         _validate_coverage(groups, snapshot, require_all=False)
         for key, _, index_key, _, _ in _COVERAGE_GROUPS:
             replacements = {record[index_key] for record in submitted[key]}
-            groups[key] = [record for record in groups[key] if record[index_key] not in replacements]
+            groups[key] = [
+                record for record in groups[key] if record[index_key] not in replacements
+            ]
             groups[key].extend(submitted[key])
     added_fields = {
         "files_changed": getattr(args, "files", None) or [],
@@ -2621,7 +2829,9 @@ def cmd_handoff_supplement_evidence(args):
     }
     if not refresh and not any(submitted.values()) and not any(added_fields.values()):
         _reject("no evidence supplement supplied")
-    previous = copy.deepcopy({key: value for key, value in resolution.items() if key != "evidence_history"})
+    previous = copy.deepcopy(
+        {key: value for key, value in resolution.items() if key != "evidence_history"}
+    )
     _store_evidence(resolution, groups, snapshot)
     for key, additions in added_fields.items():
         if any(not isinstance(value, str) or not value.strip() for value in additions):
@@ -2635,14 +2845,21 @@ def cmd_handoff_supplement_evidence(args):
     if not isinstance(history, list):
         _reject("evidence_history must be a list")
     now = storage.now_iso()
-    history.append({"at": now, "by": peer_id, "note": note.strip(),
-                    "action": "refresh_contract" if refresh else "supplement",
-                    "previous": previous})
+    history.append(
+        {
+            "at": now,
+            "by": peer_id,
+            "note": note.strip(),
+            "action": "refresh_contract" if refresh else "supplement",
+            "previous": previous,
+        }
+    )
     resolution["evidence_history"] = history
     state["resolution"] = resolution
     storage.write_state(storage.handoff_path(handoff_id), state)
-    _log_transition(state["handoff"]["room_id"], handoff_id, peer_id,
-                    "evidence supplemented", note.strip(), now)
+    _log_transition(
+        state["handoff"]["room_id"], handoff_id, peer_id, "evidence supplemented", note.strip(), now
+    )
     print(f"Evidence supplemented for '{handoff_id}' at revision {revision + 1}.")
     print("Evidence is recorded for independent review; this does not establish correctness.")
 
@@ -2665,10 +2882,20 @@ def cmd_handoff_unblock(args):
     history = resolution.get("unblock_history") or []
     if not isinstance(history, list):
         _reject("unblock_history must be a list")
-    history.append({"at": now, "by": peer_id, "note": note.strip(),
-                    "blocked_at": state.get("timestamps", {}).get("blocked_at"),
-                    "blocked_reason": resolution.get("blocked_reason")})
+    history.append(
+        {
+            "at": now,
+            "by": peer_id,
+            "note": note.strip(),
+            "blocked_at": state.get("timestamps", {}).get("blocked_at"),
+            "blocked_reason": resolution.get("blocked_reason"),
+        }
+    )
     resolution["unblock_history"] = history
-    _write_transition(handoff_id, state, {"handoff.status": "claimed", "timestamps.unblocked_at": now})
-    _log_transition(state["handoff"]["room_id"], handoff_id, peer_id, "unblocked", note.strip(), now)
+    _write_transition(
+        handoff_id, state, {"handoff.status": "claimed", "timestamps.unblocked_at": now}
+    )
+    _log_transition(
+        state["handoff"]["room_id"], handoff_id, peer_id, "unblocked", note.strip(), now
+    )
     print(f"Handoff '{handoff_id}' unblocked by '{peer_id}'.")

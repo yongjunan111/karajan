@@ -1,4 +1,5 @@
 """Invalid operator settings must never turn on runtime actions by truthiness."""
+
 from pathlib import Path
 import sys
 
@@ -9,18 +10,21 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from lib import config
 
 
-@pytest.mark.parametrize("raw", [
-    {"dispatch": {"auto_register_peer": "false"}},
-    {"dispatch": {"auto_launch_worker": "true"}},
-    {"dispatch": {"auto_launch_worker": 1}},
-    {"wiki": {"auto_suggest": None}},
-    {"worker": "claude"},
-    {"dispatch": []},
-    {"worker": {"permissions_mode": "skip"}},
-    {"worker": {"claude_bin": []}},
-    {"worker": {"claude_bin": ""}},
-    {"worker": {"model": 12}},
-])
+@pytest.mark.parametrize(
+    "raw",
+    [
+        {"dispatch": {"auto_register_peer": "false"}},
+        {"dispatch": {"auto_launch_worker": "true"}},
+        {"dispatch": {"auto_launch_worker": 1}},
+        {"wiki": {"auto_suggest": None}},
+        {"worker": "claude"},
+        {"dispatch": []},
+        {"worker": {"permissions_mode": "skip"}},
+        {"worker": {"claude_bin": []}},
+        {"worker": {"claude_bin": ""}},
+        {"worker": {"model": 12}},
+    ],
+)
 def test_invalid_settings_fail_closed(tmp_path, monkeypatch, raw):
     path = tmp_path / "config.yaml"
     path.write_text(yaml.safe_dump(raw))

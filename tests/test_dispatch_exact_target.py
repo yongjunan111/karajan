@@ -14,6 +14,7 @@ These tests cover:
 All tests are hermetic: tmp runtime dir + monkeypatched tmux helpers; no real
 .orchestrator/ state and no real tmux are touched.
 """
+
 import os
 import sys
 import unittest
@@ -58,16 +59,14 @@ class FreshDispatchTestBase(ReuseRaceTestBase):
                 dispatch,
                 "_tmux_create_session",
                 side_effect=lambda name, cwd: (
-                    self.create_session_calls.append((name, cwd))
-                    or self.create_session_return
+                    self.create_session_calls.append((name, cwd)) or self.create_session_return
                 ),
             ),
             mock.patch.object(
                 dispatch,
                 "_tmux_capture_pane_target",
                 side_effect=lambda name: (
-                    self.capture_pane_calls.append(name)
-                    or self.capture_pane_return
+                    self.capture_pane_calls.append(name) or self.capture_pane_return
                 ),
             ),
         ]
@@ -159,10 +158,7 @@ class TestFreshDispatchCaptureRollback(FreshDispatchTestBase):
         # No session state file written
         # (we don't know the exact session_id without recomputing, but the
         #  sessions dir should be empty of any .yaml files)
-        leftover = [
-            f for f in os.listdir(self.sessions_dir)
-            if f.endswith(".yaml")
-        ]
+        leftover = [f for f in os.listdir(self.sessions_dir) if f.endswith(".yaml")]
         self.assertEqual(leftover, [], f"no session state should be written, got {leftover}")
 
         # No dispatch artifact, no hook inject, no bootstrap, no send-keys

@@ -2,6 +2,7 @@
 
 All tests are hermetic: tmp dirs, monkeypatch, no real state.
 """
+
 import os
 import sys
 import pytest
@@ -25,6 +26,7 @@ from lib.wiki_suggest import (  # noqa: E402
 # ---------------------------------------------------------------------------
 # Helpers (same pattern as test_alpha_fixes.py)
 # ---------------------------------------------------------------------------
+
 
 class Args:
     def __init__(self, **kwargs):
@@ -145,6 +147,7 @@ def _patch_storage(monkeypatch, base_dir):
 # Group 1: Continuity detection
 # ---------------------------------------------------------------------------
 
+
 def test_continuity_rework_always_continuous(monkeypatch, tmp_path):
     """handoff with rework_of field → is_continuous=True, continuity_reason='rework_lineage'."""
     base_dir = str(tmp_path)
@@ -254,6 +257,7 @@ def test_continuity_different_room_not_counted(monkeypatch, tmp_path):
 # Group 2: Delta extraction
 # ---------------------------------------------------------------------------
 
+
 def _make_continuity(cycle_count=2, reason="same_room_prior_review"):
     return {
         "is_continuous": True,
@@ -353,6 +357,7 @@ def test_delta_no_hints_empty_sources():
 # Group 3: Strength
 # ---------------------------------------------------------------------------
 
+
 def test_strength_high_for_approve():
     """source_event='approve' → strength='high'."""
     handoff_state = {
@@ -395,6 +400,7 @@ def test_strength_medium_for_rework():
 # Group 4: Dedupe
 # ---------------------------------------------------------------------------
 
+
 def test_dedupe_same_hint_filtered():
     """Prior handoff has stored hint matching current → duplicate filtered."""
     prior_state = {
@@ -403,7 +409,10 @@ def test_dedupe_same_hint_filtered():
         "wiki_suggest": {
             "generated_hints": {
                 "lessons": ["same note as before"],  # normalized
-                "decisions": [], "deferred": [], "patterns": [], "current_state": [],
+                "decisions": [],
+                "deferred": [],
+                "patterns": [],
+                "current_state": [],
             }
         },
     }
@@ -412,7 +421,9 @@ def test_dedupe_same_hint_filtered():
         "review": {"outcome": "approved", "note": "Same note as before"},
     }
     room_state = {"room": {"id": "r1"}, "lifecycle": {"current_phase": "execution"}}
-    delta = build_wiki_delta(handoff_state, room_state, _make_continuity(), "approve", [prior_state])
+    delta = build_wiki_delta(
+        handoff_state, room_state, _make_continuity(), "approve", [prior_state]
+    )
     assert all(h["hint"] != "Same note as before" for h in delta["pages"]["lessons"])
 
 
@@ -424,7 +435,10 @@ def test_dedupe_different_hints_kept():
         "wiki_suggest": {
             "generated_hints": {
                 "lessons": ["prior note"],  # different from current
-                "decisions": [], "deferred": [], "patterns": [], "current_state": [],
+                "decisions": [],
+                "deferred": [],
+                "patterns": [],
+                "current_state": [],
             }
         },
     }
@@ -433,7 +447,9 @@ def test_dedupe_different_hints_kept():
         "review": {"outcome": "approved", "note": "New different note"},
     }
     room_state = {"room": {"id": "r1"}, "lifecycle": {"current_phase": "execution"}}
-    delta = build_wiki_delta(handoff_state, room_state, _make_continuity(), "approve", [prior_state])
+    delta = build_wiki_delta(
+        handoff_state, room_state, _make_continuity(), "approve", [prior_state]
+    )
     hints = [h["hint"] for h in delta["pages"]["lessons"]]
     assert "New different note" in hints
 
@@ -441,6 +457,7 @@ def test_dedupe_different_hints_kept():
 # ---------------------------------------------------------------------------
 # Group 5: CLI integration
 # ---------------------------------------------------------------------------
+
 
 def test_wiki_suggest_cli_approved_handoff(monkeypatch, tmp_path, capsys):
     """Approved handoff with review.note in continuous room → outputs suggestions."""
@@ -510,6 +527,7 @@ def test_wiki_suggest_cli_not_completed_errors(monkeypatch, tmp_path):
 # Group 6: Auto-invoke integration
 # ---------------------------------------------------------------------------
 
+
 def test_auto_suggest_disabled_by_config(monkeypatch, tmp_path, capsys):
     """wiki.auto_suggest=false → _try_wiki_suggest_auto produces no output."""
     base_dir = str(tmp_path)
@@ -533,6 +551,7 @@ def test_auto_suggest_disabled_by_config(monkeypatch, tmp_path, capsys):
 
     # Patch load_config to return wiki.auto_suggest=False
     from lib import config as config_module
+
     monkeypatch.setattr(config_module, "load_config", lambda: {"wiki": {"auto_suggest": False}})
 
     handoff_state = storage.read_state(storage.handoff_path("test-handoff"))
@@ -557,7 +576,10 @@ def test_auto_suggest_exception_safe(monkeypatch, tmp_path, capsys):
 
     # Make detect_continuity raise an unexpected error
     import lib.wiki_suggest as ws_module
-    monkeypatch.setattr(ws_module, "detect_continuity", lambda *a, **kw: (_ for _ in ()).throw(RuntimeError("boom")))
+
+    monkeypatch.setattr(
+        ws_module, "detect_continuity", lambda *a, **kw: (_ for _ in ()).throw(RuntimeError("boom"))
+    )
 
     handoff_state = {
         "handoff": {"id": "test-handoff", "room_id": "test-room"},
@@ -576,9 +598,18 @@ def test_auto_suggest_exception_safe(monkeypatch, tmp_path, capsys):
 # Group 7: Rework lineage chain walking (Bug 1 regression tests)
 # ---------------------------------------------------------------------------
 
-def _write_handoff(base_dir, handoff_id, room_id="test-room", status="completed",
-                   review_outcome=None, review_note="", rework_of=None,
-                   must_address=None, risks=None):
+
+def _write_handoff(
+    base_dir,
+    handoff_id,
+    room_id="test-room",
+    status="completed",
+    review_outcome=None,
+    review_note="",
+    rework_of=None,
+    must_address=None,
+    risks=None,
+):
     """Write a minimal handoff YAML file directly."""
     state = {
         "handoff": {
@@ -642,12 +673,25 @@ def test_rework_chain_3_levels(monkeypatch, tmp_path):
     _setup_orch_dir(base_dir)
     _patch_storage(monkeypatch, base_dir)
 
-    _write_handoff(base_dir, "source", room_id="test-room", status="completed",
-                   review_outcome="approved")
-    _write_handoff(base_dir, "rework-1", room_id="test-room", status="completed",
-                   review_outcome="approved", rework_of="source")
-    _write_handoff(base_dir, "rework-2", room_id="test-room", status="completed",
-                   review_outcome="approved", rework_of="rework-1")
+    _write_handoff(
+        base_dir, "source", room_id="test-room", status="completed", review_outcome="approved"
+    )
+    _write_handoff(
+        base_dir,
+        "rework-1",
+        room_id="test-room",
+        status="completed",
+        review_outcome="approved",
+        rework_of="source",
+    )
+    _write_handoff(
+        base_dir,
+        "rework-2",
+        room_id="test-room",
+        status="completed",
+        review_outcome="approved",
+        rework_of="rework-1",
+    )
 
     result = detect_continuity("test-room", "rework-2")
 
@@ -663,12 +707,20 @@ def test_rework_lineage_ignores_unrelated(monkeypatch, tmp_path):
     _setup_orch_dir(base_dir)
     _patch_storage(monkeypatch, base_dir)
 
-    _write_handoff(base_dir, "source", room_id="test-room", status="completed",
-                   review_outcome="approved")
-    _write_handoff(base_dir, "unrelated", room_id="test-room", status="completed",
-                   review_outcome="approved")
-    _write_handoff(base_dir, "rework-1", room_id="test-room", status="completed",
-                   review_outcome="approved", rework_of="source")
+    _write_handoff(
+        base_dir, "source", room_id="test-room", status="completed", review_outcome="approved"
+    )
+    _write_handoff(
+        base_dir, "unrelated", room_id="test-room", status="completed", review_outcome="approved"
+    )
+    _write_handoff(
+        base_dir,
+        "rework-1",
+        room_id="test-room",
+        status="completed",
+        review_outcome="approved",
+        rework_of="source",
+    )
 
     result = detect_continuity("test-room", "rework-1")
 
@@ -684,8 +736,14 @@ def test_broken_lineage_failsoft(monkeypatch, tmp_path):
     _patch_storage(monkeypatch, base_dir)
 
     # rework-1 with rework_of pointing to non-existent "ghost"
-    _write_handoff(base_dir, "rework-1", room_id="test-room", status="completed",
-                   review_outcome="approved", rework_of="ghost")
+    _write_handoff(
+        base_dir,
+        "rework-1",
+        room_id="test-room",
+        status="completed",
+        review_outcome="approved",
+        rework_of="ghost",
+    )
 
     result = detect_continuity("test-room", "rework-1")
 
@@ -700,6 +758,7 @@ def test_broken_lineage_failsoft(monkeypatch, tmp_path):
 # Group 8: Per-page dedupe (Bug 2 regression tests)
 # ---------------------------------------------------------------------------
 
+
 def test_decisions_dedupe(monkeypatch, tmp_path):
     """Decision deduped only when prior has stored fingerprint for that decision."""
     # Prior stored "use rest over grpc" as a generated decision hint
@@ -708,7 +767,10 @@ def test_decisions_dedupe(monkeypatch, tmp_path):
         "review": {"outcome": "approved", "note": ""},
         "wiki_suggest": {
             "generated_hints": {
-                "lessons": [], "deferred": [], "patterns": [], "current_state": [],
+                "lessons": [],
+                "deferred": [],
+                "patterns": [],
+                "current_state": [],
                 "decisions": ["use rest over grpc"],  # was actually suggested
             }
         },
@@ -722,7 +784,9 @@ def test_decisions_dedupe(monkeypatch, tmp_path):
         "lifecycle": {"current_phase": "execution"},
         "discovery": {"decisions_made": ["Use REST over gRPC"]},
     }
-    delta = build_wiki_delta(handoff_state, room_state, _make_continuity(), "approve", [prior_state])
+    delta = build_wiki_delta(
+        handoff_state, room_state, _make_continuity(), "approve", [prior_state]
+    )
     hints = [h["hint"] for h in delta["pages"]["decisions"]]
     assert "Use REST over gRPC" not in hints
 
@@ -735,7 +799,10 @@ def test_deferred_dedupe(monkeypatch, tmp_path):
         "resolution": {"risks": ["Token refresh deferred to v2"]},
         "wiki_suggest": {
             "generated_hints": {
-                "lessons": [], "decisions": [], "patterns": [], "current_state": [],
+                "lessons": [],
+                "decisions": [],
+                "patterns": [],
+                "current_state": [],
                 "deferred": ["token refresh deferred to v2"],  # normalized, was suggested
             }
         },
@@ -746,7 +813,9 @@ def test_deferred_dedupe(monkeypatch, tmp_path):
         "resolution": {"risks": ["Token refresh deferred to v2"]},
     }
     room_state = {"room": {"id": "r1"}, "lifecycle": {"current_phase": "execution"}}
-    delta = build_wiki_delta(handoff_state, room_state, _make_continuity(), "approve", [prior_state])
+    delta = build_wiki_delta(
+        handoff_state, room_state, _make_continuity(), "approve", [prior_state]
+    )
     hints = [h["hint"] for h in delta["pages"]["deferred"]]
     assert "Token refresh deferred to v2" not in hints
 
@@ -758,7 +827,10 @@ def test_current_state_blocker_resolved_dedupe(monkeypatch, tmp_path):
         "review": {"outcome": "approved", "note": ""},
         "wiki_suggest": {
             "generated_hints": {
-                "lessons": [], "decisions": [], "deferred": [], "patterns": [],
+                "lessons": [],
+                "decisions": [],
+                "deferred": [],
+                "patterns": [],
                 "current_state": ["blocker resolved \u2014 room is no longer blocked."],
             }
         },
@@ -768,7 +840,9 @@ def test_current_state_blocker_resolved_dedupe(monkeypatch, tmp_path):
         "review": {"outcome": "approved", "note": ""},
     }
     room_state = {"room": {"id": "r1"}, "lifecycle": {"current_phase": "execution"}}
-    delta = build_wiki_delta(handoff_state, room_state, _make_continuity(), "approve", [prior_blocked])
+    delta = build_wiki_delta(
+        handoff_state, room_state, _make_continuity(), "approve", [prior_blocked]
+    )
     hints = [h["hint"] for h in delta["pages"]["current_state"]]
     assert "Blocker resolved — room is no longer blocked." not in hints
 
@@ -780,8 +854,13 @@ def test_patterns_dedupe_count_independent(monkeypatch, tmp_path):
         "review": {"outcome": "approved", "note": ""},
         "wiki_suggest": {
             "generated_hints": {
-                "lessons": [], "decisions": [], "deferred": [], "current_state": [],
-                "patterns": ["repeated rework pattern detected: cycles on this room."],  # digits stripped
+                "lessons": [],
+                "decisions": [],
+                "deferred": [],
+                "current_state": [],
+                "patterns": [
+                    "repeated rework pattern detected: cycles on this room."
+                ],  # digits stripped
             }
         },
     }
@@ -791,8 +870,10 @@ def test_patterns_dedupe_count_independent(monkeypatch, tmp_path):
     }
     room_state = {"room": {"id": "r1"}, "lifecycle": {"current_phase": "execution"}}
     continuity = {
-        "is_continuous": True, "cycle_count": 4,
-        "prior_handoffs": ["h-orig", "h0"], "continuity_reason": "rework_lineage",
+        "is_continuous": True,
+        "cycle_count": 4,
+        "prior_handoffs": ["h-orig", "h0"],
+        "continuity_reason": "rework_lineage",
     }
     delta = build_wiki_delta(handoff_state, room_state, continuity, "approve", [prior_state])
     hints = [h["hint"] for h in delta["pages"]["patterns"]]
@@ -802,6 +883,7 @@ def test_patterns_dedupe_count_independent(monkeypatch, tmp_path):
 # ---------------------------------------------------------------------------
 # Group 9: Fingerprint storage + new-decision / first-time surface bugs
 # ---------------------------------------------------------------------------
+
 
 def test_new_decision_not_deduped_without_fingerprint():
     """New decision in room should NOT be deduped when prior has no stored fingerprint."""
@@ -819,7 +901,9 @@ def test_new_decision_not_deduped_without_fingerprint():
         "lifecycle": {"current_phase": "execution"},
         "discovery": {"decisions_made": ["Brand new decision"]},
     }
-    delta = build_wiki_delta(handoff_state, room_state, _make_continuity(), "approve", [prior_state])
+    delta = build_wiki_delta(
+        handoff_state, room_state, _make_continuity(), "approve", [prior_state]
+    )
     hints = [h["hint"] for h in delta["pages"]["decisions"]]
     assert "Brand new decision" in hints
 
@@ -837,7 +921,9 @@ def test_blocker_resolved_appears_first_time():
         "review": {"outcome": "approved", "note": ""},
     }
     room_state = {"room": {"id": "r1"}, "lifecycle": {"current_phase": "execution"}}
-    delta = build_wiki_delta(handoff_state, room_state, _make_continuity(), "approve", [prior_blocked])
+    delta = build_wiki_delta(
+        handoff_state, room_state, _make_continuity(), "approve", [prior_blocked]
+    )
     hints = [h["hint"] for h in delta["pages"]["current_state"]]
     assert "Blocker resolved — room is no longer blocked." in hints
 
@@ -855,8 +941,10 @@ def test_pattern_appears_first_threshold():
     }
     room_state = {"room": {"id": "r1"}, "lifecycle": {"current_phase": "execution"}}
     continuity = {
-        "is_continuous": True, "cycle_count": 3,
-        "prior_handoffs": ["h-orig", "h0"], "continuity_reason": "rework_lineage",
+        "is_continuous": True,
+        "cycle_count": 3,
+        "prior_handoffs": ["h-orig", "h0"],
+        "continuity_reason": "rework_lineage",
     }
     delta = build_wiki_delta(handoff_state, room_state, continuity, "approve", [prior_state])
     hints = [h["hint"] for h in delta["pages"]["patterns"]]
@@ -869,12 +957,24 @@ def test_manual_wiki_suggest_does_not_store_fingerprint(monkeypatch, tmp_path):
     _setup_orch_dir(base_dir)
     _patch_storage(monkeypatch, base_dir)
 
-    _write_handoff(base_dir, "prior", room_id="test-room", status="completed",
-                   review_outcome="approved", review_note="prior note")
-    _write_handoff(base_dir, "current", room_id="test-room", status="completed",
-                   review_outcome="approved", review_note="Important lesson learned")
+    _write_handoff(
+        base_dir,
+        "prior",
+        room_id="test-room",
+        status="completed",
+        review_outcome="approved",
+        review_note="prior note",
+    )
+    _write_handoff(
+        base_dir,
+        "current",
+        room_id="test-room",
+        status="completed",
+        review_outcome="approved",
+        review_note="Important lesson learned",
+    )
 
-    args = type('Args', (), {"handoff_id": "current"})()
+    args = type("Args", (), {"handoff_id": "current"})()
     cmd_handoff_wiki_suggest(args)
 
     # Manual command must NOT store fingerprints
@@ -888,12 +988,25 @@ def test_auto_hook_stores_fingerprint(monkeypatch, tmp_path):
     _setup_orch_dir(base_dir)
     _patch_storage(monkeypatch, base_dir)
 
-    _write_handoff(base_dir, "prior", room_id="test-room", status="completed",
-                   review_outcome="approved", review_note="prior note")
-    _write_handoff(base_dir, "current", room_id="test-room", status="completed",
-                   review_outcome="approved", review_note="Auto lesson")
+    _write_handoff(
+        base_dir,
+        "prior",
+        room_id="test-room",
+        status="completed",
+        review_outcome="approved",
+        review_note="prior note",
+    )
+    _write_handoff(
+        base_dir,
+        "current",
+        room_id="test-room",
+        status="completed",
+        review_outcome="approved",
+        review_note="Auto lesson",
+    )
 
     from lib import config as config_module
+
     monkeypatch.setattr(config_module, "load_config", lambda: {"wiki": {"auto_suggest": True}})
 
     handoff_state = storage.read_state(storage.handoff_path("current"))
@@ -914,10 +1027,22 @@ def test_manual_preserves_existing_fingerprint(monkeypatch, tmp_path):
     _setup_orch_dir(base_dir)
     _patch_storage(monkeypatch, base_dir)
 
-    _write_handoff(base_dir, "prior", room_id="test-room", status="completed",
-                   review_outcome="approved", review_note="prior note")
-    _write_handoff(base_dir, "current", room_id="test-room", status="completed",
-                   review_outcome="approved", review_note="Some note")
+    _write_handoff(
+        base_dir,
+        "prior",
+        room_id="test-room",
+        status="completed",
+        review_outcome="approved",
+        review_note="prior note",
+    )
+    _write_handoff(
+        base_dir,
+        "current",
+        room_id="test-room",
+        status="completed",
+        review_outcome="approved",
+        review_note="Some note",
+    )
 
     # Pre-store a fingerprint (as if auto hook ran at approve time)
     path = storage.handoff_path("current")
@@ -925,13 +1050,16 @@ def test_manual_preserves_existing_fingerprint(monkeypatch, tmp_path):
     state["wiki_suggest"] = {
         "generated_hints": {
             "lessons": ["original fingerprint"],
-            "decisions": [], "deferred": [], "patterns": [], "current_state": [],
+            "decisions": [],
+            "deferred": [],
+            "patterns": [],
+            "current_state": [],
         }
     }
     storage.write_state(path, state)
 
     # Run manual command
-    args = type('Args', (), {"handoff_id": "current"})()
+    args = type("Args", (), {"handoff_id": "current"})()
     cmd_handoff_wiki_suggest(args)
 
     # Existing fingerprint must be preserved, not overwritten

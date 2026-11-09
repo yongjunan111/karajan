@@ -5,6 +5,7 @@ so they never touch real .orchestrator/ state or real tmux. They drive
 state drift directly via the file system to simulate what a concurrent
 dispatch would do.
 """
+
 import os
 import shutil
 import sys
@@ -103,15 +104,20 @@ class ReuseRaceTestBase(unittest.TestCase):
         self.bootstrap_calls = []
         self.write_artifact_calls = []
         self.pane_cwd_calls = []
-        self.unexpected_subprocess = mock.Mock(side_effect=AssertionError("unexpected real subprocess"))
+        self.unexpected_subprocess = mock.Mock(
+            side_effect=AssertionError("unexpected real subprocess")
+        )
 
         self._patches = [
             mock.patch.object(dispatch, "_validate_reservation_contract", return_value=None),
             mock.patch.object(dispatch, "_idle_shell_ready", return_value=(True, "")),
-            mock.patch.object(dispatch, "_launch_worker", return_value=("starting", "awaiting ACK")),
+            mock.patch.object(
+                dispatch, "_launch_worker", return_value=("starting", "awaiting ACK")
+            ),
             mock.patch.object(dispatch.subprocess, "run", self.unexpected_subprocess),
             mock.patch.object(
-                dispatch, "_tmux_pane_cwd",
+                dispatch,
+                "_tmux_pane_cwd",
                 side_effect=lambda target: self.pane_cwd_calls.append(target) or (True, "/tmp"),
             ),
             mock.patch.object(

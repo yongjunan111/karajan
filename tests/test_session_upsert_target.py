@@ -5,6 +5,7 @@ state. The upsert CLI must reject invalid values BEFORE any state file is
 created or modified, so a stray operator/script invocation cannot persist
 a structurally invalid tmux_target.
 """
+
 import argparse
 import os
 import shutil

@@ -84,8 +84,11 @@ def test_dispatch_invocation_uses_repo_root_not_external_state_root(tmp_path, mo
     venv_python, orchctl_script = dispatch._get_orchctl_invocation()
 
     local_python = os.path.join(storage.REPO_ROOT, ".venv", "bin", "python")
-    expected_python = (local_python if os.path.isfile(local_python) and os.access(local_python, os.X_OK)
-                       else os.path.abspath(sys.executable))
+    expected_python = (
+        local_python
+        if os.path.isfile(local_python) and os.access(local_python, os.X_OK)
+        else os.path.abspath(sys.executable)
+    )
     assert venv_python == expected_python
     assert orchctl_script == os.path.join(storage.REPO_ROOT, "orchctl")
 
@@ -97,10 +100,7 @@ def test_worker_launcher_reads_config_from_external_state_root(tmp_path, monkeyp
     state_root.mkdir()
     config_path = state_root / "config.yaml"
     config_path.write_text(
-        "worker:\n"
-        "  claude_bin: /tmp/fake-claude\n"
-        "  permissions_mode: auto\n"
-        "  model: newest\n"
+        "worker:\n  claude_bin: /tmp/fake-claude\n  permissions_mode: auto\n  model: newest\n"
     )
     monkeypatch.setenv("KARAJAN_STATE_ROOT", str(state_root))
 

@@ -3,6 +3,7 @@
 The runtime transport is deliberately outside this test. A fake worker follows
 the exact generated instructions; real dispatch/launch remains a separate gate.
 """
+
 import hashlib
 import json
 import os
@@ -23,9 +24,7 @@ WORKER = Path(__file__).parent / "helpers" / "fake_contract_worker.py"
 
 
 def _run(argv, cwd, env, *, check=True):
-    result = subprocess.run(
-        argv, cwd=cwd, env=env, capture_output=True, text=True, timeout=30
-    )
+    result = subprocess.run(argv, cwd=cwd, env=env, capture_output=True, text=True, timeout=30)
     if check:
         assert result.returncode == 0, result.stdout + result.stderr
     return result
@@ -34,7 +33,8 @@ def _run(argv, cwd, env, *, check=True):
 def _snapshot(path):
     return {
         str(p.relative_to(path)): hashlib.sha256(p.read_bytes()).hexdigest()
-        for p in path.rglob("*") if p.is_file()
+        for p in path.rglob("*")
+        if p.is_file()
     }
 
 
@@ -43,7 +43,9 @@ def external_flow(tmp_path):
     product = tmp_path / "product code"
     product.mkdir()
     shutil.copy2(PRODUCT_SOURCE / "orchctl", product / "orchctl")
-    shutil.copytree(PRODUCT_SOURCE / "lib", product / "lib", ignore=shutil.ignore_patterns("__pycache__"))
+    shutil.copytree(
+        PRODUCT_SOURCE / "lib", product / "lib", ignore=shutil.ignore_patterns("__pycache__")
+    )
     task = tmp_path / "작업 project"
     task.mkdir()
     state = tmp_path / "operator state"
@@ -65,30 +67,75 @@ def external_flow(tmp_path):
     _run(["git", "init", "-q", str(task)], task, env)
     (task / "seed.txt").write_text("isolated fixture\n")
     _run(["git", "add", "seed.txt"], task, env)
-    _run([
-        "git", "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
-        "-c", "commit.gpgsign=false", "commit", "-qm", "fixture",
-    ], task, env)
+    _run(
+        [
+            "git",
+            "-c",
+            "user.name=Fixture",
+            "-c",
+            "user.email=fixture@example.invalid",
+            "-c",
+            "commit.gpgsign=false",
+            "commit",
+            "-qm",
+            "fixture",
+        ],
+        task,
+        env,
+    )
     cli("init")
     cli("peer", "add", "worker-a", "--type", "worker", "--cwd", str(task))
     cli("peer", "add", "reviewer-a", "--type", "reviewer", "--cwd", str(task))
     cli("room", "create", "flow-room", "--name", "Fixture", "--goal", "Record a verified result")
     cli("room", "memory", "flow-room", "--execution-cwd", str(task))
-    cli("room", "contract", "flow-room", "--acceptance-criterion", "Result in assigned task directory")
     cli(
-        "handoff", "create", "flow-task", "--room", "flow-room", "--to", "worker-a",
-        "--task", "Compute 2 + 3 and save the result", "--execution-mode", "direct",
-        "--acceptance-criterion", "Result is five", "--validation", "Check the arithmetic",
+        "room",
+        "contract",
+        "flow-room",
+        "--acceptance-criterion",
+        "Result in assigned task directory",
     )
     cli(
-        "session", "upsert", "flow-session", "--peer-id", "worker-a", "--room-id", "flow-room",
-        "--handoff-id", "flow-task", "--cwd", str(task), "--status", "busy", "--mode", "ephemeral",
+        "handoff",
+        "create",
+        "flow-task",
+        "--room",
+        "flow-room",
+        "--to",
+        "worker-a",
+        "--task",
+        "Compute 2 + 3 and save the result",
+        "--execution-mode",
+        "direct",
+        "--acceptance-criterion",
+        "Result is five",
+        "--validation",
+        "Check the arithmetic",
+    )
+    cli(
+        "session",
+        "upsert",
+        "flow-session",
+        "--peer-id",
+        "worker-a",
+        "--room-id",
+        "flow-room",
+        "--handoff-id",
+        "flow-task",
+        "--cwd",
+        str(task),
+        "--status",
+        "busy",
+        "--mode",
+        "ephemeral",
     )
     return product, task, state, stale, decoy, env, cli
 
 
 @pytest.mark.parametrize("packet_kind", ["brief", "bootstrap"])
-def test_generated_instructions_reach_external_state_through_real_worker(external_flow, packet_kind):
+def test_generated_instructions_reach_external_state_through_real_worker(
+    external_flow, packet_kind
+):
     product, task, state, stale, decoy, env, cli = external_flow
     stale_before, decoy_before = _snapshot(stale), _snapshot(decoy)
     if packet_kind == "brief":
@@ -100,9 +147,13 @@ def test_generated_instructions_reach_external_state_through_real_worker(externa
 
     # Simulate a terminal server that retained an unrelated state environment.
     worker_env = dict(
-        env, KARAJAN_STATE_ROOT=str(stale), ORCHCTL_PYTHON=sys.executable,
-        ORCHCTL_SCRIPT=str(product / "orchctl"), ORCH_HANDOFF_ID="flow-task",
-        ORCH_SESSION_ID="flow-session", ORCH_ROOM_ID="flow-room",
+        env,
+        KARAJAN_STATE_ROOT=str(stale),
+        ORCHCTL_PYTHON=sys.executable,
+        ORCHCTL_SCRIPT=str(product / "orchctl"),
+        ORCH_HANDOFF_ID="flow-task",
+        ORCH_SESSION_ID="flow-session",
+        ORCH_ROOM_ID="flow-room",
     )
     _run([sys.executable, str(WORKER), str(packet)], task, worker_env)
     result = json.loads((task / "worker-result.json").read_text())

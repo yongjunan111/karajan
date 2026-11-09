@@ -1,4 +1,5 @@
 """Session command logic — runtime/session authoritative state."""
+
 import os
 import sys
 import uuid
@@ -6,9 +7,15 @@ from copy import deepcopy
 
 from . import storage
 from .validators import (
-    validate_slug, validate_tmux_target, validate_tmux_session, require_session,
-    require_peer, require_room, require_handoff,
-    VALID_SESSION_MODES, VALID_SESSION_STATUSES,
+    validate_slug,
+    validate_tmux_target,
+    validate_tmux_session,
+    require_session,
+    require_peer,
+    require_room,
+    require_handoff,
+    VALID_SESSION_MODES,
+    VALID_SESSION_STATUSES,
 )
 
 
@@ -26,15 +33,18 @@ def cmd_session_list(args):
         return
 
     files = sorted(
-        f for f in os.listdir(storage.SESSIONS_DIR)
-        if f.endswith(".yaml") and f != ".gitkeep"
+        f for f in os.listdir(storage.SESSIONS_DIR) if f.endswith(".yaml") and f != ".gitkeep"
     )
     if not files:
         print("No sessions found.")
         return
 
     fmt = "{:<20} {:<16} {:<10} {:<8} {:<16} {:<20} {:<6} {:<10} {:<22}"
-    print(fmt.format("ID", "PEER", "MODE", "STATUS", "ROOM", "HANDOFF", "DIRTY", "TARGET", "LEASE_UNTIL"))
+    print(
+        fmt.format(
+            "ID", "PEER", "MODE", "STATUS", "ROOM", "HANDOFF", "DIRTY", "TARGET", "LEASE_UNTIL"
+        )
+    )
     print("-" * 132)
 
     for fname in files:
@@ -103,10 +113,16 @@ def cmd_session_upsert(args):
 
     # Validate enums
     if args.mode is not None and args.mode not in VALID_SESSION_MODES:
-        print(f"Error: Invalid mode '{args.mode}'. Valid: {', '.join(sorted(VALID_SESSION_MODES))}.", file=sys.stderr)
+        print(
+            f"Error: Invalid mode '{args.mode}'. Valid: {', '.join(sorted(VALID_SESSION_MODES))}.",
+            file=sys.stderr,
+        )
         sys.exit(1)
     if args.status is not None and args.status not in VALID_SESSION_STATUSES:
-        print(f"Error: Invalid status '{args.status}'. Valid: {', '.join(sorted(VALID_SESSION_STATUSES))}.", file=sys.stderr)
+        print(
+            f"Error: Invalid status '{args.status}'. Valid: {', '.join(sorted(VALID_SESSION_STATUSES))}.",
+            file=sys.stderr,
+        )
         sys.exit(1)
 
     # CLI boundary check: tmux_target must match the safe pane id format BEFORE
@@ -130,7 +146,10 @@ def cmd_session_upsert(args):
         try:
             reuse_count = int(args.reuse_count)
         except ValueError:
-            print(f"Error: --reuse-count must be an integer, got '{args.reuse_count}'.", file=sys.stderr)
+            print(
+                f"Error: --reuse-count must be an integer, got '{args.reuse_count}'.",
+                file=sys.stderr,
+            )
             sys.exit(1)
         if reuse_count < 0:
             print(f"Error: --reuse-count cannot be negative.", file=sys.stderr)
@@ -220,17 +239,24 @@ def _upsert_fields_locked(session_id, updates):
 
     # Managed allocation state changes only through dispatch/callback/release.
     # A stale heartbeat process must not reset busy or replace a newer binding.
-    if state["session"].get("launch_attempt") and state["session"]["launch_attempt"].get("state") != "released":
+    if (
+        state["session"].get("launch_attempt")
+        and state["session"]["launch_attempt"].get("state") != "released"
+    ):
         allowed = {"heartbeat_at", "last_active_at", "lease_until"}
         changed = {k for k, v in updates.items() if state["session"].get(k) != v}
         if changed - allowed:
-            print("Error: managed session binding/status requires session release; upsert accepts heartbeats only.", file=sys.stderr)
+            print(
+                "Error: managed session binding/status requires session release; upsert accepts heartbeats only.",
+                file=sys.stderr,
+            )
             sys.exit(1)
 
     for k, v in updates.items():
         state["session"][k] = v
 
     storage.write_state(path, state)
+
 
 def reserve_attempt(session, handoff_id):
     """Mutate a freshly read session inside the caller's metadata transaction."""
@@ -239,8 +265,12 @@ def reserve_attempt(session, handoff_id):
         raise ValueError("previous attempt must be safely released before dispatch")
     if previous:
         session.setdefault("launch_attempts", []).append(deepcopy(previous))
-    attempt = {"token": str(uuid.uuid4()), "state": "reserved", "handoff_id": handoff_id,
-               "reserved_at": storage.now_iso()}
+    attempt = {
+        "token": str(uuid.uuid4()),
+        "state": "reserved",
+        "handoff_id": handoff_id,
+        "reserved_at": storage.now_iso(),
+    }
     session["launch_attempt"] = attempt
     session.setdefault("launch_attempts", [])
     session["status"] = "busy"
@@ -280,7 +310,11 @@ def claim_worker_attempt(session_id, token, launcher_pid):
 def acknowledge_worker(session_id, token, launcher_pid, worker_pid):
     with storage.transaction():
         state, session, attempt = _attempt_state(session_id, token)
-        if not attempt or attempt.get("state") != "starting" or attempt.get("launcher_pid") != launcher_pid:
+        if (
+            not attempt
+            or attempt.get("state") != "starting"
+            or attempt.get("launcher_pid") != launcher_pid
+        ):
             return False
         attempt.update(state="running", worker_pid=worker_pid, running_at=storage.now_iso())
         storage.write_state(storage.session_path(session_id), state)
@@ -290,10 +324,18 @@ def acknowledge_worker(session_id, token, launcher_pid, worker_pid):
 def finish_worker_attempt(session_id, token, launcher_pid, exit_code, reason=""):
     with storage.transaction():
         state, session, attempt = _attempt_state(session_id, token)
-        if not attempt or attempt.get("state") not in ("starting", "running") or attempt.get("launcher_pid") != launcher_pid:
+        if (
+            not attempt
+            or attempt.get("state") not in ("starting", "running")
+            or attempt.get("launcher_pid") != launcher_pid
+        ):
             return False
-        attempt.update(state="stopped" if exit_code == 0 else "failed", exit_code=exit_code,
-                       stopped_at=storage.now_iso(), reason=reason)
+        attempt.update(
+            state="stopped" if exit_code == 0 else "failed",
+            exit_code=exit_code,
+            stopped_at=storage.now_iso(),
+            reason=reason,
+        )
         session["status"] = "offline"
         storage.write_state(storage.session_path(session_id), state)
         return True
@@ -359,9 +401,16 @@ def cmd_session_release(args):
                 if session.get(key) != snapshot.get(key):
                     raise ValueError("session changed while readiness was checked; retry release")
             if session.get("launch_attempt"):
-                session["launch_attempt"].update(outcome=session["launch_attempt"].get("state"),
-                                                  state="released", released_at=storage.now_iso())
-            session.update(status="idle" if ready else "offline", handoff_id=None, released_at=storage.now_iso())
+                session["launch_attempt"].update(
+                    outcome=session["launch_attempt"].get("state"),
+                    state="released",
+                    released_at=storage.now_iso(),
+                )
+            session.update(
+                status="idle" if ready else "offline",
+                handoff_id=None,
+                released_at=storage.now_iso(),
+            )
             storage.write_state(storage.session_path(session_id), current)
         print(f"Session '{session_id}' released ({'idle shell' if ready else 'stopped pane'}).")
     except (ValueError, OSError) as e:

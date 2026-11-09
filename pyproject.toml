@@ -10,3 +10,10 @@ dependencies = [
 dev = [
     "pytest>=7.0",
 ]
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+extend-include = ["orchctl"]
+# Fixture inputs are data for the tests; keep their bytes unchanged.
+extend-exclude = ["tests/data", "tests/fixtures"]

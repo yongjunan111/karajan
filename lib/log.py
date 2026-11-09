@@ -1,4 +1,5 @@
 """Log append command logic."""
+
 from . import storage
 from .validators import require_room
 

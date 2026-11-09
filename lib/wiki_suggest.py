@@ -3,6 +3,7 @@
 Extracts structured suggestions from completed handoff cycles (approve/rework).
 Never modifies wiki files — suggestion only.
 """
+
 import re
 
 from . import storage
@@ -21,7 +22,7 @@ def _normalize(text: str) -> str:
 
 def _normalize_pattern(text: str) -> str:
     """Normalize pattern hints, stripping digits for count-independent matching."""
-    return _normalize(re.sub(r'\d+', '', text))
+    return _normalize(re.sub(r"\d+", "", text))
 
 
 def _collect_prior_hints_by_page(prior_handoff_states: list) -> dict:
@@ -35,7 +36,7 @@ def _collect_prior_hints_by_page(prior_handoff_states: list) -> dict:
     for state in prior_handoff_states:
         stored = state.get("wiki_suggest", {}).get("generated_hints", {})
         for page_key in merged:
-            for hint_text in (stored.get(page_key) or []):
+            for hint_text in stored.get(page_key) or []:
                 merged[page_key].add(hint_text)  # already normalized when stored
     return merged
 
@@ -118,13 +119,16 @@ def detect_continuity(room_id: str, handoff_id: str) -> dict:
     # Check for same-room handoffs with reviews
     room_handoffs, _ = scan_room_handoffs(room_id)
     reviewed = [
-        s for s in room_handoffs
+        s
+        for s in room_handoffs
         if s.get("handoff", {}).get("id") != handoff_id
         and s.get("review", {}).get("outcome") in ("approved", "changes_requested")
     ]
 
     if reviewed:
-        prior_ids = [s.get("handoff", {}).get("id") for s in reviewed if s.get("handoff", {}).get("id")]
+        prior_ids = [
+            s.get("handoff", {}).get("id") for s in reviewed if s.get("handoff", {}).get("id")
+        ]
         return {
             "is_continuous": True,
             "cycle_count": len(reviewed) + 1,
@@ -176,11 +180,13 @@ def build_wiki_delta(
     if review_note:
         norm = _normalize(review_note)
         if norm not in prior_hints["lessons"]:
-            pages["lessons"].append({
-                "hint": review_note,
-                "source": "review.note",
-                "matched_text": None,
-            })
+            pages["lessons"].append(
+                {
+                    "hint": review_note,
+                    "source": "review.note",
+                    "matched_text": None,
+                }
+            )
 
     rework = handoff_state.get("rework", {})
     must_address = rework.get("must_address") or []
@@ -190,11 +196,13 @@ def build_wiki_delta(
             continue
         norm = _normalize(item_str)
         if norm not in prior_hints["lessons"]:
-            pages["lessons"].append({
-                "hint": item_str,
-                "source": "rework.must_address",
-                "matched_text": None,
-            })
+            pages["lessons"].append(
+                {
+                    "hint": item_str,
+                    "source": "rework.must_address",
+                    "matched_text": None,
+                }
+            )
 
     # For rework (medium strength): only lessons and patterns
     if strength == "high":
@@ -206,21 +214,25 @@ def build_wiki_delta(
             if dec_str:
                 norm = _normalize(dec_str)
                 if norm not in prior_hints["decisions"]:
-                    pages["decisions"].append({
-                        "hint": dec_str,
-                        "source": "discovery.decisions_made",
-                        "matched_text": None,
-                    })
+                    pages["decisions"].append(
+                        {
+                            "hint": dec_str,
+                            "source": "discovery.decisions_made",
+                            "matched_text": None,
+                        }
+                    )
 
         chosen = (discovery.get("chosen_direction") or "").strip()
         if chosen:
             norm = _normalize(chosen)
             if norm not in prior_hints["decisions"]:
-                pages["decisions"].append({
-                    "hint": chosen,
-                    "source": "discovery.chosen_direction",
-                    "matched_text": None,
-                })
+                pages["decisions"].append(
+                    {
+                        "hint": chosen,
+                        "source": "discovery.chosen_direction",
+                        "matched_text": None,
+                    }
+                )
 
         # --- deferred ---
         resolution = handoff_state.get("resolution", {})
@@ -238,11 +250,13 @@ def build_wiki_delta(
             if matched_kw is not None:
                 norm = _normalize(risk_str)
                 if norm not in prior_hints["deferred"]:
-                    pages["deferred"].append({
-                        "hint": risk_str,
-                        "source": "resolution.risks",
-                        "matched_text": matched_kw,
-                    })
+                    pages["deferred"].append(
+                        {
+                            "hint": risk_str,
+                            "source": "resolution.risks",
+                            "matched_text": matched_kw,
+                        }
+                    )
 
         # --- current_state ---
         # Only on meaningful state changes. Use cycle_count from continuity to determine
@@ -254,26 +268,29 @@ def build_wiki_delta(
             # True first handoff for this room — new active stream
             hint_text = f"New active stream in room phase: {current_phase}"
             if _normalize(hint_text) not in prior_hints["current_state"]:
-                pages["current_state"].append({
-                    "hint": hint_text,
-                    "source": "lifecycle.current_phase",
-                    "matched_text": None,
-                })
+                pages["current_state"].append(
+                    {
+                        "hint": hint_text,
+                        "source": "lifecycle.current_phase",
+                        "matched_text": None,
+                    }
+                )
 
         # Check blocker resolved: room has no blocker but a prior handoff was blocked
         room_blocker = room_state.get("room", {}).get("blocker")
         prior_had_blocker = any(
-            ps.get("handoff", {}).get("status") == "blocked"
-            for ps in prior_handoff_states
+            ps.get("handoff", {}).get("status") == "blocked" for ps in prior_handoff_states
         )
         if prior_had_blocker and not room_blocker:
             hint_text = "Blocker resolved — room is no longer blocked."
             if _normalize(hint_text) not in prior_hints["current_state"]:
-                pages["current_state"].append({
-                    "hint": hint_text,
-                    "source": "room.blocker",
-                    "matched_text": None,
-                })
+                pages["current_state"].append(
+                    {
+                        "hint": hint_text,
+                        "source": "room.blocker",
+                        "matched_text": None,
+                    }
+                )
 
     # --- patterns (both strength levels) ---
     cycle_count = continuity.get("cycle_count", 1)
@@ -282,11 +299,13 @@ def build_wiki_delta(
         hint_text = f"Repeated rework pattern detected: {cycle_count} cycles on this room."
         norm_pat = _normalize_pattern(hint_text)
         if norm_pat not in prior_hints["patterns"]:
-            pages["patterns"].append({
-                "hint": hint_text,
-                "source": "continuity.cycle_count",
-                "matched_text": None,
-            })
+            pages["patterns"].append(
+                {
+                    "hint": hint_text,
+                    "source": "continuity.cycle_count",
+                    "matched_text": None,
+                }
+            )
 
     # Determine has_suggestions
     has_suggestions = any(len(v) > 0 for v in pages.values())
@@ -341,7 +360,9 @@ def render_wiki_suggestions(handoff_id: str, room_id: str, delta: dict) -> str:
     lines.append("")
     lines.append("---")
     lines.append("*Read-only suggestion. No wiki files modified.")
-    lines.append("The CTO (orchestrator session) reviews these hints and decides what to accumulate.*")
+    lines.append(
+        "The CTO (orchestrator session) reviews these hints and decides what to accumulate.*"
+    )
 
     return "\n".join(lines)
 
@@ -349,6 +370,7 @@ def render_wiki_suggestions(handoff_id: str, room_id: str, delta: dict) -> str:
 def cmd_handoff_wiki_suggest(args):
     """CLI: suggest wiki updates from a completed handoff cycle."""
     from .handoffs import _load_handoff_with_room
+
     handoff_id = args.handoff_id
 
     handoff_state, room_state = _load_handoff_with_room(handoff_id)
@@ -357,6 +379,7 @@ def cmd_handoff_wiki_suggest(args):
     status = handoff_state.get("handoff", {}).get("status", "")
     if status != "completed":
         import sys
+
         print(
             f"Error: Handoff '{handoff_id}' is in '{status}' state. "
             f"wiki-suggest requires a completed handoff with a review outcome.",
@@ -367,6 +390,7 @@ def cmd_handoff_wiki_suggest(args):
     outcome = handoff_state.get("review", {}).get("outcome", "")
     if outcome not in ("approved", "changes_requested"):
         import sys
+
         print(
             f"Error: Handoff '{handoff_id}' has no review outcome (or outcome is '{outcome}'). "
             f"wiki-suggest requires 'approved' or 'changes_requested'.",
@@ -378,7 +402,9 @@ def cmd_handoff_wiki_suggest(args):
     continuity = detect_continuity(room_id, handoff_id)
 
     if not continuity["is_continuous"]:
-        print(f"Handoff '{handoff_id}' is a standalone task — no wiki suggestions for single-cycle handoffs.")
+        print(
+            f"Handoff '{handoff_id}' is a standalone task — no wiki suggestions for single-cycle handoffs."
+        )
         return
 
     source_event = "approve" if outcome == "approved" else "rework"
@@ -404,6 +430,7 @@ def _try_wiki_suggest_auto(handoff_id, handoff_state, room_state, source_event):
     """Best-effort wiki-suggest after approve/rework. Never affects parent operation."""
     try:
         from .config import load_config
+
         config = load_config()
         if not config.get("wiki", {}).get("auto_suggest", True):
             return

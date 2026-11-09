@@ -16,6 +16,7 @@ Invariants under test:
   equality before/after).
 - Banned green-light fields never appear (string scan).
 """
+
 import hashlib
 import os
 import sys
@@ -39,6 +40,7 @@ class Args:
 # ---------------------------------------------------------------------------
 # Fixture helpers
 # ---------------------------------------------------------------------------
+
 
 def _patch_storage(monkeypatch, base_dir):
     orch_dir = os.path.join(base_dir, ".orchestrator")
@@ -82,8 +84,7 @@ def _freeze_now(monkeypatch, now_iso="2026-04-25T12:00:00Z"):
     return fixed
 
 
-def _write_room(base_dir, room_id, name="Test Room",
-                current_summary="", phase="execution"):
+def _write_room(base_dir, room_id, name="Test Room", current_summary="", phase="execution"):
     room_dir = os.path.join(base_dir, ".orchestrator", "rooms", room_id)
     os.makedirs(room_dir, exist_ok=True)
     state = {
@@ -105,9 +106,15 @@ def _write_room(base_dir, room_id, name="Test Room",
         yaml.dump({"room": {"id": "TEMPLATE"}}, f)
 
 
-def _write_handoff(base_dir, handoff_id, room_id, status="open",
-                   review_outcome=None, to_peer="test-worker",
-                   resolution_summary=None):
+def _write_handoff(
+    base_dir,
+    handoff_id,
+    room_id,
+    status="open",
+    review_outcome=None,
+    to_peer="test-worker",
+    resolution_summary=None,
+):
     state = {
         "handoff": {
             "id": handoff_id,
@@ -118,8 +125,7 @@ def _write_handoff(base_dir, handoff_id, room_id, status="open",
             "priority": "medium",
             "kind": "implementation",
         },
-        "task": {"description": "test", "validation": [],
-                 "acceptance_criteria": []},
+        "task": {"description": "test", "validation": [], "acceptance_criteria": []},
         "timestamps": {"created_at": "2026-01-01T00:00:00Z"},
     }
     if review_outcome is not None:
@@ -129,17 +135,24 @@ def _write_handoff(base_dir, handoff_id, room_id, status="open",
             "completed_by": to_peer,
             "summary": resolution_summary,
         }
-    path = os.path.join(
-        base_dir, ".orchestrator", "handoffs", f"{handoff_id}.yaml"
-    )
+    path = os.path.join(base_dir, ".orchestrator", "handoffs", f"{handoff_id}.yaml")
     with open(path, "w") as f:
         yaml.dump(state, f)
 
 
-def _write_session(base_dir, session_id, room_id=None, handoff_id=None,
-                   peer_id="test-worker", status="busy", mode="ephemeral",
-                   last_active_at=None, heartbeat_at=None,
-                   last_launch_status=None, raw_overrides=None):
+def _write_session(
+    base_dir,
+    session_id,
+    room_id=None,
+    handoff_id=None,
+    peer_id="test-worker",
+    status="busy",
+    mode="ephemeral",
+    last_active_at=None,
+    heartbeat_at=None,
+    last_launch_status=None,
+    raw_overrides=None,
+):
     state = {
         "session": {
             "id": session_id,
@@ -162,7 +175,10 @@ def _write_session(base_dir, session_id, room_id=None, handoff_id=None,
     if raw_overrides:
         state["session"].update(raw_overrides)
     path = os.path.join(
-        base_dir, ".orchestrator", "runtime", "sessions",
+        base_dir,
+        ".orchestrator",
+        "runtime",
+        "sessions",
         f"{session_id}.yaml",
     )
     with open(path, "w") as f:
@@ -172,8 +188,14 @@ def _write_session(base_dir, session_id, room_id=None, handoff_id=None,
 def _write_peer_registry(base_dir, peer_ids=("test-worker",)):
     reg = {
         "peers": [
-            {"id": pid, "name": pid, "type": "worker", "cwd": base_dir,
-             "capabilities": [], "status": "available"}
+            {
+                "id": pid,
+                "name": pid,
+                "type": "worker",
+                "cwd": base_dir,
+                "capabilities": [],
+                "status": "available",
+            }
             for pid in peer_ids
         ]
     }
@@ -183,9 +205,7 @@ def _write_peer_registry(base_dir, peer_ids=("test-worker",)):
 
 
 def _load_latest_report(base_dir, room_id):
-    snap_dir = os.path.join(
-        base_dir, ".orchestrator", "runtime", "idle-snapshots", room_id
-    )
+    snap_dir = os.path.join(base_dir, ".orchestrator", "runtime", "idle-snapshots", room_id)
     assert os.path.isdir(snap_dir), f"snapshot dir missing: {snap_dir}"
     files = sorted(f for f in os.listdir(snap_dir) if f.endswith(".md"))
     assert files, "no report files found"
@@ -208,15 +228,14 @@ def _snapshot_orch_yaml_hashes(base_dir):
                 continue
             p = os.path.join(root, fn)
             with open(p, "rb") as fh:
-                snap[os.path.relpath(p, orch)] = hashlib.sha256(
-                    fh.read()
-                ).hexdigest()
+                snap[os.path.relpath(p, orch)] = hashlib.sha256(fh.read()).hexdigest()
     return snap
 
 
 # ---------------------------------------------------------------------------
 # Header / shape
 # ---------------------------------------------------------------------------
+
 
 def test_header_contains_authority_disclaimer(monkeypatch, tmp_path, capsys):
     base_dir = str(tmp_path)
@@ -244,14 +263,18 @@ def test_report_contains_room_and_handoff_summary(monkeypatch, tmp_path):
     base_dir = str(tmp_path)
     _patch_storage(monkeypatch, base_dir)
     _freeze_now(monkeypatch)
-    _write_room(base_dir, "r1", name="Cool Room",
-                current_summary="midway", phase="execution")
+    _write_room(base_dir, "r1", name="Cool Room", current_summary="midway", phase="execution")
     _write_peer_registry(base_dir)
     _write_handoff(base_dir, "h-open", "r1", status="open")
     _write_handoff(base_dir, "h-claimed", "r1", status="claimed")
-    _write_handoff(base_dir, "h-completed", "r1", status="completed",
-                   review_outcome="approved",
-                   resolution_summary="all good")
+    _write_handoff(
+        base_dir,
+        "h-completed",
+        "r1",
+        status="completed",
+        review_outcome="approved",
+        resolution_summary="all good",
+    )
     _write_handoff(base_dir, "h-blocked", "r1", status="blocked")
 
     idle_snapshot.cmd_room_idle_snapshot(Args(room_id="r1", idle_minutes=1))
@@ -273,9 +296,8 @@ def test_report_contains_room_and_handoff_summary(monkeypatch, tmp_path):
 # Recommendations and idle classification
 # ---------------------------------------------------------------------------
 
-def test_open_handoff_idle_session_recommends_needs_worker_complete(
-    monkeypatch, tmp_path
-):
+
+def test_open_handoff_idle_session_recommends_needs_worker_complete(monkeypatch, tmp_path):
     base_dir = str(tmp_path)
     _patch_storage(monkeypatch, base_dir)
     _freeze_now(monkeypatch, "2026-04-25T12:00:00Z")
@@ -284,7 +306,10 @@ def test_open_handoff_idle_session_recommends_needs_worker_complete(
     _write_handoff(base_dir, "h1", "r1", status="open")
     # Both timestamps 2 hours old — well past --idle-minutes=10
     _write_session(
-        base_dir, "s1", room_id="r1", handoff_id="h1",
+        base_dir,
+        "s1",
+        room_id="r1",
+        handoff_id="h1",
         last_active_at="2026-04-25T10:00:00Z",
         heartbeat_at="2026-04-25T10:00:00Z",
     )
@@ -298,9 +323,7 @@ def test_open_handoff_idle_session_recommends_needs_worker_complete(
     assert "### s1" in content
 
 
-def test_claimed_handoff_idle_session_recommends_needs_worker_complete(
-    monkeypatch, tmp_path
-):
+def test_claimed_handoff_idle_session_recommends_needs_worker_complete(monkeypatch, tmp_path):
     base_dir = str(tmp_path)
     _patch_storage(monkeypatch, base_dir)
     _freeze_now(monkeypatch)
@@ -308,7 +331,10 @@ def test_claimed_handoff_idle_session_recommends_needs_worker_complete(
     _write_peer_registry(base_dir)
     _write_handoff(base_dir, "h1", "r1", status="claimed")
     _write_session(
-        base_dir, "s1", room_id="r1", handoff_id="h1",
+        base_dir,
+        "s1",
+        room_id="r1",
+        handoff_id="h1",
         last_active_at="2026-04-25T10:00:00Z",
         heartbeat_at="2026-04-25T10:00:00Z",
     )
@@ -318,9 +344,7 @@ def test_claimed_handoff_idle_session_recommends_needs_worker_complete(
     assert "needs_worker_complete" in content
 
 
-def test_completed_pending_review_recommends_needs_cto_review(
-    monkeypatch, tmp_path
-):
+def test_completed_pending_review_recommends_needs_cto_review(monkeypatch, tmp_path):
     base_dir = str(tmp_path)
     _patch_storage(monkeypatch, base_dir)
     _freeze_now(monkeypatch)
@@ -329,7 +353,10 @@ def test_completed_pending_review_recommends_needs_cto_review(
     # Completed but not yet reviewed → review state == 'pending_review'.
     _write_handoff(base_dir, "h1", "r1", status="completed")
     _write_session(
-        base_dir, "s1", room_id="r1", handoff_id="h1",
+        base_dir,
+        "s1",
+        room_id="r1",
+        handoff_id="h1",
         last_active_at="2026-04-25T10:00:00Z",
         heartbeat_at="2026-04-25T10:00:00Z",
     )
@@ -350,7 +377,10 @@ def test_recent_activity_session_is_not_idle(monkeypatch, tmp_path):
     _write_peer_registry(base_dir)
     _write_handoff(base_dir, "h1", "r1", status="open")
     _write_session(
-        base_dir, "s1", room_id="r1", handoff_id="h1",
+        base_dir,
+        "s1",
+        room_id="r1",
+        handoff_id="h1",
         # 30 seconds ago — well below 10-minute threshold
         last_active_at="2026-04-25T11:59:30Z",
         heartbeat_at="2026-04-25T11:59:30Z",
@@ -376,9 +406,12 @@ def test_newest_signal_wins_over_older_one(monkeypatch, tmp_path):
     _write_peer_registry(base_dir)
     _write_handoff(base_dir, "h1", "r1", status="open")
     _write_session(
-        base_dir, "s1", room_id="r1", handoff_id="h1",
+        base_dir,
+        "s1",
+        room_id="r1",
+        handoff_id="h1",
         last_active_at="2026-04-25T05:00:00Z",  # 7 hours old
-        heartbeat_at="2026-04-25T11:59:30Z",     # 30 seconds old
+        heartbeat_at="2026-04-25T11:59:30Z",  # 30 seconds old
     )
 
     idle_snapshot.cmd_room_idle_snapshot(Args(room_id="r1", idle_minutes=10))
@@ -389,6 +422,7 @@ def test_newest_signal_wins_over_older_one(monkeypatch, tmp_path):
 # ---------------------------------------------------------------------------
 # parse_error / repair_needed boundary
 # ---------------------------------------------------------------------------
+
 
 def test_session_with_no_timestamps_is_repair_needed(monkeypatch, tmp_path):
     """YAML otherwise readable, but neither last_active_at nor heartbeat_at
@@ -402,7 +436,10 @@ def test_session_with_no_timestamps_is_repair_needed(monkeypatch, tmp_path):
     _write_peer_registry(base_dir)
     _write_handoff(base_dir, "h1", "r1", status="open")
     _write_session(
-        base_dir, "s1", room_id="r1", handoff_id="h1",
+        base_dir,
+        "s1",
+        room_id="r1",
+        handoff_id="h1",
         # Both timestamps omitted on purpose.
     )
 
@@ -418,9 +455,7 @@ def test_malformed_session_yaml_is_parse_error(monkeypatch, tmp_path):
     _freeze_now(monkeypatch)
     _write_room(base_dir, "r1")
     _write_peer_registry(base_dir)
-    sessions_dir = os.path.join(
-        base_dir, ".orchestrator", "runtime", "sessions"
-    )
+    sessions_dir = os.path.join(base_dir, ".orchestrator", "runtime", "sessions")
     with open(os.path.join(sessions_dir, "broken.yaml"), "w") as f:
         f.write("session: [this is: not valid\nyaml: {\n")
 
@@ -430,9 +465,7 @@ def test_malformed_session_yaml_is_parse_error(monkeypatch, tmp_path):
     assert "broken" in content
 
 
-def test_unsafe_handoff_id_classifies_parse_error_no_path_traversal(
-    monkeypatch, tmp_path
-):
+def test_unsafe_handoff_id_classifies_parse_error_no_path_traversal(monkeypatch, tmp_path):
     """A session YAML carrying a non-slug-safe `handoff_id` must NOT cause
     `idle-snapshot` to resolve that value through `storage.handoff_path()`.
     Same invariant locked for gc-audit and checkpoints."""
@@ -444,7 +477,10 @@ def test_unsafe_handoff_id_classifies_parse_error_no_path_traversal(
 
     # YAML parses, but handoff_id carries a path-traversal payload.
     _write_session(
-        base_dir, "s1", room_id="r1", handoff_id="../evil",
+        base_dir,
+        "s1",
+        room_id="r1",
+        handoff_id="../evil",
         last_active_at="2026-04-25T10:00:00Z",
         heartbeat_at="2026-04-25T10:00:00Z",
     )
@@ -470,6 +506,7 @@ def test_unsafe_handoff_id_classifies_parse_error_no_path_traversal(
 # ---------------------------------------------------------------------------
 # Recommendation token hygiene
 # ---------------------------------------------------------------------------
+
 
 def test_recommendation_token_set_is_locked():
     """Module-level invariant: locked token list cannot drift without a
@@ -497,31 +534,58 @@ def test_report_only_uses_locked_recommendation_tokens(monkeypatch, tmp_path):
     _write_handoff(base_dir, "h-open", "r1", status="open")
     _write_handoff(base_dir, "h-completed", "r1", status="completed")
     _write_handoff(base_dir, "h-blocked", "r1", status="blocked")
-    _write_handoff(base_dir, "h-changes", "r1", status="completed",
-                   review_outcome="changes_requested")
+    _write_handoff(
+        base_dir, "h-changes", "r1", status="completed", review_outcome="changes_requested"
+    )
 
-    _write_session(base_dir, "s-open", room_id="r1", handoff_id="h-open",
-                   last_active_at="2026-04-25T10:00:00Z",
-                   heartbeat_at="2026-04-25T10:00:00Z")
-    _write_session(base_dir, "s-completed", room_id="r1",
-                   handoff_id="h-completed",
-                   last_active_at="2026-04-25T10:00:00Z",
-                   heartbeat_at="2026-04-25T10:00:00Z")
-    _write_session(base_dir, "s-blocked", room_id="r1",
-                   handoff_id="h-blocked",
-                   last_active_at="2026-04-25T10:00:00Z",
-                   heartbeat_at="2026-04-25T10:00:00Z")
-    _write_session(base_dir, "s-changes", room_id="r1",
-                   handoff_id="h-changes",
-                   last_active_at="2026-04-25T10:00:00Z",
-                   heartbeat_at="2026-04-25T10:00:00Z")
-    _write_session(base_dir, "s-unbound", room_id="r1", handoff_id=None,
-                   last_active_at="2026-04-25T10:00:00Z",
-                   heartbeat_at="2026-04-25T10:00:00Z")
-    _write_session(base_dir, "s-orphan", room_id="r1",
-                   handoff_id="h-not-in-room",
-                   last_active_at="2026-04-25T10:00:00Z",
-                   heartbeat_at="2026-04-25T10:00:00Z")
+    _write_session(
+        base_dir,
+        "s-open",
+        room_id="r1",
+        handoff_id="h-open",
+        last_active_at="2026-04-25T10:00:00Z",
+        heartbeat_at="2026-04-25T10:00:00Z",
+    )
+    _write_session(
+        base_dir,
+        "s-completed",
+        room_id="r1",
+        handoff_id="h-completed",
+        last_active_at="2026-04-25T10:00:00Z",
+        heartbeat_at="2026-04-25T10:00:00Z",
+    )
+    _write_session(
+        base_dir,
+        "s-blocked",
+        room_id="r1",
+        handoff_id="h-blocked",
+        last_active_at="2026-04-25T10:00:00Z",
+        heartbeat_at="2026-04-25T10:00:00Z",
+    )
+    _write_session(
+        base_dir,
+        "s-changes",
+        room_id="r1",
+        handoff_id="h-changes",
+        last_active_at="2026-04-25T10:00:00Z",
+        heartbeat_at="2026-04-25T10:00:00Z",
+    )
+    _write_session(
+        base_dir,
+        "s-unbound",
+        room_id="r1",
+        handoff_id=None,
+        last_active_at="2026-04-25T10:00:00Z",
+        heartbeat_at="2026-04-25T10:00:00Z",
+    )
+    _write_session(
+        base_dir,
+        "s-orphan",
+        room_id="r1",
+        handoff_id="h-not-in-room",
+        last_active_at="2026-04-25T10:00:00Z",
+        heartbeat_at="2026-04-25T10:00:00Z",
+    )
 
     idle_snapshot.cmd_room_idle_snapshot(Args(room_id="r1", idle_minutes=10))
     content, _ = _load_latest_report(base_dir, "r1")
@@ -529,6 +593,7 @@ def test_report_only_uses_locked_recommendation_tokens(monkeypatch, tmp_path):
     # Extract the recommendations section and scan for backticked tokens.
     rec_section = content.split("## Recommendations", 1)[1]
     import re
+
     seen = set(re.findall(r"`([a-z_]+)`", rec_section))
     # Filter to known recommendation-shaped tokens (others are session ids
     # or handoff status/review labels).
@@ -536,8 +601,14 @@ def test_report_only_uses_locked_recommendation_tokens(monkeypatch, tmp_path):
     # Drop status/review tokens that the recommendation line carries as
     # context — they're not *recommendation* tokens themselves.
     context_tokens = {
-        "open", "claimed", "completed", "blocked",
-        "pending_review", "approved", "changes_requested", "n/a",
+        "open",
+        "claimed",
+        "completed",
+        "blocked",
+        "pending_review",
+        "approved",
+        "changes_requested",
+        "n/a",
     }
     candidates -= context_tokens
     bad = candidates - idle_snapshot.RECOMMENDATION_TOKENS
@@ -548,19 +619,26 @@ def test_report_only_uses_locked_recommendation_tokens(monkeypatch, tmp_path):
 # Mutation safety + banned fields
 # ---------------------------------------------------------------------------
 
-def test_idle_snapshot_does_not_mutate_authoritative_yaml(
-    monkeypatch, tmp_path
-):
+
+def test_idle_snapshot_does_not_mutate_authoritative_yaml(monkeypatch, tmp_path):
     base_dir = str(tmp_path)
     _patch_storage(monkeypatch, base_dir)
     _freeze_now(monkeypatch)
     _write_room(base_dir, "r1")
     _write_peer_registry(base_dir)
-    _write_handoff(base_dir, "h1", "r1", status="completed",
-                   review_outcome="approved",
-                   resolution_summary="done")
+    _write_handoff(
+        base_dir,
+        "h1",
+        "r1",
+        status="completed",
+        review_outcome="approved",
+        resolution_summary="done",
+    )
     _write_session(
-        base_dir, "s1", room_id="r1", handoff_id="h1",
+        base_dir,
+        "s1",
+        room_id="r1",
+        handoff_id="h1",
         last_active_at="2026-04-25T10:00:00Z",
         heartbeat_at="2026-04-25T10:00:00Z",
     )
@@ -570,8 +648,7 @@ def test_idle_snapshot_does_not_mutate_authoritative_yaml(
     after = _snapshot_orch_yaml_hashes(base_dir)
 
     assert before == after, (
-        "idle-snapshot must not mutate authoritative YAML "
-        "(SHA-256 hashes diverged)"
+        "idle-snapshot must not mutate authoritative YAML (SHA-256 hashes diverged)"
     )
 
 
@@ -583,10 +660,12 @@ def test_report_forbids_green_light_fields(monkeypatch, tmp_path):
     _freeze_now(monkeypatch)
     _write_room(base_dir, "r1")
     _write_peer_registry(base_dir)
-    _write_handoff(base_dir, "h1", "r1", status="completed",
-                   review_outcome="approved")
+    _write_handoff(base_dir, "h1", "r1", status="completed", review_outcome="approved")
     _write_session(
-        base_dir, "s1", room_id="r1", handoff_id="h1",
+        base_dir,
+        "s1",
+        room_id="r1",
+        handoff_id="h1",
         last_active_at="2026-04-25T10:00:00Z",
         heartbeat_at="2026-04-25T10:00:00Z",
     )
@@ -594,17 +673,17 @@ def test_report_forbids_green_light_fields(monkeypatch, tmp_path):
     idle_snapshot.cmd_room_idle_snapshot(Args(room_id="r1", idle_minutes=10))
     content, _ = _load_latest_report(base_dir, "r1")
     for banned in (
-        "archive_ready", "safe_to_archive", "can_archive", "green_light",
-        "ready_for_archive", "auto_archive_eligible",
+        "archive_ready",
+        "safe_to_archive",
+        "can_archive",
+        "green_light",
+        "ready_for_archive",
+        "auto_archive_eligible",
     ):
-        assert banned not in content, (
-            f"banned green-light field '{banned}' leaked into report"
-        )
+        assert banned not in content, f"banned green-light field '{banned}' leaked into report"
 
 
-def test_report_path_contained_under_idle_snapshots_dir(
-    monkeypatch, tmp_path
-):
+def test_report_path_contained_under_idle_snapshots_dir(monkeypatch, tmp_path):
     base_dir = str(tmp_path)
     _patch_storage(monkeypatch, base_dir)
     _freeze_now(monkeypatch)
@@ -613,36 +692,34 @@ def test_report_path_contained_under_idle_snapshots_dir(
 
     idle_snapshot.cmd_room_idle_snapshot(Args(room_id="r1", idle_minutes=10))
 
-    snap_root = os.path.realpath(os.path.join(
-        base_dir, ".orchestrator", "runtime", "idle-snapshots"
-    ))
+    snap_root = os.path.realpath(
+        os.path.join(base_dir, ".orchestrator", "runtime", "idle-snapshots")
+    )
     room_root = os.path.join(snap_root, "r1")
     files = os.listdir(room_root)
     assert files, "no snapshot file written"
     for fn in files:
         full = os.path.realpath(os.path.join(room_root, fn))
-        assert full.startswith(snap_root + os.sep), (
-            f"snapshot escaped containment: {full}"
-        )
+        assert full.startswith(snap_root + os.sep), f"snapshot escaped containment: {full}"
 
 
 # ---------------------------------------------------------------------------
 # CLI parser smoke test
 # ---------------------------------------------------------------------------
 
+
 def test_parser_has_room_idle_snapshot_subcommand():
     """`orchctl room idle-snapshot <room-id> --idle-minutes N` parses."""
     import importlib.util
     import importlib.machinery
+
     path = os.path.join(_REPO_ROOT, "orchctl")
     loader = importlib.machinery.SourceFileLoader("orchctl_cli", path)
     spec = importlib.util.spec_from_loader("orchctl_cli", loader)
     orchctl_mod = importlib.util.module_from_spec(spec)
     loader.exec_module(orchctl_mod)
     parser = orchctl_mod.build_parser()
-    ns = parser.parse_args(
-        ["room", "idle-snapshot", "my-room", "--idle-minutes", "30"]
-    )
+    ns = parser.parse_args(["room", "idle-snapshot", "my-room", "--idle-minutes", "30"])
     assert ns.room_id == "my-room"
     assert ns.idle_minutes == "30"
     assert callable(ns.func)

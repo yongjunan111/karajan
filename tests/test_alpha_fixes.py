@@ -3,6 +3,7 @@ config error handling, dispatch config options, and dispatch-plan consistency.
 
 All tests are hermetic: tmp dirs, monkeypatch, no real state.
 """
+
 import os
 import sys
 import shutil
@@ -24,12 +25,15 @@ from lib.config import load_config, ConfigError, _DEFAULTS  # noqa: E402
 # Helpers
 # ---------------------------------------------------------------------------
 
+
 class Args:
     def __init__(self, **kwargs):
         self.__dict__.update(kwargs)
 
 
-def _setup_room_and_handoff(base_dir, room_id="test-room", handoff_id="test-handoff", peer_id="test-worker"):
+def _setup_room_and_handoff(
+    base_dir, room_id="test-room", handoff_id="test-handoff", peer_id="test-worker"
+):
     """Create minimal room + handoff + peer in base_dir for lifecycle testing."""
     rooms_dir = os.path.join(base_dir, ".orchestrator", "rooms")
     os.makedirs(os.path.join(rooms_dir, room_id), exist_ok=True)
@@ -112,6 +116,7 @@ def _patch_storage(monkeypatch, base_dir):
 # Group 1: Handoff lifecycle (claim -> complete)
 # ---------------------------------------------------------------------------
 
+
 def test_claim_then_complete_succeeds(monkeypatch, tmp_path):
     """claim then complete should both transition successfully."""
     base_dir = str(tmp_path)
@@ -170,6 +175,7 @@ def test_complete_without_claim_fails(monkeypatch, tmp_path):
 # ---------------------------------------------------------------------------
 # Group 2: Empty evidence rejection
 # ---------------------------------------------------------------------------
+
 
 def test_empty_validation_evidence_rejected(monkeypatch, tmp_path):
     """--validation-cover with empty evidence (colon then nothing) should sys.exit."""
@@ -236,6 +242,7 @@ def test_nonempty_validation_evidence_accepted(monkeypatch, tmp_path):
 # Group 3: Config error handling
 # ---------------------------------------------------------------------------
 
+
 def test_missing_config_returns_defaults(monkeypatch, tmp_path):
     """No config file -> load_config() returns defaults."""
     missing = str(tmp_path / "nonexistent.yaml")
@@ -279,6 +286,7 @@ def test_valid_config_merges(monkeypatch, tmp_path):
 # ---------------------------------------------------------------------------
 # Group 4: Dispatch config options
 # ---------------------------------------------------------------------------
+
 
 def test_ensure_peer_skips_when_auto_register_disabled(monkeypatch, tmp_path):
     """auto_register_peer=false -> _ensure_peer returns error for unknown peer."""
@@ -350,7 +358,8 @@ def test_launch_worker_skips_when_disabled(monkeypatch, tmp_path):
     }
     monkeypatch.setattr("lib.dispatch.load_config", lambda: config_no_launch)
     monkeypatch.setattr(
-        dispatch, "_tmux_send_keys",
+        dispatch,
+        "_tmux_send_keys",
         lambda target, keys: send_keys_calls.append((target, keys)),
     )
     monkeypatch.setattr(dispatch, "_tmux_target_exists", lambda t: True)
@@ -370,6 +379,7 @@ def test_launch_worker_skips_when_disabled(monkeypatch, tmp_path):
 # ---------------------------------------------------------------------------
 # Group 5: dispatch-plan consistency
 # ---------------------------------------------------------------------------
+
 
 def test_dispatch_plan_reflects_auto_register(monkeypatch, tmp_path):
     """dispatch-plan output reflects auto_register_peer config correctly."""
@@ -405,10 +415,15 @@ def test_dispatch_plan_reflects_auto_register(monkeypatch, tmp_path):
     buf = io.StringIO()
     with redirect_stdout(buf):
         from lib.dispatch import cmd_handoff_dispatch_plan
+
         cmd_handoff_dispatch_plan(args_plan)
     plan_output = buf.getvalue()
 
-    assert "auto-registered" in plan_output.lower() or "auto_registered" in plan_output.lower() or "auto" in plan_output.lower()
+    assert (
+        "auto-registered" in plan_output.lower()
+        or "auto_registered" in plan_output.lower()
+        or "auto" in plan_output.lower()
+    )
     assert "cannot_allocate" not in plan_output
 
     # ---- Case B: auto_register_peer=false => plan says cannot_allocate ----

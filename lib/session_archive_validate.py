@@ -27,6 +27,7 @@ Contract notes:
   follow-up extends the writer. Modifying gc_audit is out of scope for this
   module.
 """
+
 from __future__ import annotations
 
 import hashlib
@@ -48,14 +49,16 @@ RESULT_REPORT_MISMATCH = "report_mismatch"
 RESULT_PARSE_ERROR = "parse_error"
 RESULT_ALREADY_ARCHIVED = "already_archived"
 
-VALID_RESULTS = frozenset({
-    RESULT_ARCHIVED,
-    RESULT_STALE_REPORT,
-    RESULT_UNSAFE_TO_ARCHIVE,
-    RESULT_REPORT_MISMATCH,
-    RESULT_PARSE_ERROR,
-    RESULT_ALREADY_ARCHIVED,
-})
+VALID_RESULTS = frozenset(
+    {
+        RESULT_ARCHIVED,
+        RESULT_STALE_REPORT,
+        RESULT_UNSAFE_TO_ARCHIVE,
+        RESULT_REPORT_MISMATCH,
+        RESULT_PARSE_ERROR,
+        RESULT_ALREADY_ARCHIVED,
+    }
+)
 
 
 # Subprocess timeout for git revalidation. Locked per contract.
@@ -73,11 +76,13 @@ _REQUIRED_REPORT_GIT_KEYS = ("head_sha", "worktree_dirty")
 
 # Failure helper ------------------------------------------------------------
 
+
 def _fail(result: str, message: str) -> Tuple[Optional[Dict[str, Any]], str, Optional[str]]:
     return (None, result, message)
 
 
 # Path / containment --------------------------------------------------------
+
 
 def _is_contained(child_real: str, parent_real: str) -> bool:
     if child_real == parent_real:
@@ -130,7 +135,9 @@ def _state_path_error(state_root: str, path: str) -> Optional[str]:
 
 
 def _session_git_cwd(
-    session: Dict[str, Any], repo_root: str, state_root: str,
+    session: Dict[str, Any],
+    repo_root: str,
+    state_root: str,
 ) -> Tuple[Optional[str], Optional[str]]:
     """Use recorded execution cwd; only old repo-local sessions may omit it."""
     cwd = session.get("cwd")
@@ -147,6 +154,7 @@ def _session_git_cwd(
 
 
 # YAML / hash helpers -------------------------------------------------------
+
 
 def _safe_load_yaml(path: str) -> Tuple[Optional[Any], Optional[str]]:
     try:
@@ -173,6 +181,7 @@ def _sha256_of_file(path: str) -> Tuple[Optional[str], Optional[str]]:
 
 
 # Git revalidation ----------------------------------------------------------
+
 
 def _git_read_env() -> Dict[str, str]:
     """Keep process essentials while making git -C the repository selector.
@@ -203,8 +212,7 @@ def _read_git_state(repo_root: str) -> Tuple[Optional[Dict[str, Any]], Optional[
         return None, f"git rev-parse HEAD failed: {exc}"
     if head_proc.returncode != 0:
         return None, (
-            f"git rev-parse HEAD non-zero exit "
-            f"({head_proc.returncode}): {head_proc.stderr.strip()}"
+            f"git rev-parse HEAD non-zero exit ({head_proc.returncode}): {head_proc.stderr.strip()}"
         )
     head_sha = head_proc.stdout.strip()
 
@@ -229,6 +237,7 @@ def _read_git_state(repo_root: str) -> Tuple[Optional[Dict[str, Any]], Optional[
 
 
 # Public entry point --------------------------------------------------------
+
 
 def validate_archive_request(
     session_id: str,
@@ -345,7 +354,10 @@ def validate_archive_request(
 
     # Session YAML comes from the same root as the report and archive.
     session_yaml_path = os.path.join(
-        state_root, "runtime", "sessions", f"{session_id}.yaml",
+        state_root,
+        "runtime",
+        "sessions",
+        f"{session_id}.yaml",
     )
     err = _state_path_error(state_root, session_yaml_path)
     if err:
@@ -402,10 +414,15 @@ def validate_archive_request(
 
     # ---- (7) re-hash session/handoff/room YAML --------------------------
     handoff_yaml_path = os.path.join(
-        state_root, "handoffs", f"{handoff_id}.yaml",
+        state_root,
+        "handoffs",
+        f"{handoff_id}.yaml",
     )
     room_yaml_path = os.path.join(
-        state_root, "rooms", room_id, "state.yaml",
+        state_root,
+        "rooms",
+        room_id,
+        "state.yaml",
     )
     for path in (handoff_yaml_path, room_yaml_path):
         err = _state_path_error(state_root, path)

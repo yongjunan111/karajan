@@ -3,6 +3,7 @@
 This is a tripwire for direct subprocesses, not a security sandbox. Deliberate
 live-runtime integration tests belong in a separate, explicitly isolated suite.
 """
+
 import hashlib
 import json
 import os
@@ -33,12 +34,11 @@ def no_live_worker_runtime(monkeypatch):
 
 
 # Exact node IDs frozen from an empty-HOME baseline run, not a file-wide skip.
-_PINNED_CLI_TEST_IDS = frozenset(json.loads(
-    Path(__file__).with_name("pinned_cli_test_ids.json").read_text(encoding="utf-8")
-))
+_PINNED_CLI_TEST_IDS = frozenset(
+    json.loads(Path(__file__).with_name("pinned_cli_test_ids.json").read_text(encoding="utf-8"))
+)
 _PINNED_CLI_SKIP_REASON = (
-    "pinned Claude CLI 2.1.302 not installed at "
-    "~/.local/share/claude/versions/2.1.302"
+    "pinned Claude CLI 2.1.302 not installed at ~/.local/share/claude/versions/2.1.302"
 )
 
 
@@ -47,8 +47,11 @@ def _pinned_claude_identity_available():
 
     binary = Path(BINARY)
     try:
-        return (binary.is_file() and not binary.is_symlink()
-                and hashlib.sha256(binary.read_bytes()).hexdigest() == CHECKSUM)
+        return (
+            binary.is_file()
+            and not binary.is_symlink()
+            and hashlib.sha256(binary.read_bytes()).hexdigest() == CHECKSUM
+        )
     except OSError:
         return False
 

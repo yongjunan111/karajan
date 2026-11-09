@@ -3,17 +3,35 @@
 
 import argparse
 import sys
-import os; sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import os
 
-from lib.rooms import cmd_room_create, cmd_room_list, cmd_room_show, cmd_room_memory, cmd_room_contract, cmd_room_discovery
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
+from lib.rooms import (
+    cmd_room_create,
+    cmd_room_list,
+    cmd_room_show,
+    cmd_room_memory,
+    cmd_room_contract,
+    cmd_room_discovery,
+)
 from lib.readiness import cmd_room_readiness
 from lib.handoffs import (
-    cmd_handoff_create, cmd_handoff_list, cmd_handoff_show,
-    cmd_handoff_claim, cmd_handoff_block, cmd_handoff_complete,
-    cmd_handoff_unblock, cmd_handoff_supplement_evidence,
-    cmd_handoff_brief, cmd_handoff_room_memory, cmd_handoff_review,
-    cmd_handoff_approve, cmd_handoff_request_changes,
-    cmd_handoff_rework, cmd_handoff_add_subtask,
+    cmd_handoff_create,
+    cmd_handoff_list,
+    cmd_handoff_show,
+    cmd_handoff_claim,
+    cmd_handoff_block,
+    cmd_handoff_complete,
+    cmd_handoff_unblock,
+    cmd_handoff_supplement_evidence,
+    cmd_handoff_brief,
+    cmd_handoff_room_memory,
+    cmd_handoff_review,
+    cmd_handoff_approve,
+    cmd_handoff_request_changes,
+    cmd_handoff_rework,
+    cmd_handoff_add_subtask,
     cmd_handoff_add_adversarial_review,
 )
 from lib.log import cmd_log_append
@@ -69,43 +87,103 @@ def build_parser() -> argparse.ArgumentParser:
     # room memory
     rmem_p = room_sub.add_parser("memory", help="Update room memory fields")
     rmem_p.add_argument("room_id", metavar="<room-id>")
-    rmem_p.add_argument("--request-summary", default=None, dest="request_summary",
-                        help="Set request summary (replaces current value)")
-    rmem_p.add_argument("--current-summary", default=None, dest="current_summary",
-                        help="Set current summary (replaces current value)")
-    rmem_p.add_argument("--next-action", default=None, dest="next_action",
-                        help="Set next action (replaces current value)")
-    rmem_p.add_argument("--blocker-summary", default=None, dest="blocker_summary",
-                        help="Set blocker summary (replaces current value)")
-    rmem_p.add_argument("--blocked-by", default=None, dest="blocked_by",
-                        help="Set blocked-by value (replaces current value)")
-    rmem_p.add_argument("--open-question", action="append", default=None, dest="open_questions",
-                        help="Set open questions (repeatable; replaces entire list)")
-    rmem_p.add_argument("--clear-open-questions", action="store_true", default=False,
-                        dest="clear_open_questions",
-                        help="Clear all open questions")
-    rmem_p.add_argument("--clear-blocker", action="store_true", default=False,
-                        dest="clear_blocker",
-                        help="Clear blocker_summary and blocked_by")
-    rmem_p.add_argument("--phase", default=None,
-                        help="Set room phase (e.g., triage, planning, execution, review, done)")
-    rmem_p.add_argument("--execution-cwd", default=None, dest="execution_cwd",
-                        help="Set worker execution directory (required for dispatch)")
+    rmem_p.add_argument(
+        "--request-summary",
+        default=None,
+        dest="request_summary",
+        help="Set request summary (replaces current value)",
+    )
+    rmem_p.add_argument(
+        "--current-summary",
+        default=None,
+        dest="current_summary",
+        help="Set current summary (replaces current value)",
+    )
+    rmem_p.add_argument(
+        "--next-action",
+        default=None,
+        dest="next_action",
+        help="Set next action (replaces current value)",
+    )
+    rmem_p.add_argument(
+        "--blocker-summary",
+        default=None,
+        dest="blocker_summary",
+        help="Set blocker summary (replaces current value)",
+    )
+    rmem_p.add_argument(
+        "--blocked-by",
+        default=None,
+        dest="blocked_by",
+        help="Set blocked-by value (replaces current value)",
+    )
+    rmem_p.add_argument(
+        "--open-question",
+        action="append",
+        default=None,
+        dest="open_questions",
+        help="Set open questions (repeatable; replaces entire list)",
+    )
+    rmem_p.add_argument(
+        "--clear-open-questions",
+        action="store_true",
+        default=False,
+        dest="clear_open_questions",
+        help="Clear all open questions",
+    )
+    rmem_p.add_argument(
+        "--clear-blocker",
+        action="store_true",
+        default=False,
+        dest="clear_blocker",
+        help="Clear blocker_summary and blocked_by",
+    )
+    rmem_p.add_argument(
+        "--phase",
+        default=None,
+        help="Set room phase (e.g., triage, planning, execution, review, done)",
+    )
+    rmem_p.add_argument(
+        "--execution-cwd",
+        default=None,
+        dest="execution_cwd",
+        help="Set worker execution directory (required for dispatch)",
+    )
     rmem_p.set_defaults(func=cmd_room_memory)
 
     # room contract
-    rcontract_p = room_sub.add_parser("contract", help="Update room-level contract (constraints, acceptance criteria)")
+    rcontract_p = room_sub.add_parser(
+        "contract", help="Update room-level contract (constraints, acceptance criteria)"
+    )
     rcontract_p.add_argument("room_id", metavar="<room-id>")
-    rcontract_p.add_argument("--constraint", action="append", default=None, dest="constraints",
-                             help="Set room constraint (repeatable; replaces entire list)")
-    rcontract_p.add_argument("--acceptance-criterion", action="append", default=None, dest="acceptance_criteria",
-                             help="Set room acceptance criterion (repeatable; replaces entire list)")
-    rcontract_p.add_argument("--clear-constraints", action="store_true", default=False,
-                             dest="clear_constraints",
-                             help="Clear all room constraints")
-    rcontract_p.add_argument("--clear-acceptance-criteria", action="store_true", default=False,
-                             dest="clear_acceptance_criteria",
-                             help="Clear all room acceptance criteria")
+    rcontract_p.add_argument(
+        "--constraint",
+        action="append",
+        default=None,
+        dest="constraints",
+        help="Set room constraint (repeatable; replaces entire list)",
+    )
+    rcontract_p.add_argument(
+        "--acceptance-criterion",
+        action="append",
+        default=None,
+        dest="acceptance_criteria",
+        help="Set room acceptance criterion (repeatable; replaces entire list)",
+    )
+    rcontract_p.add_argument(
+        "--clear-constraints",
+        action="store_true",
+        default=False,
+        dest="clear_constraints",
+        help="Clear all room constraints",
+    )
+    rcontract_p.add_argument(
+        "--clear-acceptance-criteria",
+        action="store_true",
+        default=False,
+        dest="clear_acceptance_criteria",
+        help="Clear all room acceptance criteria",
+    )
     rcontract_p.set_defaults(func=cmd_room_contract)
 
     # room discovery
@@ -123,18 +201,44 @@ def build_parser() -> argparse.ArgumentParser:
     rdisc_p.add_argument("--option", action="append", default=None, dest="options_considered")
     rdisc_p.add_argument("--decision", action="append", default=None, dest="decisions_made")
     rdisc_p.add_argument("--dependency", action="append", default=None, dest="dependencies")
-    rdisc_p.add_argument("--implementation-unknown", action="append", default=None, dest="implementation_unknowns")
+    rdisc_p.add_argument(
+        "--implementation-unknown", action="append", default=None, dest="implementation_unknowns"
+    )
 
     # Clear flags
-    rdisc_p.add_argument("--clear-confirmed-facts", action="store_true", default=False, dest="clear_confirmed_facts")
-    rdisc_p.add_argument("--clear-assumptions", action="store_true", default=False, dest="clear_assumptions")
-    rdisc_p.add_argument("--clear-options", action="store_true", default=False, dest="clear_options")
-    rdisc_p.add_argument("--clear-decisions", action="store_true", default=False, dest="clear_decisions")
-    rdisc_p.add_argument("--clear-dependencies", action="store_true", default=False, dest="clear_dependencies")
-    rdisc_p.add_argument("--clear-implementation-unknowns", action="store_true", default=False, dest="clear_unknowns")
-    rdisc_p.add_argument("--clear-problem-statement", action="store_true", default=False, dest="clear_problem_statement")
-    rdisc_p.add_argument("--clear-chosen-direction", action="store_true", default=False, dest="clear_chosen_direction")
-    rdisc_p.add_argument("--clear-readiness-notes", action="store_true", default=False, dest="clear_readiness_notes")
+    rdisc_p.add_argument(
+        "--clear-confirmed-facts", action="store_true", default=False, dest="clear_confirmed_facts"
+    )
+    rdisc_p.add_argument(
+        "--clear-assumptions", action="store_true", default=False, dest="clear_assumptions"
+    )
+    rdisc_p.add_argument(
+        "--clear-options", action="store_true", default=False, dest="clear_options"
+    )
+    rdisc_p.add_argument(
+        "--clear-decisions", action="store_true", default=False, dest="clear_decisions"
+    )
+    rdisc_p.add_argument(
+        "--clear-dependencies", action="store_true", default=False, dest="clear_dependencies"
+    )
+    rdisc_p.add_argument(
+        "--clear-implementation-unknowns", action="store_true", default=False, dest="clear_unknowns"
+    )
+    rdisc_p.add_argument(
+        "--clear-problem-statement",
+        action="store_true",
+        default=False,
+        dest="clear_problem_statement",
+    )
+    rdisc_p.add_argument(
+        "--clear-chosen-direction",
+        action="store_true",
+        default=False,
+        dest="clear_chosen_direction",
+    )
+    rdisc_p.add_argument(
+        "--clear-readiness-notes", action="store_true", default=False, dest="clear_readiness_notes"
+    )
 
     rdisc_p.set_defaults(func=cmd_room_discovery)
 
@@ -188,32 +292,73 @@ def build_parser() -> argparse.ArgumentParser:
     hcreate_p.add_argument("--room", required=True, help="Target room ID")
     hcreate_p.add_argument("--to", required=True, help="Target peer ID")
     hcreate_p.add_argument("--task", required=True, help="Task description")
-    hcreate_p.add_argument("--priority", default="medium",
-                           choices=["critical", "high", "medium", "low"],
-                           help="Priority (default: medium)")
+    hcreate_p.add_argument(
+        "--priority",
+        default="medium",
+        choices=["critical", "high", "medium", "low"],
+        help="Priority (default: medium)",
+    )
     hcreate_p.add_argument("--scope", default="", help="Scope of the work")
-    hcreate_p.add_argument("--report-back", default="", dest="report_back",
-                           help="Where/how to report results")
-    hcreate_p.add_argument("--non-goal", action="append", default=None, dest="non_goals",
-                           help="What must NOT be done (repeatable)")
-    hcreate_p.add_argument("--invariant", action="append", default=None, dest="invariants",
-                           help="Property that must be preserved (repeatable)")
-    hcreate_p.add_argument("--failure-example", action="append", default=None, dest="failure_examples",
-                           help="Concrete example of what failure looks like (repeatable)")
-    hcreate_p.add_argument("--validation", action="append", default=None, dest="validation",
-                           help="Verification step to perform after implementation (repeatable)")
-    hcreate_p.add_argument("--constraint", action="append", default=None, dest="constraints",
-                           help="Task constraint (repeatable)")
-    hcreate_p.add_argument("--acceptance-criterion", action="append", default=None, dest="acceptance_criteria",
-                           help="Task acceptance criterion (repeatable)")
-    hcreate_p.add_argument("--kind", default="implementation", choices=["implementation", "discovery"],
-                           help="Handoff kind (default: implementation)")
-    hcreate_p.add_argument("--execution-mode", default="delegate_optional",
-                           choices=["direct", "delegate_optional", "delegate_required"],
-                           dest="execution_mode",
-                           help="Execution mode (default: delegate_optional). "
-                                "'delegate_required' enables a hard completion gate that "
-                                "requires at least one completed child sub-handoff.")
+    hcreate_p.add_argument(
+        "--report-back", default="", dest="report_back", help="Where/how to report results"
+    )
+    hcreate_p.add_argument(
+        "--non-goal",
+        action="append",
+        default=None,
+        dest="non_goals",
+        help="What must NOT be done (repeatable)",
+    )
+    hcreate_p.add_argument(
+        "--invariant",
+        action="append",
+        default=None,
+        dest="invariants",
+        help="Property that must be preserved (repeatable)",
+    )
+    hcreate_p.add_argument(
+        "--failure-example",
+        action="append",
+        default=None,
+        dest="failure_examples",
+        help="Concrete example of what failure looks like (repeatable)",
+    )
+    hcreate_p.add_argument(
+        "--validation",
+        action="append",
+        default=None,
+        dest="validation",
+        help="Verification step to perform after implementation (repeatable)",
+    )
+    hcreate_p.add_argument(
+        "--constraint",
+        action="append",
+        default=None,
+        dest="constraints",
+        help="Task constraint (repeatable)",
+    )
+    hcreate_p.add_argument(
+        "--acceptance-criterion",
+        action="append",
+        default=None,
+        dest="acceptance_criteria",
+        help="Task acceptance criterion (repeatable)",
+    )
+    hcreate_p.add_argument(
+        "--kind",
+        default="implementation",
+        choices=["implementation", "discovery"],
+        help="Handoff kind (default: implementation)",
+    )
+    hcreate_p.add_argument(
+        "--execution-mode",
+        default="delegate_optional",
+        choices=["direct", "delegate_optional", "delegate_required"],
+        dest="execution_mode",
+        help="Execution mode (default: delegate_optional). "
+        "'delegate_required' enables a hard completion gate that "
+        "requires at least one completed child sub-handoff.",
+    )
     hcreate_p.set_defaults(func=cmd_handoff_create)
 
     # handoff list
@@ -250,35 +395,86 @@ def build_parser() -> argparse.ArgumentParser:
     hcomplete_p.add_argument("handoff_id", metavar="<handoff-id>")
     hcomplete_p.add_argument("--by", required=True, help="Peer ID completing the handoff")
     hcomplete_p.add_argument("--summary", required=True, help="Completion summary")
-    hcomplete_p.add_argument("--file", action="append", default=None, dest="files",
-                             help="File created or modified (repeatable)")
-    hcomplete_p.add_argument("--verification", action="append", default=None, dest="verifications",
-                             help="Verification step performed (repeatable)")
-    hcomplete_p.add_argument("--risk", action="append", default=None, dest="risks",
-                             help="Remaining risk or deferred item (repeatable)")
-    hcomplete_p.add_argument("--validation-cover", action="append", default=None, dest="validation_covers",
-                             help="Cover a validation step: '<index>:<evidence>' (1-based, repeatable)")
-    hcomplete_p.add_argument("--task-criterion-cover", action="append", default=None, dest="task_criterion_covers",
-                             help="Cover task acceptance criterion: '<index>:<evidence>' (1-based, repeatable)")
-    hcomplete_p.add_argument("--room-criterion-cover", action="append", default=None, dest="room_criterion_covers",
-                             help="Cover room acceptance criterion: '<index>:<evidence>' (1-based, repeatable)")
-    hcomplete_p.add_argument("--must-address-cover", action="append", default=None, dest="must_address_covers",
-                             help="Cover rework must-address item: '<index>:<evidence>' (1-based, repeatable)")
+    hcomplete_p.add_argument(
+        "--file",
+        action="append",
+        default=None,
+        dest="files",
+        help="File created or modified (repeatable)",
+    )
+    hcomplete_p.add_argument(
+        "--verification",
+        action="append",
+        default=None,
+        dest="verifications",
+        help="Verification step performed (repeatable)",
+    )
+    hcomplete_p.add_argument(
+        "--risk",
+        action="append",
+        default=None,
+        dest="risks",
+        help="Remaining risk or deferred item (repeatable)",
+    )
+    hcomplete_p.add_argument(
+        "--validation-cover",
+        action="append",
+        default=None,
+        dest="validation_covers",
+        help="Cover a validation step: '<index>:<evidence>' (1-based, repeatable)",
+    )
+    hcomplete_p.add_argument(
+        "--task-criterion-cover",
+        action="append",
+        default=None,
+        dest="task_criterion_covers",
+        help="Cover task acceptance criterion: '<index>:<evidence>' (1-based, repeatable)",
+    )
+    hcomplete_p.add_argument(
+        "--room-criterion-cover",
+        action="append",
+        default=None,
+        dest="room_criterion_covers",
+        help="Cover room acceptance criterion: '<index>:<evidence>' (1-based, repeatable)",
+    )
+    hcomplete_p.add_argument(
+        "--must-address-cover",
+        action="append",
+        default=None,
+        dest="must_address_covers",
+        help="Cover rework must-address item: '<index>:<evidence>' (1-based, repeatable)",
+    )
     hcomplete_p.set_defaults(func=cmd_handoff_complete)
 
-    hsupplement_p = handoff_sub.add_parser("supplement-evidence", help="Amend unreviewed completion evidence with an audit trail")
+    hsupplement_p = handoff_sub.add_parser(
+        "supplement-evidence", help="Amend unreviewed completion evidence with an audit trail"
+    )
     hsupplement_p.add_argument("handoff_id", metavar="<handoff-id>")
     hsupplement_p.add_argument("--by", required=True, help="Original completer")
     hsupplement_p.add_argument("--note", required=True, help="Reason for the evidence update")
-    hsupplement_p.add_argument("--refresh-contract", action="store_true",
-                              help="Replace stale coverage; resubmit evidence for every current contract item")
-    for flag, destination in (("validation-cover", "validation_covers"),
-                              ("task-criterion-cover", "task_criterion_covers"),
-                              ("room-criterion-cover", "room_criterion_covers"),
-                              ("must-address-cover", "must_address_covers")):
-        hsupplement_p.add_argument(f"--{flag}", action="append", default=None, dest=destination,
-                                  help="Current contract '<index>:<evidence>' (1-based, repeatable)")
-    for flag, destination in (("file", "files"), ("verification", "verifications"), ("risk", "risks")):
+    hsupplement_p.add_argument(
+        "--refresh-contract",
+        action="store_true",
+        help="Replace stale coverage; resubmit evidence for every current contract item",
+    )
+    for flag, destination in (
+        ("validation-cover", "validation_covers"),
+        ("task-criterion-cover", "task_criterion_covers"),
+        ("room-criterion-cover", "room_criterion_covers"),
+        ("must-address-cover", "must_address_covers"),
+    ):
+        hsupplement_p.add_argument(
+            f"--{flag}",
+            action="append",
+            default=None,
+            dest=destination,
+            help="Current contract '<index>:<evidence>' (1-based, repeatable)",
+        )
+    for flag, destination in (
+        ("file", "files"),
+        ("verification", "verifications"),
+        ("risk", "risks"),
+    ):
         hsupplement_p.add_argument(f"--{flag}", action="append", default=None, dest=destination)
     hsupplement_p.set_defaults(func=cmd_handoff_supplement_evidence)
 
@@ -288,12 +484,16 @@ def build_parser() -> argparse.ArgumentParser:
     hbrief_p.set_defaults(func=cmd_handoff_brief)
 
     # handoff room-memory
-    hrmem_p = handoff_sub.add_parser("room-memory", help="Suggest room memory updates from handoff result")
+    hrmem_p = handoff_sub.add_parser(
+        "room-memory", help="Suggest room memory updates from handoff result"
+    )
     hrmem_p.add_argument("handoff_id", metavar="<handoff-id>")
     hrmem_p.set_defaults(func=cmd_handoff_room_memory)
 
     # handoff review
-    hreview_p = handoff_sub.add_parser("review", help="Review completion evidence for a completed handoff")
+    hreview_p = handoff_sub.add_parser(
+        "review", help="Review completion evidence for a completed handoff"
+    )
     hreview_p.add_argument("handoff_id", metavar="<handoff-id>")
     hreview_p.set_defaults(func=cmd_handoff_review)
 
@@ -305,19 +505,30 @@ def build_parser() -> argparse.ArgumentParser:
     happrove_p.set_defaults(func=cmd_handoff_approve)
 
     # handoff request-changes
-    hreqch_p = handoff_sub.add_parser("request-changes", help="Request changes on a completed handoff")
+    hreqch_p = handoff_sub.add_parser(
+        "request-changes", help="Request changes on a completed handoff"
+    )
     hreqch_p.add_argument("handoff_id", metavar="<handoff-id>")
     hreqch_p.add_argument("--by", required=True, help="Reviewer peer ID")
     hreqch_p.add_argument("--note", required=True, help="What changes are needed")
-    hreqch_p.add_argument("--must-address", action="append", required=True, dest="must_address",
-                          help="Required change item (repeatable, at least one required)")
+    hreqch_p.add_argument(
+        "--must-address",
+        action="append",
+        required=True,
+        dest="must_address",
+        help="Required change item (repeatable, at least one required)",
+    )
     hreqch_p.set_defaults(func=cmd_handoff_request_changes)
 
     # handoff rework
-    hrework_p = handoff_sub.add_parser("rework", help="Create rework handoff from changes_requested review")
+    hrework_p = handoff_sub.add_parser(
+        "rework", help="Create rework handoff from changes_requested review"
+    )
     hrework_p.add_argument("handoff_id", metavar="<handoff-id>")
     hrework_p.add_argument("--by", required=True, help="Peer requesting the rework")
-    hrework_p.add_argument("--to", default=None, help="Assignee for rework (defaults to original assignee)")
+    hrework_p.add_argument(
+        "--to", default=None, help="Assignee for rework (defaults to original assignee)"
+    )
     hrework_p.set_defaults(func=cmd_handoff_rework)
 
     # handoff add-subtask
@@ -326,20 +537,38 @@ def build_parser() -> argparse.ArgumentParser:
         help="Append a child sub-handoff entry to a parent's execution.child_handoffs",
     )
     haddsub_p.add_argument("handoff_id", metavar="<parent-handoff-id>")
-    haddsub_p.add_argument("--id", required=True, dest="id",
-                           help="Slug-safe id for the sub-handoff entry")
-    haddsub_p.add_argument("--model-target", required=True, dest="model_target",
-                           help="Model used for the sub-task (e.g. sonnet, haiku, opus, other)")
-    haddsub_p.add_argument("--owned-file", action="append", default=None, dest="owned_files",
-                           help="File exclusively owned by this sub-task (repeatable; "
-                                ">=1 required for status=completed)")
-    haddsub_p.add_argument("--status", required=True,
-                           choices=["completed", "failed", "escalated"],
-                           help="Sub-task outcome status")
-    haddsub_p.add_argument("--evidence", required=True,
-                           help="Concrete evidence text (non-empty for status=completed)")
-    haddsub_p.add_argument("--parent-criterion", default=None, dest="parent_criterion",
-                           help="Optional parent acceptance criterion this sub-task covers")
+    haddsub_p.add_argument(
+        "--id", required=True, dest="id", help="Slug-safe id for the sub-handoff entry"
+    )
+    haddsub_p.add_argument(
+        "--model-target",
+        required=True,
+        dest="model_target",
+        help="Model used for the sub-task (e.g. sonnet, haiku, opus, other)",
+    )
+    haddsub_p.add_argument(
+        "--owned-file",
+        action="append",
+        default=None,
+        dest="owned_files",
+        help="File exclusively owned by this sub-task (repeatable; "
+        ">=1 required for status=completed)",
+    )
+    haddsub_p.add_argument(
+        "--status",
+        required=True,
+        choices=["completed", "failed", "escalated"],
+        help="Sub-task outcome status",
+    )
+    haddsub_p.add_argument(
+        "--evidence", required=True, help="Concrete evidence text (non-empty for status=completed)"
+    )
+    haddsub_p.add_argument(
+        "--parent-criterion",
+        default=None,
+        dest="parent_criterion",
+        help="Optional parent acceptance criterion this sub-task covers",
+    )
     haddsub_p.set_defaults(func=cmd_handoff_add_subtask)
 
     # handoff add-adversarial-review
@@ -350,27 +579,36 @@ def build_parser() -> argparse.ArgumentParser:
     hadvrev_p.add_argument("handoff_id", metavar="<handoff-id>")
     hadvrev_p.add_argument("--reviewer", required=True, help="Peer ID of the reviewer")
     hadvrev_p.add_argument(
-        "--verdict", required=True,
+        "--verdict",
+        required=True,
         choices=["ship-as-is", "needs-fix", "reject"],
         help="Review verdict (only ship-as-is passes the approve gate)",
     )
     hadvrev_p.add_argument(
-        "--findings-count", required=True, dest="findings_count",
+        "--findings-count",
+        required=True,
+        dest="findings_count",
         help="Number of findings (non-negative integer)",
     )
     hadvrev_p.add_argument(
-        "--body-file", required=True, dest="body_file",
+        "--body-file",
+        required=True,
+        dest="body_file",
         help="Path to a file containing the markdown body",
     )
     hadvrev_p.set_defaults(func=cmd_handoff_add_adversarial_review)
 
     # handoff dispatch-plan
-    hdispatch_p = handoff_sub.add_parser("dispatch-plan", help="Derived dispatch allocation recommendation")
+    hdispatch_p = handoff_sub.add_parser(
+        "dispatch-plan", help="Derived dispatch allocation recommendation"
+    )
     hdispatch_p.add_argument("handoff_id", metavar="<handoff-id>")
     hdispatch_p.set_defaults(func=cmd_handoff_dispatch_plan)
 
     # handoff dispatch
-    hdisp_p = handoff_sub.add_parser("dispatch", help="Execute handoff dispatch (tmux + session state)")
+    hdisp_p = handoff_sub.add_parser(
+        "dispatch", help="Execute handoff dispatch (tmux + session state)"
+    )
     hdisp_p.add_argument("handoff_id", metavar="<handoff-id>")
     hdisp_p.set_defaults(func=cmd_handoff_dispatch)
 
@@ -398,8 +636,12 @@ def build_parser() -> argparse.ArgumentParser:
     supsert_p.add_argument("session_id", metavar="<session-id>")
     supsert_p.add_argument("--peer-id", default=None, dest="peer_id")
     supsert_p.add_argument("--tmux-session", default=None, dest="tmux_session")
-    supsert_p.add_argument("--tmux-target", default=None, dest="tmux_target",
-                           help="Exact tmux pane id (e.g. %%12) — required for new dispatches to be reusable")
+    supsert_p.add_argument(
+        "--tmux-target",
+        default=None,
+        dest="tmux_target",
+        help="Exact tmux pane id (e.g. %%12) — required for new dispatches to be reusable",
+    )
     supsert_p.add_argument("--mode", default=None, choices=["ephemeral", "warm", "persistent"])
     supsert_p.add_argument("--status", default=None, choices=["offline", "idle", "busy"])
     supsert_p.add_argument("--room-id", default=None, dest="room_id")
@@ -413,14 +655,20 @@ def build_parser() -> argparse.ArgumentParser:
     supsert_p.add_argument("--last-active-at", default=None, dest="last_active_at")
     supsert_p.set_defaults(func=cmd_session_upsert)
 
-    srelease_p = session_sub.add_parser("release", help="Release a stopped worker binding after verifying an idle shell")
+    srelease_p = session_sub.add_parser(
+        "release", help="Release a stopped worker binding after verifying an idle shell"
+    )
     srelease_p.add_argument("session_id", metavar="<session-id>")
     srelease_p.set_defaults(func=cmd_session_release)
 
     # session checkpoint
-    scheck_p = session_sub.add_parser("checkpoint", help="Create derived session checkpoint artifact")
+    scheck_p = session_sub.add_parser(
+        "checkpoint", help="Create derived session checkpoint artifact"
+    )
     scheck_p.add_argument("session_id", metavar="<session-id>")
-    scheck_p.add_argument("--event", required=True, help="Checkpoint event name (e.g. manual-checkpoint, shell-exit)")
+    scheck_p.add_argument(
+        "--event", required=True, help="Checkpoint event name (e.g. manual-checkpoint, shell-exit)"
+    )
     scheck_p.add_argument("--note", default=None, help="Optional note")
     scheck_p.set_defaults(func=cmd_session_checkpoint)
 
@@ -430,35 +678,60 @@ def build_parser() -> argparse.ArgumentParser:
     sboot_p.set_defaults(func=cmd_session_bootstrap)
 
     # session archive-report
-    sarchreport_p = session_sub.add_parser("archive-report",
-        help="Produce a V2-contract archive report YAML for a completed session.")
+    sarchreport_p = session_sub.add_parser(
+        "archive-report", help="Produce a V2-contract archive report YAML for a completed session."
+    )
     sarchreport_p.add_argument("session_id", metavar="<session-id>")
     sarchreport_p.set_defaults(func=cmd_session_archive_report)
 
     # session archive
-    sarchive_p = session_sub.add_parser("archive", help="Archive a completed session using a V2 archive-report YAML (see 'session archive-report')")
+    sarchive_p = session_sub.add_parser(
+        "archive",
+        help="Archive a completed session using a V2 archive-report YAML (see 'session archive-report')",
+    )
     sarchive_p.add_argument("session_id", metavar="<session-id>")
-    sarchive_p.add_argument("--from-report", required=True, dest="from_report",
-                            metavar="<absolute-path>",
-                            help="V2 archive-report YAML produced by orchctl session archive-report <session-id>")
+    sarchive_p.add_argument(
+        "--from-report",
+        required=True,
+        dest="from_report",
+        metavar="<absolute-path>",
+        help="V2 archive-report YAML produced by orchctl session archive-report <session-id>",
+    )
     sarchive_p.set_defaults(func=cmd_session_archive)
 
-    cp = sub.add_parser("cli-preflight", help="Read-only explicit CLI identity/model catalog receipt; no inference")
-    cp.add_argument("--binary", required=True); cp.add_argument("--output", required=True)
+    cp = sub.add_parser(
+        "cli-preflight", help="Read-only explicit CLI identity/model catalog receipt; no inference"
+    )
+    cp.add_argument("--binary", required=True)
+    cp.add_argument("--output", required=True)
     cp.set_defaults(func=run_cli_preflight)
 
     host_p = sub.add_parser("host", help="Bounded host model proposal protocol")
     host_sub = host_p.add_subparsers(dest="host_command", required=True)
     hp = host_sub.add_parser("prepare")
-    hp.add_argument("--file", required=True); hp.add_argument("--policy", required=True); hp.add_argument("--by", required=True); hp.set_defaults(func=cmd_host)
+    hp.add_argument("--file", required=True)
+    hp.add_argument("--policy", required=True)
+    hp.add_argument("--by", required=True)
+    hp.set_defaults(func=cmd_host)
     for name in ("contract", "step"):
-        hp = host_sub.add_parser(name); hp.add_argument("session"); hp.add_argument("--by", required=True); hp.add_argument("--team")
-        if name == "step":hp.add_argument("--turn", required=True); hp.add_argument("--allow-live", action="store_true")
+        hp = host_sub.add_parser(name)
+        hp.add_argument("session")
+        hp.add_argument("--by", required=True)
+        hp.add_argument("--team")
+        if name == "step":
+            hp.add_argument("--turn", required=True)
+            hp.add_argument("--allow-live", action="store_true")
         hp.set_defaults(func=cmd_host)
     hp = host_sub.add_parser("confirm-stopped")
-    hp.add_argument("session"); hp.add_argument("--turn", required=True); hp.add_argument("--by", required=True); hp.add_argument("--note", required=True)
-    hp.add_argument("--confirmed-stopped", required=True, action="store_true"); hp.set_defaults(func=cmd_host)
-    hp = host_sub.add_parser("report"); hp.add_argument("session"); hp.set_defaults(func=cmd_host)
+    hp.add_argument("session")
+    hp.add_argument("--turn", required=True)
+    hp.add_argument("--by", required=True)
+    hp.add_argument("--note", required=True)
+    hp.add_argument("--confirmed-stopped", required=True, action="store_true")
+    hp.set_defaults(func=cmd_host)
+    hp = host_sub.add_parser("report")
+    hp.add_argument("session")
+    hp.set_defaults(func=cmd_host)
 
     org_p = sub.add_parser("org", help="Hierarchical goal/team/member control")
     org_sub = org_p.add_subparsers(dest="org_command", required=True)
@@ -468,49 +741,98 @@ def build_parser() -> argparse.ArgumentParser:
     op.add_argument("--by", required=True)
     op.set_defaults(func=cmd_org)
     op = org_sub.add_parser("allocation-review")
-    op.add_argument("room"); op.add_argument("team"); op.add_argument("--by", required=True)
-    op.add_argument("--file", required=True); op.add_argument("--note", required=True); op.set_defaults(func=cmd_org)
+    op.add_argument("room")
+    op.add_argument("team")
+    op.add_argument("--by", required=True)
+    op.add_argument("--file", required=True)
+    op.add_argument("--note", required=True)
+    op.set_defaults(func=cmd_org)
     op = org_sub.add_parser("reallocate")
-    op.add_argument("room"); op.add_argument("--by", required=True); op.add_argument("--file", required=True)
-    op.add_argument("--note", required=True); op.set_defaults(func=cmd_org)
+    op.add_argument("room")
+    op.add_argument("--by", required=True)
+    op.add_argument("--file", required=True)
+    op.add_argument("--note", required=True)
+    op.set_defaults(func=cmd_org)
     for name in ("delegate", "submit", "rework-team", "revise-composition"):
         op = org_sub.add_parser(name)
-        op.add_argument("room"); op.add_argument("team"); op.add_argument("--by", required=True)
-        if name == "delegate": op.add_argument("--file", required=True, help="Team lead member contracts YAML")
+        op.add_argument("room")
+        op.add_argument("team")
+        op.add_argument("--by", required=True)
+        if name == "delegate":
+            op.add_argument("--file", required=True, help="Team lead member contracts YAML")
         if name in ("submit", "revise-composition"):
-            op.add_argument("--note", required=True);op.add_argument("--inspection", required=True)
+            op.add_argument("--note", required=True)
+            op.add_argument("--inspection", required=True)
         op.set_defaults(func=cmd_org)
     op = org_sub.add_parser("execute")
-    op.add_argument("handoff"); op.add_argument("--by", required=True)
+    op.add_argument("handoff")
+    op.add_argument("--by", required=True)
     op.add_argument("--allow-live", action="store_true")
     op.set_defaults(func=cmd_org)
     op = org_sub.add_parser("inspect-team")
-    op.add_argument("room");op.add_argument("team");op.add_argument("--by", required=True);op.set_defaults(func=cmd_org)
+    op.add_argument("room")
+    op.add_argument("team")
+    op.add_argument("--by", required=True)
+    op.set_defaults(func=cmd_org)
     op = org_sub.add_parser("inspect-member")
-    op.add_argument("handoff"); op.add_argument("--by", required=True); op.set_defaults(func=cmd_org)
+    op.add_argument("handoff")
+    op.add_argument("--by", required=True)
+    op.set_defaults(func=cmd_org)
     op = org_sub.add_parser("review")
-    op.add_argument("handoff"); op.add_argument("--by", required=True); op.add_argument("--note", required=True)
-    op.add_argument("--inspection", required=True, help="Independent version-bound observations YAML")
+    op.add_argument("handoff")
+    op.add_argument("--by", required=True)
+    op.add_argument("--note", required=True)
+    op.add_argument(
+        "--inspection", required=True, help="Independent version-bound observations YAML"
+    )
     outcome = op.add_mutually_exclusive_group(required=True)
-    outcome.add_argument("--accept", action="store_true"); outcome.add_argument("--reject", action="store_true")
+    outcome.add_argument("--accept", action="store_true")
+    outcome.add_argument("--reject", action="store_true")
     op.set_defaults(func=cmd_org)
     op = org_sub.add_parser("inspect-goal")
-    op.add_argument("room");op.add_argument("--by", required=True);op.set_defaults(func=cmd_org)
+    op.add_argument("room")
+    op.add_argument("--by", required=True)
+    op.set_defaults(func=cmd_org)
     op = org_sub.add_parser("evaluate")
-    op.add_argument("room"); op.add_argument("--by", required=True); op.add_argument("--note", required=True)
+    op.add_argument("room")
+    op.add_argument("--by", required=True)
+    op.add_argument("--note", required=True)
     op.add_argument("--inspection", required=True)
     op.add_argument("--rework-team")
     op.set_defaults(func=cmd_org)
     op = org_sub.add_parser("brief")
-    op.add_argument("room"); op.add_argument("team"); op.add_argument("--by", required=True); op.set_defaults(func=cmd_org)
+    op.add_argument("room")
+    op.add_argument("team")
+    op.add_argument("--by", required=True)
+    op.set_defaults(func=cmd_org)
     op = org_sub.add_parser("escalate")
-    op.add_argument("room"); op.add_argument("--team"); op.add_argument("--by", required=True); op.add_argument("--note", required=True); op.set_defaults(func=cmd_org)
+    op.add_argument("room")
+    op.add_argument("--team")
+    op.add_argument("--by", required=True)
+    op.add_argument("--note", required=True)
+    op.set_defaults(func=cmd_org)
     op = org_sub.add_parser("resume")
-    op.add_argument("room"); op.add_argument("--by", required=True); op.add_argument("--note", required=True); op.add_argument("--file", help="Explicit current CTO approach review after a no-progress diagnostic"); op.add_argument("--answer-to"); op.set_defaults(func=cmd_org)
+    op.add_argument("room")
+    op.add_argument("--by", required=True)
+    op.add_argument("--note", required=True)
+    op.add_argument(
+        "--file", help="Explicit current CTO approach review after a no-progress diagnostic"
+    )
+    op.add_argument("--answer-to")
+    op.set_defaults(func=cmd_org)
     op = org_sub.add_parser("inspect-approach")
-    op.add_argument("room"); op.add_argument("--by", required=True); op.set_defaults(func=cmd_org)
-    op = org_sub.add_parser("notifications", help="Read durable budget facts/outbox; never invokes models or claims user receipt"); op.add_argument("room"); op.set_defaults(func=cmd_org)
-    op = org_sub.add_parser("report"); op.add_argument("room"); op.set_defaults(func=cmd_org)
+    op.add_argument("room")
+    op.add_argument("--by", required=True)
+    op.set_defaults(func=cmd_org)
+    op = org_sub.add_parser(
+        "notifications",
+        help="Read durable budget facts/outbox; never invokes models or claims user receipt",
+    )
+    op.add_argument("room")
+    op.set_defaults(func=cmd_org)
+    op = org_sub.add_parser("report")
+    op.add_argument("room")
+    op.set_defaults(func=cmd_org)
 
     # task subcommand
     task_p = sub.add_parser("task", help="Task automation commands")
@@ -522,19 +844,33 @@ def build_parser() -> argparse.ArgumentParser:
     tprepare_p.add_argument("--policy", required=True, help="Available workers and limits YAML")
     tprepare_p.set_defaults(func=cmd_task_prepare)
 
-    texec_p = task_sub.add_parser("execute", help="Collect worker result through a disabled-by-default adapter")
+    texec_p = task_sub.add_parser(
+        "execute", help="Collect worker result through a disabled-by-default adapter"
+    )
     texec_p.add_argument("handoff_id")
-    texec_p.add_argument("--adapter", help="Adapter config (offline or explicitly authorized CLI); default disabled")
-    texec_p.add_argument("--allow-live", action="store_true", help="Explicitly permit one configured CLI/model invocation")
+    texec_p.add_argument(
+        "--adapter", help="Adapter config (offline or explicitly authorized CLI); default disabled"
+    )
+    texec_p.add_argument(
+        "--allow-live",
+        action="store_true",
+        help="Explicitly permit one configured CLI/model invocation",
+    )
     texec_p.set_defaults(func=cmd_task_execute)
-    tverify_p = task_sub.add_parser("verify", help="Independently inspect artifact assertions before completion")
+    tverify_p = task_sub.add_parser(
+        "verify", help="Independently inspect artifact assertions before completion"
+    )
     tverify_p.add_argument("handoff_id")
     tverify_p.add_argument("--by", required=True, help="Designated independent reviewer")
     tverify_p.set_defaults(func=cmd_task_verify)
-    treport_p = task_sub.add_parser("report", help="Report execution, evidence freshness, review and blockers")
+    treport_p = task_sub.add_parser(
+        "report", help="Report execution, evidence freshness, review and blockers"
+    )
     treport_p.add_argument("handoff_id")
     treport_p.set_defaults(func=cmd_task_report)
-    tchecks_p = task_sub.add_parser("checks", help="Supply checks for open rework feedback before execution")
+    tchecks_p = task_sub.add_parser(
+        "checks", help="Supply checks for open rework feedback before execution"
+    )
     tchecks_p.add_argument("handoff_id")
     tchecks_p.add_argument("--by", required=True)
     tchecks_p.add_argument("--checks", required=True, help="YAML list of indexed file assertions")
@@ -543,12 +879,17 @@ def build_parser() -> argparse.ArgumentParser:
     # task run
     trun_p = task_sub.add_parser("run", help="Create room + handoff + dispatch in one step")
     trun_p.add_argument("--message", required=True, help="Task description / message")
-    trun_p.add_argument("--request-id", help="Stable client request key; repeats never launch a second worker")
+    trun_p.add_argument(
+        "--request-id", help="Stable client request key; repeats never launch a second worker"
+    )
     trun_p.add_argument("--cwd", required=True, help="Worker execution directory")
     trun_p.add_argument("--peer", default=None, help="Target peer ID (default: worker-1)")
-    trun_p.add_argument("--priority", default="medium",
-                        choices=["critical", "high", "medium", "low"],
-                        help="Priority (default: medium)")
+    trun_p.add_argument(
+        "--priority",
+        default="medium",
+        choices=["critical", "high", "medium", "low"],
+        help="Priority (default: medium)",
+    )
     trun_p.set_defaults(func=cmd_task_run)
 
     # init subcommand
@@ -558,10 +899,12 @@ def build_parser() -> argparse.ArgumentParser:
     # doctor subcommand
     doctor_p = sub.add_parser("doctor", help="Check environment and configuration health")
     doctor_mode = doctor_p.add_mutually_exclusive_group()
-    doctor_mode.add_argument("--core", action="store_true",
-                             help="Run only core readiness checks")
-    doctor_mode.add_argument("--runtime", choices=["tmux-claude"],
-                             help="Require readiness for an optional runtime profile")
+    doctor_mode.add_argument("--core", action="store_true", help="Run only core readiness checks")
+    doctor_mode.add_argument(
+        "--runtime",
+        choices=["tmux-claude"],
+        help="Require readiness for an optional runtime profile",
+    )
     doctor_p.set_defaults(func=cmd_doctor)
 
     # peer subcommand
@@ -573,11 +916,15 @@ def build_parser() -> argparse.ArgumentParser:
     padd_p = peer_sub.add_parser("add", help="Register a new peer")
     padd_p.add_argument("peer_id", metavar="<peer-id>")
     padd_p.add_argument("--name", default=None, help="Human-readable peer name")
-    padd_p.add_argument("--type", default="worker", choices=["worker", "reviewer", "specialist"],
-                        dest="peer_type", help="Peer type (default: worker)")
+    padd_p.add_argument(
+        "--type",
+        default="worker",
+        choices=["worker", "reviewer", "specialist"],
+        dest="peer_type",
+        help="Peer type (default: worker)",
+    )
     padd_p.add_argument("--cwd", default=None, help="Peer working directory")
-    padd_p.add_argument("--capabilities", default=None,
-                        help="Comma-separated list of capabilities")
+    padd_p.add_argument("--capabilities", default=None, help="Comma-separated list of capabilities")
     padd_p.set_defaults(func=cmd_peer_add)
 
     # peer list
@@ -598,13 +945,20 @@ def build_parser() -> argparse.ArgumentParser:
     pupdate_p = peer_sub.add_parser("update", help="Update peer attributes")
     pupdate_p.add_argument("peer_id", metavar="<peer-id>")
     pupdate_p.add_argument("--name", default=None, help="Human-readable peer name")
-    pupdate_p.add_argument("--type", default=None, choices=["worker", "reviewer", "specialist"],
-                           dest="peer_type", help="Peer type")
+    pupdate_p.add_argument(
+        "--type",
+        default=None,
+        choices=["worker", "reviewer", "specialist"],
+        dest="peer_type",
+        help="Peer type",
+    )
     pupdate_p.add_argument("--cwd", default=None, help="Peer working directory")
-    pupdate_p.add_argument("--status", default=None, choices=["available", "busy", "offline"],
-                           help="Peer status")
-    pupdate_p.add_argument("--capabilities", default=None,
-                           help="Comma-separated list of capabilities")
+    pupdate_p.add_argument(
+        "--status", default=None, choices=["available", "busy", "offline"], help="Peer status"
+    )
+    pupdate_p.add_argument(
+        "--capabilities", default=None, help="Comma-separated list of capabilities"
+    )
     pupdate_p.set_defaults(func=cmd_peer_update)
 
     return parser

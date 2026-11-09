@@ -8,6 +8,7 @@ Covers:
 - Duplicate worker detection skips launch when pane already has worker.
 - _launch_worker skips when bootstrap path is missing/empty.
 """
+
 import os
 import sys
 import unittest
@@ -178,6 +179,7 @@ class TestLaunchWorkerDirect(unittest.TestCase):
     def test_launch_sends_command_to_exact_target(self):
         # Create a real temp file for bootstrap
         import tempfile
+
         with tempfile.NamedTemporaryFile(mode="w", suffix=".md", delete=False) as f:
             f.write("# Bootstrap\nTest content")
             bootstrap_path = f.name
@@ -196,6 +198,7 @@ class TestLaunchWorkerDirect(unittest.TestCase):
     def test_launch_skips_when_worker_running(self):
         self.pane_worker_return = True
         import tempfile
+
         with tempfile.NamedTemporaryFile(mode="w", suffix=".md", delete=False) as f:
             f.write("# Bootstrap")
             bootstrap_path = f.name
@@ -229,6 +232,7 @@ class TestBuildCmd(unittest.TestCase):
 
     def test_normal_mode_no_permission_flag(self):
         from worker_launch import build_cmd
+
         cmd = build_cmd("/tmp/boot.md", {"worker": {"permissions_mode": "normal"}})
         self.assertEqual(cmd[0], "claude")
         self.assertNotIn("--permission-mode", cmd)
@@ -237,29 +241,34 @@ class TestBuildCmd(unittest.TestCase):
 
     def test_auto_mode_adds_permission_flag(self):
         from worker_launch import build_cmd
+
         cmd = build_cmd("/tmp/boot.md", {"worker": {"permissions_mode": "auto"}})
         idx = cmd.index("--permission-mode")
         self.assertEqual(cmd[idx + 1], "auto")
 
     def test_skip_permissions_mode(self):
         from worker_launch import build_cmd
+
         cmd = build_cmd("/tmp/boot.md", {"worker": {"permissions_mode": "skip-permissions"}})
         self.assertIn("--dangerously-skip-permissions", cmd)
         self.assertNotIn("--permission-mode", cmd)
 
     def test_model_added_when_configured(self):
         from worker_launch import build_cmd
+
         cmd = build_cmd("/tmp/boot.md", {"worker": {"model": "opus"}})
         idx = cmd.index("--model")
         self.assertEqual(cmd[idx + 1], "opus")
 
     def test_no_model_when_not_configured(self):
         from worker_launch import build_cmd
+
         cmd = build_cmd("/tmp/boot.md", {"worker": {}})
         self.assertNotIn("--model", cmd)
 
     def test_auto_plus_model(self):
         from worker_launch import build_cmd
+
         cmd = build_cmd("/tmp/boot.md", {"worker": {"permissions_mode": "auto", "model": "opus"}})
         self.assertIn("--permission-mode", cmd)
         self.assertIn("--model", cmd)
@@ -268,6 +277,7 @@ class TestBuildCmd(unittest.TestCase):
 
     def test_empty_config(self):
         from worker_launch import build_cmd
+
         cmd = build_cmd("/tmp/boot.md", {})
         self.assertEqual(cmd[0], "claude")
         self.assertNotIn("--permission-mode", cmd)
@@ -275,6 +285,7 @@ class TestBuildCmd(unittest.TestCase):
 
     def test_custom_claude_bin(self):
         from worker_launch import build_cmd
+
         cmd = build_cmd("/tmp/boot.md", {"worker": {"claude_bin": "/usr/local/bin/claude"}})
         self.assertEqual(cmd[0], "/usr/local/bin/claude")
 

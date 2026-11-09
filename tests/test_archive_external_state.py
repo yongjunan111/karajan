@@ -1,4 +1,5 @@
 """Archive boundaries: product code, live state, and task git are independent."""
+
 import argparse
 import hashlib
 import os
@@ -10,7 +11,13 @@ import pytest
 import yaml
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from lib import session_archive, session_archive_bundle, session_archive_report, session_archive_validate, storage
+from lib import (
+    session_archive,
+    session_archive_bundle,
+    session_archive_report,
+    session_archive_validate,
+    storage,
+)
 
 
 SID, HID, RID = "external-session", "external-handoff", "external-room"
@@ -18,9 +25,11 @@ SID, HID, RID = "external-session", "external-handoff", "external-room"
 
 def git(repo, *args):
     return subprocess.run(
-        ["git", "-C", str(repo), *args], check=True, capture_output=True,
-        text=True, env={**os.environ, "GIT_CONFIG_GLOBAL": os.devnull,
-                        "GIT_CONFIG_NOSYSTEM": "1"},
+        ["git", "-C", str(repo), *args],
+        check=True,
+        capture_output=True,
+        text=True,
+        env={**os.environ, "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"},
     ).stdout.strip()
 
 
@@ -48,14 +57,26 @@ def state_files(root, cwd, label):
         "handoff": root / "handoffs" / f"{HID}.yaml",
         "room": root / "rooms" / RID / "state.yaml",
     }
-    write_yaml(paths["session"], {"session": {
-        "id": SID, "handoff_id": HID, "room_id": RID, "status": "idle",
-        "cwd": str(cwd), "peer_id": label,
-    }})
-    write_yaml(paths["handoff"], {
-        "handoff": {"id": HID, "status": "completed", "label": label},
-        "review": {"outcome": "approved"},
-    })
+    write_yaml(
+        paths["session"],
+        {
+            "session": {
+                "id": SID,
+                "handoff_id": HID,
+                "room_id": RID,
+                "status": "idle",
+                "cwd": str(cwd),
+                "peer_id": label,
+            }
+        },
+    )
+    write_yaml(
+        paths["handoff"],
+        {
+            "handoff": {"id": HID, "status": "completed", "label": label},
+            "review": {"outcome": "approved"},
+        },
+    )
     write_yaml(paths["room"], {"room": {"id": RID, "label": label}})
     return paths
 
@@ -69,26 +90,33 @@ def separated(tmp_path, monkeypatch):
     decoy = state_files(product / ".orchestrator", product, "decoy")
     monkeypatch.setenv("KARAJAN_STATE_ROOT", str(state))
     for name, value in {
-        "ORCHESTRATOR_DIR": state, "RUNTIME_DIR": state / "runtime",
+        "ORCHESTRATOR_DIR": state,
+        "RUNTIME_DIR": state / "runtime",
         "SESSIONS_DIR": state / "runtime" / "sessions",
-        "HANDOFFS_DIR": state / "handoffs", "ROOMS_DIR": state / "rooms",
+        "HANDOFFS_DIR": state / "handoffs",
+        "ROOMS_DIR": state / "rooms",
     }.items():
         monkeypatch.setattr(storage, name, str(value))
     monkeypatch.setattr(session_archive, "_repo_root", lambda: str(product))
     monkeypatch.setattr(session_archive_report, "_repo_root", lambda: str(product))
-    return {"product": product, "task": task, "state": state,
-            "live": live, "decoy": decoy}
+    return {"product": product, "task": task, "state": state, "live": live, "decoy": decoy}
 
 
 def report_for(fixture, *, root=None, files=None, task=None):
     files = files or fixture["live"]
     task = task or fixture["task"]
     report = {
-        "session_id": SID, "audit_verdict": "promoted",
-        "snapshots": {f"{name}_yaml_sha256": hashlib.sha256(path.read_bytes()).hexdigest()
-                      for name, path in files.items()},
-        "git": {"cwd": str(task.resolve()), "head_sha": git(task, "rev-parse", "HEAD"),
-                "worktree_dirty": bool(git(task, "status", "--porcelain"))},
+        "session_id": SID,
+        "audit_verdict": "promoted",
+        "snapshots": {
+            f"{name}_yaml_sha256": hashlib.sha256(path.read_bytes()).hexdigest()
+            for name, path in files.items()
+        },
+        "git": {
+            "cwd": str(task.resolve()),
+            "head_sha": git(task, "rev-parse", "HEAD"),
+            "worktree_dirty": bool(git(task, "status", "--porcelain")),
+        },
     }
     path = (root or fixture["state"]) / "runtime" / "session-archive-reports" / SID / "report.yaml"
     write_yaml(path, report)
@@ -96,7 +124,9 @@ def report_for(fixture, *, root=None, files=None, task=None):
 
 
 def archive(path):
-    return session_archive.cmd_session_archive(argparse.Namespace(session_id=SID, from_report=str(path)))
+    return session_archive.cmd_session_archive(
+        argparse.Namespace(session_id=SID, from_report=str(path))
+    )
 
 
 def assert_unmarked(fixture):
@@ -112,14 +142,23 @@ def test_report_reads_external_state_and_actual_task_git(separated, capsys):
     report = yaml.safe_load(path.read_text())
     assert report["git"]["cwd"] == str(separated["task"].resolve())
     assert report["git"]["head_sha"] == git(separated["task"], "rev-parse", "HEAD")
-    assert report["snapshots"]["session_yaml_sha256"] == hashlib.sha256(separated["live"]["session"].read_bytes()).hexdigest()
+    assert (
+        report["snapshots"]["session_yaml_sha256"]
+        == hashlib.sha256(separated["live"]["session"].read_bytes()).hexdigest()
+    )
     assert all(p.read_bytes() == content for p, content in before.items())
     assert not (separated["product"] / ".orchestrator/runtime/session-archive-reports").exists()
 
 
 def test_archive_bundle_and_marker_stay_in_same_external_state(separated, capsys):
-    before = {p: p.read_bytes() for p in [*separated["decoy"].values(),
-                                        separated["live"]["handoff"], separated["live"]["room"]]}
+    before = {
+        p: p.read_bytes()
+        for p in [
+            *separated["decoy"].values(),
+            separated["live"]["handoff"],
+            separated["live"]["room"],
+        ]
+    }
     report = report_for(separated)
     assert archive(report) == 0, capsys.readouterr().err
     marker = yaml.safe_load(separated["live"]["session"].read_text())["session"]["archive"]
@@ -152,8 +191,12 @@ def test_actual_task_git_drift_is_rejected_with_product_unchanged(separated, cap
 
 
 def test_product_local_decoy_report_cannot_authorize_external_archive(separated, capsys):
-    report = report_for(separated, root=separated["product"] / ".orchestrator",
-                        files=separated["decoy"], task=separated["product"])
+    report = report_for(
+        separated,
+        root=separated["product"] / ".orchestrator",
+        files=separated["decoy"],
+        task=separated["product"],
+    )
     assert archive(report) == 1
     assert "unsafe_to_archive" in capsys.readouterr().err
     assert_unmarked(separated)
@@ -255,13 +298,18 @@ def test_configured_state_is_pinned_through_marker_write(separated, monkeypatch,
 
     def switch_global_after_bundle(context, product):
         result = original(context, product)
-        monkeypatch.setattr(storage, "ORCHESTRATOR_DIR", str(separated["product"] / ".orchestrator"))
+        monkeypatch.setattr(
+            storage, "ORCHESTRATOR_DIR", str(separated["product"] / ".orchestrator")
+        )
         monkeypatch.setattr(storage, "SESSIONS_DIR", str(separated["decoy"]["session"].parent))
         return result
 
     monkeypatch.setattr(session_archive_bundle, "write_archive_bundle", switch_global_after_bundle)
     assert archive(report) == 0, capsys.readouterr().err
-    assert yaml.safe_load(separated["live"]["session"].read_text())["session"]["archive"]["status"] == "archived"
+    assert (
+        yaml.safe_load(separated["live"]["session"].read_text())["session"]["archive"]["status"]
+        == "archived"
+    )
     assert separated["decoy"]["session"].read_bytes() == decoy_before
 
 
@@ -325,7 +373,9 @@ def test_git_read_ignores_inherited_repository_environment(separated, monkeypatc
 
 
 @pytest.mark.parametrize("drift", [False, True])
-def test_report_then_archive_uses_task_git_under_hostile_environment(separated, monkeypatch, capsys, drift):
+def test_report_then_archive_uses_task_git_under_hostile_environment(
+    separated, monkeypatch, capsys, drift
+):
     task_head = git(separated["task"], "rev-parse", "HEAD")
     redirect_git_environment(monkeypatch, separated["product"])
     session_archive_report.cmd_session_archive_report(argparse.Namespace(session_id=SID))

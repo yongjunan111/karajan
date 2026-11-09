@@ -27,6 +27,7 @@ V1 rules (locked by handoff orch-room-idle-snapshot-v1):
   `.orchestrator/runtime/idle-snapshots/<room-id>/` via
   `storage.safe_write_text` (containment + symlink-refuse + atomic rename).
 """
+
 import os
 import sys
 from datetime import datetime, timezone
@@ -58,6 +59,7 @@ def _idle_snapshot_dir() -> str:
 
 
 # Time helpers --------------------------------------------------------------
+
 
 def _parse_iso_timestamp(raw):
     """Best-effort parse of YAML timestamp into aware UTC datetime.
@@ -115,6 +117,7 @@ def _format_duration(seconds: float) -> str:
 
 # Session scanning ---------------------------------------------------------
 
+
 def _scan_room_sessions(room_id: str):
     """Return (sessions_for_room, parse_error_session_ids).
 
@@ -146,6 +149,7 @@ def _scan_room_sessions(room_id: str):
 
 
 # Classification -----------------------------------------------------------
+
 
 def _classify_session(s_state, handoffs_by_id, idle_threshold_seconds, now_utc):
     """Classify a session for the idle snapshot.
@@ -308,16 +312,12 @@ def _classify_session(s_state, handoffs_by_id, idle_threshold_seconds, now_utc):
     dispatch_artifact_path = None
     bootstrap_path = None
     if handoff_id:
-        dispatch_artifact_path = os.path.join(
-            storage.RUNTIME_DIR, "dispatches", f"{handoff_id}.md"
-        )
+        dispatch_artifact_path = os.path.join(storage.RUNTIME_DIR, "dispatches", f"{handoff_id}.md")
         if not os.path.isfile(dispatch_artifact_path):
             dispatch_artifact_path = None
 
     if is_slug_safe(session_id):
-        candidate_bootstrap = os.path.join(
-            storage.RUNTIME_DIR, "bootstrap", f"{session_id}.md"
-        )
+        candidate_bootstrap = os.path.join(storage.RUNTIME_DIR, "bootstrap", f"{session_id}.md")
         if os.path.isfile(candidate_bootstrap):
             bootstrap_path = candidate_bootstrap
 
@@ -358,6 +358,7 @@ def _latest_checkpoint(session_id: str):
 
 # Handoff summary ----------------------------------------------------------
 
+
 def _bucket_handoffs(room_handoffs):
     """Group handoffs by status; for `completed`, attach review_state."""
     buckets = {
@@ -375,9 +376,7 @@ def _bucket_handoffs(room_handoffs):
             "to": h.get("to"),
             "priority": h.get("priority"),
             "kind": h.get("kind"),
-            "review_state": (
-                _derive_review_state(ho_state) if status == "completed" else None
-            ),
+            "review_state": (_derive_review_state(ho_state) if status == "completed" else None),
         }
         if status in buckets:
             buckets[status].append(entry)
@@ -387,6 +386,7 @@ def _bucket_handoffs(room_handoffs):
 
 
 # Filename selection -------------------------------------------------------
+
 
 def _report_filename(base_dir: str) -> str:
     """Pick `<UTC-ISO-TIMESTAMP>[-NNN].md` that does not yet exist.
@@ -404,12 +404,11 @@ def _report_filename(base_dir: str) -> str:
         candidate = os.path.join(base_dir, f"{iso}-{n:03d}.md")
         if not os.path.exists(candidate):
             return candidate
-    raise RuntimeError(
-        "Exceeded 1000 microsecond-collision suffixes; refusing to proceed"
-    )
+    raise RuntimeError("Exceeded 1000 microsecond-collision suffixes; refusing to proceed")
 
 
 # Rendering ----------------------------------------------------------------
+
 
 def _fmt(v):
     if v is None or v == "":
@@ -471,9 +470,7 @@ def _render_session_block(result) -> list:
     lines.append(f"- **Mode:** {_fmt(result.get('mode'))}")
     lines.append(f"- **Room:** {_fmt(result.get('room_id'))}")
     lines.append(f"- **Handoff:** {_fmt(result.get('handoff_id'))}")
-    lines.append(
-        f"- **Idle duration:** {_fmt(result.get('idle_duration'))}"
-    )
+    lines.append(f"- **Idle duration:** {_fmt(result.get('idle_duration'))}")
     newest_at = result.get("newest_signal_at")
     if newest_at is not None:
         lines.append(
@@ -481,33 +478,15 @@ def _render_session_block(result) -> list:
             f"{newest_at.strftime('%Y-%m-%dT%H:%M:%SZ')} "
             f"({_fmt(result.get('newest_signal_field'))})"
         )
-    lines.append(
-        f"- **Last launch status:** {_fmt(result.get('last_launch_status'))}"
-    )
-    lines.append(
-        f"- **Related handoff status:** "
-        f"{_fmt(result.get('related_handoff_status'))}"
-    )
-    lines.append(
-        f"- **Related review state:** "
-        f"{_fmt(result.get('related_review_state'))}"
-    )
-    lines.append(
-        f"- **Dispatch artifact:** {_fmt(result.get('dispatch_artifact_path'))}"
-    )
+    lines.append(f"- **Last launch status:** {_fmt(result.get('last_launch_status'))}")
+    lines.append(f"- **Related handoff status:** {_fmt(result.get('related_handoff_status'))}")
+    lines.append(f"- **Related review state:** {_fmt(result.get('related_review_state'))}")
+    lines.append(f"- **Dispatch artifact:** {_fmt(result.get('dispatch_artifact_path'))}")
     lines.append(f"- **Bootstrap:** {_fmt(result.get('bootstrap_path'))}")
-    lines.append(
-        f"- **Latest checkpoint:** {_fmt(result.get('checkpoint_path'))}"
-    )
-    lines.append(
-        f"- **Resolution summary:** {_fmt(result.get('resolution_summary'))}"
-    )
-    lines.append(
-        f"- **Classification:** {_fmt(result.get('classification'))}"
-    )
-    lines.append(
-        f"- **Recommendation:** {_fmt(result.get('recommendation'))}"
-    )
+    lines.append(f"- **Latest checkpoint:** {_fmt(result.get('checkpoint_path'))}")
+    lines.append(f"- **Resolution summary:** {_fmt(result.get('resolution_summary'))}")
+    lines.append(f"- **Classification:** {_fmt(result.get('classification'))}")
+    lines.append(f"- **Recommendation:** {_fmt(result.get('recommendation'))}")
     if result.get("note"):
         lines.append(f"- **Note:** {result['note']}")
     lines.append("")
@@ -555,8 +534,14 @@ def _render_recommendations(reportable) -> list:
 
 
 def _render_report(
-    room_id, room_state, idle_minutes, results, parse_error_session_ids,
-    handoff_buckets, handoff_parse_errors, now,
+    room_id,
+    room_state,
+    idle_minutes,
+    results,
+    parse_error_session_ids,
+    handoff_buckets,
+    handoff_parse_errors,
+    now,
 ):
     lines = [
         f"# Idle Snapshot: {room_id}",
@@ -608,6 +593,7 @@ def _render_report(
 
 # Public entrypoint --------------------------------------------------------
 
+
 def cmd_room_idle_snapshot(args):
     room_id = args.room_id
     # Validate room slug + existence BEFORE deriving any path. require_room
@@ -618,8 +604,7 @@ def cmd_room_idle_snapshot(args):
         idle_minutes = int(args.idle_minutes)
     except (TypeError, ValueError):
         print(
-            f"Error: --idle-minutes must be a non-negative integer, "
-            f"got {args.idle_minutes!r}.",
+            f"Error: --idle-minutes must be a non-negative integer, got {args.idle_minutes!r}.",
             file=sys.stderr,
         )
         sys.exit(1)
@@ -653,9 +638,7 @@ def cmd_room_idle_snapshot(args):
 
     now_utc = datetime.now(timezone.utc)
     results = [
-        _classify_session(
-            s_state, handoffs_by_id, idle_threshold_seconds, now_utc
-        )
+        _classify_session(s_state, handoffs_by_id, idle_threshold_seconds, now_utc)
         for s_state in sessions
     ]
 
@@ -663,33 +646,40 @@ def cmd_room_idle_snapshot(args):
     # locked `parse_error` recommendation token. They never gain any other
     # state and never get a handoff binding.
     for err_session_id in parse_error_session_ids:
-        results.append({
-            "session_id": err_session_id,
-            "classification": "parse_error",
-            "recommendation": "parse_error",
-            "peer_id": None,
-            "status": None,
-            "mode": None,
-            "room_id": None,
-            "handoff_id": None,
-            "idle_duration": None,
-            "idle_seconds": None,
-            "newest_signal_at": None,
-            "newest_signal_field": None,
-            "last_launch_status": None,
-            "related_handoff_status": None,
-            "related_review_state": None,
-            "dispatch_artifact_path": None,
-            "bootstrap_path": None,
-            "checkpoint_path": None,
-            "resolution_summary": None,
-            "note": "session YAML failed to parse",
-        })
+        results.append(
+            {
+                "session_id": err_session_id,
+                "classification": "parse_error",
+                "recommendation": "parse_error",
+                "peer_id": None,
+                "status": None,
+                "mode": None,
+                "room_id": None,
+                "handoff_id": None,
+                "idle_duration": None,
+                "idle_seconds": None,
+                "newest_signal_at": None,
+                "newest_signal_field": None,
+                "last_launch_status": None,
+                "related_handoff_status": None,
+                "related_review_state": None,
+                "dispatch_artifact_path": None,
+                "bootstrap_path": None,
+                "checkpoint_path": None,
+                "resolution_summary": None,
+                "note": "session YAML failed to parse",
+            }
+        )
 
     now_iso = now_utc.strftime("%Y-%m-%dT%H:%M:%SZ")
     content = _render_report(
-        room_id, room_state, idle_minutes, results,
-        parse_error_session_ids, handoff_buckets, handoff_parse_errors,
+        room_id,
+        room_state,
+        idle_minutes,
+        results,
+        parse_error_session_ids,
+        handoff_buckets,
+        handoff_parse_errors,
         now_iso,
     )
 

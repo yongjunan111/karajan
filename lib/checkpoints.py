@@ -1,4 +1,5 @@
 """Session checkpoint — derived memory artifact."""
+
 import os
 import re
 import sys
@@ -10,7 +11,7 @@ from .handoffs import _get_handoff_kind, _derive_review_state
 
 CHECKPOINTS_DIR = os.path.join(storage.RUNTIME_DIR, "checkpoints")
 
-_VALID_EVENT_RE = re.compile(r'^[A-Za-z0-9_-]+$')
+_VALID_EVENT_RE = re.compile(r"^[A-Za-z0-9_-]+$")
 
 
 def _validate_event(event: str) -> None:
@@ -20,8 +21,7 @@ def _validate_event(event: str) -> None:
         sys.exit(1)
     if not _VALID_EVENT_RE.fullmatch(event):
         print(
-            f"Error: invalid checkpoint event '{event}'; "
-            f"use only letters, numbers, '-' or '_'.",
+            f"Error: invalid checkpoint event '{event}'; use only letters, numbers, '-' or '_'.",
             file=sys.stderr,
         )
         sys.exit(1)
@@ -93,14 +93,10 @@ def cmd_session_checkpoint(args):
     #     code, so we warn-and-skip to keep producing exactly one marker.
     #   - manual checkpoint: caller is a human/CI on stdout; surface the error
     #     and fail-closed (sys.exit(1), no marker) so corruption is not masked.
-    is_shell_exit = (event == "shell-exit")
+    is_shell_exit = event == "shell-exit"
 
-    room_id = _resolve_session_ref(
-        raw_room_id, "room_id", session_id, is_shell_exit
-    )
-    handoff_id = _resolve_session_ref(
-        raw_handoff_id, "handoff_id", session_id, is_shell_exit
-    )
+    room_id = _resolve_session_ref(raw_room_id, "room_id", session_id, is_shell_exit)
+    handoff_id = _resolve_session_ref(raw_handoff_id, "handoff_id", session_id, is_shell_exit)
 
     # Load room state if available
     room_state = None
@@ -125,8 +121,13 @@ def cmd_session_checkpoint(args):
     # Render artifact
     now = storage.now_iso()
     content = _render_checkpoint(
-        session_id, event, note, {**s, "room_id": room_id, "handoff_id": handoff_id},
-        room_state, handoff_state, now
+        session_id,
+        event,
+        note,
+        {**s, "room_id": room_id, "handoff_id": handoff_id},
+        room_state,
+        handoff_state,
+        now,
     )
 
     # Write to checkpoint file
@@ -258,6 +259,8 @@ def _render_checkpoint(session_id, event, note, s, room_state, handoff_state, no
 
     lines.append("")
     lines.append("---")
-    lines.append("*This file is a derived checkpoint. The source of truth is room, handoff, and session YAML state. Do not edit manually.*")
+    lines.append(
+        "*This file is a derived checkpoint. The source of truth is room, handoff, and session YAML state. Do not edit manually.*"
+    )
 
     return "\n".join(lines)

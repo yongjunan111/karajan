@@ -20,6 +20,7 @@ V1 rules (locked by the gc-audit design debate, docs/gc-audit-design-debate.md):
 - Report filenames use microsecond UTC timestamp plus monotonic suffix
   (`-001`, `-002`, ...) on same-microsecond collision.
 """
+
 import os
 import subprocess
 import sys
@@ -71,6 +72,7 @@ UNBOUND_REASONS = {
 
 # Session scanning ---------------------------------------------------------
 
+
 def _scan_room_sessions(room_id: str):
     """Return (sessions_for_room, parse_error_session_ids).
 
@@ -107,16 +109,13 @@ def _load_peer_ids() -> set:
     try:
         reg = storage.read_state(storage.PEER_REGISTRY_PATH)
         peers = reg.get("peers") or []
-        return {
-            p.get("id")
-            for p in peers
-            if isinstance(p, dict) and p.get("id")
-        }
+        return {p.get("id") for p in peers if isinstance(p, dict) and p.get("id")}
     except Exception:
         return set()
 
 
 # Runtime observations (Tier 2) -------------------------------------------
+
 
 def _observe_tmux(tmux_session, tmux_target) -> dict:
     """Runtime observation only. Never feeds into `audit_verdict`."""
@@ -174,6 +173,7 @@ def _observe_tmux(tmux_session, tmux_target) -> dict:
 
 
 # Git state (Tier 1) -------------------------------------------------------
+
 
 def _run_git(cwd, args, timeout=3):
     return subprocess.run(
@@ -245,7 +245,7 @@ def _check_git(cwd, cache) -> dict:
             result["branch"] = branch
             # `git rev-parse --abbrev-ref HEAD` prints the literal string "HEAD"
             # when the worktree is in detached-HEAD state (post-checkout by sha).
-            result["detached_head"] = (branch == "HEAD")
+            result["detached_head"] = branch == "HEAD"
     except Exception:
         pass
 
@@ -261,12 +261,8 @@ def _check_git(cwd, cache) -> dict:
     # superproject path when the current repo is a submodule, and empty
     # otherwise (returncode 0 in both cases).
     try:
-        r = _run_git(
-            cwd, ["rev-parse", "--show-superproject-working-tree"], timeout=3
-        )
-        result["inside_submodule"] = bool(
-            r.returncode == 0 and r.stdout.strip()
-        )
+        r = _run_git(cwd, ["rev-parse", "--show-superproject-working-tree"], timeout=3)
+        result["inside_submodule"] = bool(r.returncode == 0 and r.stdout.strip())
     except Exception:
         result["inside_submodule"] = False
 
@@ -296,6 +292,7 @@ def _check_git(cwd, cache) -> dict:
 
 
 # Classification -----------------------------------------------------------
+
 
 def _classify_session(s_state, handoffs_by_id, peer_ids, git_cache) -> dict:
     s = s_state.get("session", {})
@@ -422,6 +419,7 @@ def _classify_session(s_state, handoffs_by_id, peer_ids, git_cache) -> dict:
 
 # Summary ------------------------------------------------------------------
 
+
 def _compute_coherence(results, handoff_parse_errors) -> str:
     """Room-level verdict derived from Tier 1 session verdicts.
 
@@ -436,10 +434,7 @@ def _compute_coherence(results, handoff_parse_errors) -> str:
         return "unknown"
     if any(r["audit_verdict"] == "at-risk" for r in results):
         return "some-at-risk"
-    bound = [
-        r for r in results
-        if r["audit_verdict"] not in ("unbound", "parse-error")
-    ]
+    bound = [r for r in results if r["audit_verdict"] not in ("unbound", "parse-error")]
     if bound and all(r["audit_verdict"] == "promoted" for r in bound):
         return "coherent"
     return "neutral"
@@ -468,6 +463,7 @@ def _summarize(results, handoff_parse_errors) -> dict:
 
 # Report writing -----------------------------------------------------------
 
+
 def _report_filename(base_dir: str) -> str:
     """Pick `<YYYYMMDDTHHMMSS.ffffff>[-NNN].yaml` that does not yet exist.
 
@@ -482,9 +478,7 @@ def _report_filename(base_dir: str) -> str:
         candidate = os.path.join(base_dir, f"{ts}-{n:03d}.yaml")
         if not os.path.exists(candidate):
             return candidate
-    raise RuntimeError(
-        "Exceeded 1000 microsecond-collision suffixes; refusing to proceed"
-    )
+    raise RuntimeError("Exceeded 1000 microsecond-collision suffixes; refusing to proceed")
 
 
 def _write_report(room_id: str, report: dict) -> str:
@@ -495,14 +489,13 @@ def _write_report(room_id: str, report: dict) -> str:
     os.makedirs(room_audit_dir, exist_ok=True)
     target_path = _report_filename(room_audit_dir)
 
-    content = yaml.dump(
-        report, default_flow_style=False, allow_unicode=True, sort_keys=False
-    )
+    content = yaml.dump(report, default_flow_style=False, allow_unicode=True, sort_keys=False)
     storage.safe_write_text(gc_dir, target_path, content)
     return target_path
 
 
 # Output -------------------------------------------------------------------
+
 
 def _print_summary(room_id: str, summary: dict, report_path: str) -> None:
     print(f"Room '{room_id}' gc-audit V1 (read-only).")
@@ -522,6 +515,7 @@ def _print_summary(room_id: str, summary: dict, report_path: str) -> None:
 
 # Public entrypoint --------------------------------------------------------
 
+
 def cmd_room_gc_audit(args) -> None:
     room_id = args.room_id
     require_room(room_id)
@@ -540,28 +534,29 @@ def cmd_room_gc_audit(args) -> None:
 
     git_cache = {}
     results = [
-        _classify_session(s_state, handoffs_by_id, peer_ids, git_cache)
-        for s_state in sessions
+        _classify_session(s_state, handoffs_by_id, peer_ids, git_cache) for s_state in sessions
     ]
 
     for err_session_id in session_parse_errors:
-        results.append({
-            "session_id": err_session_id,
-            "audit_verdict": "parse-error",
-            "reasons": ["parse-error"],
-            "handoff_id": None,
-            "handoff_status": None,
-            "review_state": None,
-            "peer_id": None,
-            "cwd": None,
-            "runtime_observation": {
-                "tmux_session": None,
-                "tmux_target": None,
-                "tmux_alive": "unknown",
-                "observation_method": "skipped_parse_error",
-                "observed_at": storage.now_iso(),
-            },
-        })
+        results.append(
+            {
+                "session_id": err_session_id,
+                "audit_verdict": "parse-error",
+                "reasons": ["parse-error"],
+                "handoff_id": None,
+                "handoff_status": None,
+                "review_state": None,
+                "peer_id": None,
+                "cwd": None,
+                "runtime_observation": {
+                    "tmux_session": None,
+                    "tmux_target": None,
+                    "tmux_alive": "unknown",
+                    "observation_method": "skipped_parse_error",
+                    "observed_at": storage.now_iso(),
+                },
+            }
+        )
 
     summary = _summarize(results, handoff_parse_errors)
 

@@ -1,4 +1,5 @@
 """Authored offline reviews using only the exact allowed leader protocol."""
+
 import copy
 import pytest
 from lib import allocations, hierarchy as org, host_protocol as host
@@ -9,93 +10,142 @@ from tests.test_allocations import collision, conflict, proposal
 
 
 def protocol_plan(tmp_path, collision_plan=False):
-    request, policy = (collision(tmp_path) if collision_plan else setup(tmp_path))
-    policy['limits']['max_dispatches'] = 60
-    request['teams'][0]['scope'] += ' 한국어 경계'
-    host.prepare(dict(request_id='demo', message='Offline allowed-input comparison', cwd=str(tmp_path)), policy, 'dot')
-    result = host.step('demo', 'plan', 'dot', adapter=AuthoredMockModel('prepare', {'goal': request}))
-    assert result['state'] == 'applied'
-    return 'goal-demo'
+    request, policy = collision(tmp_path) if collision_plan else setup(tmp_path)
+    policy["limits"]["max_dispatches"] = 60
+    request["teams"][0]["scope"] += " 한국어 경계"
+    host.prepare(
+        dict(request_id="demo", message="Offline allowed-input comparison", cwd=str(tmp_path)),
+        policy,
+        "dot",
+    )
+    result = host.step(
+        "demo", "plan", "dot", adapter=AuthoredMockModel("prepare", {"goal": request})
+    )
+    assert result["state"] == "applied"
+    return "goal-demo"
 
 
 def authored_receipt(protocol):
     """Fixture judgment only: no hidden state/hash helper or model claim."""
-    a = protocol['context']['allocation']
+    a = protocol["context"]["allocation"]
     checks = []
-    for tid, team in a['snapshot']['teams'].items():
-        binding = a['team_digest_bindings'][tid]
-        assert binding['version'] == a['version'] and binding['allocation_sha256'] == a['sha256']
-        checks.append(dict(team=tid, team_sha256=binding['team_sha256'],
-            scope='Authored fixture inspected scope: '+team['task']['scope'],
-            ownership='Authored fixture inspected owned files: '+', '.join(team['owned_files']),
-            interfaces='Authored fixture compared complete shared contracts: '+repr(a['snapshot']['interfaces']),
-            dependencies='Authored fixture compared dependencies: '+repr(team['depends_on'])))
-    return dict(version=a['version'], allocation_sha256=a['sha256'], outcome='accept', checks=checks, conflicts=[])
+    for tid, team in a["snapshot"]["teams"].items():
+        binding = a["team_digest_bindings"][tid]
+        assert binding["version"] == a["version"] and binding["allocation_sha256"] == a["sha256"]
+        checks.append(
+            dict(
+                team=tid,
+                team_sha256=binding["team_sha256"],
+                scope="Authored fixture inspected scope: " + team["task"]["scope"],
+                ownership="Authored fixture inspected owned files: "
+                + ", ".join(team["owned_files"]),
+                interfaces="Authored fixture compared complete shared contracts: "
+                + repr(a["snapshot"]["interfaces"]),
+                dependencies="Authored fixture compared dependencies: " + repr(team["depends_on"]),
+            )
+        )
+    return dict(
+        version=a["version"],
+        allocation_sha256=a["sha256"],
+        outcome="accept",
+        checks=checks,
+        conflicts=[],
+    )
 
 
-def test_each_leader_can_author_all_fields_from_allowed_input_without_auto_approval(orch_state, tmp_path):
+def test_each_leader_can_author_all_fields_from_allowed_input_without_auto_approval(
+    orch_state, tmp_path
+):
     rid = protocol_plan(tmp_path)
-    for tid in ('dev', 'design'):
-        protocol = host.contract('demo', tid+'-lead', tid)
-        a = protocol['context']['allocation']
-        assert set(a['team_digest_bindings']) == set(a['snapshot']['teams']) == {'dev', 'design'}
-        assert org._root(rid)[1]['allocation']['reviews'] == {}
-        for other, team in a['snapshot']['teams'].items():
-            assert a['team_digest_bindings'][other]['team_sha256'] == org.digest(team)
-        with pytest.raises(ValueError, match='Independent allocation review'):
-            org.delegate(rid, tid, tid+'-lead', [spec(tid)])
-        assert 'digest availability is not independent review or approval' in '\n'.join(protocol['rules'])
+    for tid in ("dev", "design"):
+        protocol = host.contract("demo", tid + "-lead", tid)
+        a = protocol["context"]["allocation"]
+        assert set(a["team_digest_bindings"]) == set(a["snapshot"]["teams"]) == {"dev", "design"}
+        assert org._root(rid)[1]["allocation"]["reviews"] == {}
+        for other, team in a["snapshot"]["teams"].items():
+            assert a["team_digest_bindings"][other]["team_sha256"] == org.digest(team)
+        with pytest.raises(ValueError, match="Independent allocation review"):
+            org.delegate(rid, tid, tid + "-lead", [spec(tid)])
+        assert "digest availability is not independent review or approval" in "\n".join(
+            protocol["rules"]
+        )
         receipt = authored_receipt(protocol)
         host.validate_schema(receipt, host.ALLOCATION_REVIEW_SCHEMA)
     # Both fixtures independently author observations; no receipt is generated by core.
-    for tid in ('dev', 'design'):
-        protocol = host.contract('demo', tid+'-lead', tid)
-        result = host.step('demo', 'review-'+tid, tid+'-lead', team=tid,
-            adapter=AuthoredMockModel('allocation-review', {'receipt': authored_receipt(protocol)}))
-        assert result['state'] == 'applied'
-        if tid == 'dev':
-            with pytest.raises(ValueError, match='design'):
-                org.delegate(rid, 'dev', 'dev-lead', [spec('dev')])
-    assert allocations.require_accepted(org._root(rid)[1])['version'] == 1
-    assert org.delegate(rid, 'dev', 'dev-lead', [spec('dev')])['children']
+    for tid in ("dev", "design"):
+        protocol = host.contract("demo", tid + "-lead", tid)
+        result = host.step(
+            "demo",
+            "review-" + tid,
+            tid + "-lead",
+            team=tid,
+            adapter=AuthoredMockModel("allocation-review", {"receipt": authored_receipt(protocol)}),
+        )
+        assert result["state"] == "applied"
+        if tid == "dev":
+            with pytest.raises(ValueError, match="design"):
+                org.delegate(rid, "dev", "dev-lead", [spec("dev")])
+    assert allocations.require_accepted(org._root(rid)[1])["version"] == 1
+    assert org.delegate(rid, "dev", "dev-lead", [spec("dev")])["children"]
 
 
-def test_changed_plan_refreshes_bindings_and_rejects_stale_metadata_and_team_digest(orch_state, tmp_path):
+def test_changed_plan_refreshes_bindings_and_rejects_stale_metadata_and_team_digest(
+    orch_state, tmp_path
+):
     rid = protocol_plan(tmp_path, collision_plan=True)
-    old = host.contract('demo', 'design-lead', 'design')
+    old = host.contract("demo", "design-lead", "design")
     stale = authored_receipt(old)
-    org.review_allocation(rid, 'dev', 'dev-lead', conflict(rid), 'Authored observed ownership collision')
-    org.reallocate(rid, 'dot', proposal(rid), 'Authored precise corrected ownership')
-    new = host.contract('demo', 'design-lead', 'design')
-    a = new['context']['allocation']
-    assert a['version'] == 2 and a['reviews'] == {} and a['sha256'] != old['context']['allocation']['sha256']
-    for tid, team in a['snapshot']['teams'].items():
-        assert a['team_digest_bindings'][tid] == dict(team_sha256=org.digest(team), version=2, allocation_sha256=a['sha256'])
-    with pytest.raises(ValueError, match='Stale allocation review'):
-        org.review_allocation(rid, 'design', 'design-lead', stale, 'Old metadata is stale')
+    org.review_allocation(
+        rid, "dev", "dev-lead", conflict(rid), "Authored observed ownership collision"
+    )
+    org.reallocate(rid, "dot", proposal(rid), "Authored precise corrected ownership")
+    new = host.contract("demo", "design-lead", "design")
+    a = new["context"]["allocation"]
+    assert (
+        a["version"] == 2
+        and a["reviews"] == {}
+        and a["sha256"] != old["context"]["allocation"]["sha256"]
+    )
+    for tid, team in a["snapshot"]["teams"].items():
+        assert a["team_digest_bindings"][tid] == dict(
+            team_sha256=org.digest(team), version=2, allocation_sha256=a["sha256"]
+        )
+    with pytest.raises(ValueError, match="Stale allocation review"):
+        org.review_allocation(rid, "design", "design-lead", stale, "Old metadata is stale")
     refreshed = authored_receipt(new)
-    changed = next(x for x in refreshed['checks'] if x['team'] == 'design')
-    changed['team_sha256'] = old['context']['allocation']['team_digest_bindings']['design']['team_sha256']
-    with pytest.raises(ValueError, match='stale team allocation'):
-        org.review_allocation(rid, 'design', 'design-lead', refreshed, 'New version with old changed-team hash')
-    assert org._root(rid)[1]['allocation']['reviews'] == {}
+    changed = next(x for x in refreshed["checks"] if x["team"] == "design")
+    changed["team_sha256"] = old["context"]["allocation"]["team_digest_bindings"]["design"][
+        "team_sha256"
+    ]
+    with pytest.raises(ValueError, match="stale team allocation"):
+        org.review_allocation(
+            rid, "design", "design-lead", refreshed, "New version with old changed-team hash"
+        )
+    assert org._root(rid)[1]["allocation"]["reviews"] == {}
 
 
-@pytest.mark.parametrize('damage', ['missing-team', 'blank-observation', 'wrong-actor', 'outside-versioned-change'])
+@pytest.mark.parametrize(
+    "damage", ["missing-team", "blank-observation", "wrong-actor", "outside-versioned-change"]
+)
 def test_digest_supply_does_not_relax_review_boundaries(orch_state, tmp_path, damage):
     rid = protocol_plan(tmp_path)
-    protocol = host.contract('demo', 'dev-lead', 'dev')
+    protocol = host.contract("demo", "dev-lead", "dev")
     receipt = authored_receipt(protocol)
-    actor = 'dev-lead'
-    if damage == 'missing-team': receipt['checks'].pop()
-    elif damage == 'blank-observation': receipt['checks'][0]['scope'] = ' '
-    elif damage == 'wrong-actor': actor = 'dot'
+    actor = "dev-lead"
+    if damage == "missing-team":
+        receipt["checks"].pop()
+    elif damage == "blank-observation":
+        receipt["checks"][0]["scope"] = " "
+    elif damage == "wrong-actor":
+        actor = "dot"
     else:
         root, organization = org._root(rid)
-        organization['teams']['dev']['task']['scope'] += ' unversioned mutation'
+        organization["teams"]["dev"]["task"]["scope"] += " unversioned mutation"
         org._save(rid, root)
-        invalid = host.contract('demo', 'dev-lead', 'dev')['context']['allocation']
-        assert invalid['status'] == 'unreviewed_or_invalid' and 'team_digest_bindings' not in invalid
+        invalid = host.contract("demo", "dev-lead", "dev")["context"]["allocation"]
+        assert (
+            invalid["status"] == "unreviewed_or_invalid" and "team_digest_bindings" not in invalid
+        )
     with pytest.raises(ValueError):
-        org.review_allocation(rid, 'dev', actor, receipt, 'Authored negative guard fixture')
-    assert not org._root(rid)[1]['allocation']['reviews']
+        org.review_allocation(rid, "dev", actor, receipt, "Authored negative guard fixture")
+    assert not org._root(rid)[1]["allocation"]["reviews"]

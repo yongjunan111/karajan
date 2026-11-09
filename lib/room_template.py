@@ -1,4 +1,5 @@
 """Copy text room templates through the journalled storage writer."""
+
 import os
 
 from . import storage
@@ -6,8 +7,11 @@ from . import storage
 
 def create_from_template(dest):
     # Empty directories left by rollback are not committed rooms.
-    if os.path.lexists(dest) and (os.path.islink(dest) or not os.path.isdir(dest)
-                               or any(files for _, _, files in os.walk(dest))):
+    if os.path.lexists(dest) and (
+        os.path.islink(dest)
+        or not os.path.isdir(dest)
+        or any(files for _, _, files in os.walk(dest))
+    ):
         raise ValueError(f"Room destination already exists: {dest}")
     if os.path.islink(storage.TEMPLATE_DIR):
         raise ValueError("Room template must not be a symlink")

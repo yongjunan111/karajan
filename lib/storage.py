@@ -1,4 +1,5 @@
 """Atomic YAML storage layer."""
+
 import os
 import tempfile
 from contextlib import contextmanager
@@ -56,6 +57,7 @@ class _MutationFailed(Exception):
 
 def mutation(function):
     """Make a command atomic, preserving nonzero integer return conventions."""
+
     @wraps(function)
     def wrapped(*args, **kwargs):
         try:
@@ -66,6 +68,7 @@ def mutation(function):
                 return result
         except _MutationFailed as failure:
             return failure.result
+
     return wrapped
 
 
@@ -89,6 +92,7 @@ def session_path(session_id: str) -> str:
 
 def now_iso() -> str:
     from datetime import datetime, timezone
+
     return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
@@ -105,7 +109,9 @@ def write_state(path: str, state: dict) -> None:
     """Journal changes inside the configured root; retain standalone YAML IO."""
     with _access(path) as active:
         if active is not None:
-            content = yaml.dump(state, default_flow_style=False, allow_unicode=True, sort_keys=False)
+            content = yaml.dump(
+                state, default_flow_style=False, allow_unicode=True, sort_keys=False
+            )
             active.write_bytes(path, content.encode("utf-8"))
             return
         _write_state_standalone(path, state)
@@ -240,9 +246,7 @@ def safe_write_text(base_dir: str, target_path: str, content: str) -> None:
 
     # Parent must stay inside base
     if not (target_parent_real == base_real or target_parent_real.startswith(base_real + os.sep)):
-        raise ValueError(
-            f"target parent '{target_parent}' escapes base '{base_dir}'"
-        )
+        raise ValueError(f"target parent '{target_parent}' escapes base '{base_dir}'")
 
     # If target already exists as a symlink, refuse.
     if os.path.islink(target_path):
@@ -274,9 +278,7 @@ def safe_write_text(base_dir: str, target_path: str, content: str) -> None:
         # Final containment check on the tmp path's parent
         tmp_parent_real = os.path.realpath(os.path.dirname(tmp_path))
         if not (tmp_parent_real == base_real or tmp_parent_real.startswith(base_real + os.sep)):
-            raise ValueError(
-                f"tmp parent '{tmp_parent_real}' escapes base '{base_dir}'"
-            )
+            raise ValueError(f"tmp parent '{tmp_parent_real}' escapes base '{base_dir}'")
         os.replace(tmp_path, final_path)
         tmp_path = None
     finally:
@@ -299,7 +301,9 @@ def _check_parent_chain_no_symlinks(base_dir: str, target_parent: str) -> None:
     visited = set()
     while current != base_abs:
         if current in visited:
-            raise ValueError(f"loop detected while walking parent chain from '{target_parent}' to '{base_dir}'")
+            raise ValueError(
+                f"loop detected while walking parent chain from '{target_parent}' to '{base_dir}'"
+            )
         visited.add(current)
 
         if os.path.islink(current):

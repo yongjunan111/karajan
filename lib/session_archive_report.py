@@ -9,6 +9,7 @@ Public entrypoint: cmd_session_archive_report(args)
 No __main__ block. No subprocess against tmux. No writes to room/handoff/session
 YAML (read-only on those). No cron/hooks/idle automation.
 """
+
 from __future__ import annotations
 
 import hashlib
@@ -29,6 +30,7 @@ from .session_archive_validate import _git_read_env, _session_git_cwd, _state_pa
 # Repo root helper (mirrors lib/session_archive._repo_root)
 # ---------------------------------------------------------------------------
 
+
 def _repo_root() -> str:
     """Compute repo root from this file's location (lib/ -> parent)."""
     return os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -38,6 +40,7 @@ def _repo_root() -> str:
 # Clock helper (isolated for monkeypatching in tests)
 # ---------------------------------------------------------------------------
 
+
 def _utc_now_iso() -> str:
     """Return current UTC time as ISO-8601 second-precision string."""
     return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
@@ -46,6 +49,7 @@ def _utc_now_iso() -> str:
 # ---------------------------------------------------------------------------
 # SHA-256 helper (matches session_archive_validate._sha256_of_file exactly)
 # ---------------------------------------------------------------------------
+
 
 def _sha256_of_file(path: str) -> Tuple[Optional[str], Optional[str]]:
     try:
@@ -79,8 +83,7 @@ def _read_git_state(repo_root: str) -> Tuple[Optional[Dict[str, Any]], Optional[
         return None, f"git rev-parse HEAD failed: {exc}"
     if head_proc.returncode != 0:
         return None, (
-            f"git rev-parse HEAD non-zero exit "
-            f"({head_proc.returncode}): {head_proc.stderr.strip()}"
+            f"git rev-parse HEAD non-zero exit ({head_proc.returncode}): {head_proc.stderr.strip()}"
         )
     head_sha = head_proc.stdout.strip()
 
@@ -107,6 +110,7 @@ def _read_git_state(repo_root: str) -> Tuple[Optional[Dict[str, Any]], Optional[
 # ---------------------------------------------------------------------------
 # audit_verdict derivation
 # ---------------------------------------------------------------------------
+
 
 def _derive_audit_verdict(handoff_state: Dict[str, Any]) -> str:
     """Return 'promoted' if handoff is completed+approved, else 'at-risk'.
@@ -152,6 +156,7 @@ def _derive_audit_verdict(handoff_state: Dict[str, Any]) -> str:
 # ---------------------------------------------------------------------------
 # dirfd-based atomic writer (fixes F1 scope-too-broad + F2 TOCTOU)
 # ---------------------------------------------------------------------------
+
 
 def _open_or_create_dir_nofollow(parent_fd: int, name: str) -> int:
     """openat(parent_fd, name, O_DIRECTORY|O_NOFOLLOW).  If ENOENT, mkdirat then retry.
@@ -218,10 +223,7 @@ def _write_archive_report_atomic(
         # in this inode (not the symlink target).
         for attempt in range(max_attempts):
             name = f"{timestamp}.yaml" if attempt == 0 else f"{timestamp}-{attempt}.yaml"
-            flags = (
-                os.O_CREAT | os.O_EXCL | os.O_WRONLY
-                | os.O_NOFOLLOW | os.O_CLOEXEC
-            )
+            flags = os.O_CREAT | os.O_EXCL | os.O_WRONLY | os.O_NOFOLLOW | os.O_CLOEXEC
             try:
                 file_fd = os.open(name, flags, 0o600, dir_fd=fd)
             except FileExistsError:
@@ -248,6 +250,7 @@ def _write_archive_report_atomic(
 # ---------------------------------------------------------------------------
 # Public entrypoint
 # ---------------------------------------------------------------------------
+
 
 def cmd_session_archive_report(args: Any) -> None:
     try:
@@ -284,9 +287,7 @@ def _archive_report_transaction(args: Any) -> None:
     state_root = os.path.abspath(storage.ORCHESTRATOR_DIR)
 
     # ---- resolve session YAML ----------------------------------------------
-    session_yaml_path = os.path.join(
-        state_root, "runtime", "sessions", f"{session_id}.yaml"
-    )
+    session_yaml_path = os.path.join(state_root, "runtime", "sessions", f"{session_id}.yaml")
     err = _state_path_error(state_root, session_yaml_path)
     if err:
         print(f"Error: {err}", file=sys.stderr)
@@ -346,12 +347,8 @@ def _archive_report_transaction(args: Any) -> None:
         sys.exit(1)
 
     # ---- resolve handoff / room YAML paths ---------------------------------
-    handoff_yaml_path = os.path.join(
-        state_root, "handoffs", f"{handoff_id}.yaml"
-    )
-    room_yaml_path = os.path.join(
-        state_root, "rooms", room_id, "state.yaml"
-    )
+    handoff_yaml_path = os.path.join(state_root, "handoffs", f"{handoff_id}.yaml")
+    room_yaml_path = os.path.join(state_root, "rooms", room_id, "state.yaml")
     for path in (handoff_yaml_path, room_yaml_path):
         err = _state_path_error(state_root, path)
         if err:

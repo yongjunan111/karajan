@@ -7,6 +7,7 @@ Covers:
 - Room gets execution_cwd set.
 - Handoff is created without require_peer.
 """
+
 import os
 import shutil
 import sys
@@ -37,8 +38,7 @@ class PipelineTestBase(unittest.TestCase):
 
         # Copy real template
         real_template = os.path.join(
-            os.path.dirname(os.path.dirname(__file__)),
-            ".orchestrator", "rooms", "TEMPLATE"
+            os.path.dirname(os.path.dirname(__file__)), ".orchestrator", "rooms", "TEMPLATE"
         )
         if os.path.isdir(real_template):
             shutil.copytree(real_template, self.template_dir)
@@ -131,11 +131,12 @@ class TestPipelineIntegration(PipelineTestBase):
             priority="high",
         )
 
-        with mock.patch.object(
-            pipeline, "_generate_task_id", return_value="task-test-001"
-        ), mock.patch(
-            "lib.dispatch.cmd_handoff_dispatch",
-            side_effect=fake_dispatch,
+        with (
+            mock.patch.object(pipeline, "_generate_task_id", return_value="task-test-001"),
+            mock.patch(
+                "lib.dispatch.cmd_handoff_dispatch",
+                side_effect=fake_dispatch,
+            ),
         ):
             pipeline.cmd_task_run(args)
 

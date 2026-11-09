@@ -6,6 +6,7 @@ Writes are visible to their transaction immediately. Other cooperating reads
 wait for the root lock and recover an interrupted transaction before reading.
 Directories created by callers may remain empty after rollback.
 """
+
 from contextlib import contextmanager
 import base64
 import fcntl
@@ -58,7 +59,10 @@ def _run_callbacks(callbacks):
         try:
             callback()
         except BaseException as error:
-            print(f"Warning: post-commit callback failed: {type(error).__name__}: {error}", file=sys.stderr)
+            print(
+                f"Warning: post-commit callback failed: {type(error).__name__}: {error}",
+                file=sys.stderr,
+            )
 
 
 def after_commit(callback):
@@ -110,7 +114,9 @@ class _Transaction:
         parts = relative.split(os.sep)
         try:
             for part in parts[:-1]:
-                next_fd = os.open(part, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC, dir_fd=fd)
+                next_fd = os.open(
+                    part, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC, dir_fd=fd
+                )
                 os.close(fd)
                 fd = next_fd
             yield fd, parts[-1]
@@ -119,7 +125,9 @@ class _Transaction:
 
     def _read(self, relative):
         with self._parent(relative) as (parent, name):
-            fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC | os.O_NONBLOCK, dir_fd=parent)
+            fd = os.open(
+                name, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC | os.O_NONBLOCK, dir_fd=parent
+            )
             with os.fdopen(fd, "rb") as stream:
                 info = os.fstat(stream.fileno())
                 if not stat.S_ISREG(info.st_mode):
@@ -142,7 +150,12 @@ class _Transaction:
         with self._parent(relative) as (parent, name):
             self._regular_or_missing(parent, name)
             temp = f".karajan-write-{uuid.uuid4().hex}.tmp"
-            fd = os.open(temp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600, dir_fd=parent)
+            fd = os.open(
+                temp,
+                os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC,
+                0o600,
+                dir_fd=parent,
+            )
             try:
                 with os.fdopen(fd, "wb") as stream:
                     stream.write(data)
@@ -159,8 +172,11 @@ class _Transaction:
                     pass
 
     def _publish(self, status):
-        data = json.dumps({"version": 1, "status": status, "entries": list(self.entries.values())},
-                          sort_keys=True, separators=(",", ":")).encode("utf-8")
+        data = json.dumps(
+            {"version": 1, "status": status, "entries": list(self.entries.values())},
+            sort_keys=True,
+            separators=(",", ":"),
+        ).encode("utf-8")
         self._atomic_write(JOURNAL_NAME, data)
 
     def _before(self, relative):
@@ -171,12 +187,15 @@ class _Transaction:
             pass
         try:
             data, mode = self._read(relative)
-            entry = {"path": relative, "exists": True, "mode": mode,
-                     "data": base64.b64encode(data).decode("ascii"),
-                     "sha256": hashlib.sha256(data).hexdigest()}
+            entry = {
+                "path": relative,
+                "exists": True,
+                "mode": mode,
+                "data": base64.b64encode(data).decode("ascii"),
+                "sha256": hashlib.sha256(data).hexdigest(),
+            }
         except FileNotFoundError:
-            entry = {"path": relative, "exists": False, "mode": 0o600,
-                     "data": None, "sha256": None}
+            entry = {"path": relative, "exists": False, "mode": 0o600, "data": None, "sha256": None}
         self.entries[relative] = entry
         # This durable publication MUST finish before the target changes.
         self._publish("active")
@@ -228,7 +247,11 @@ class _Transaction:
             raise TransactionError(f"transaction journal cannot be read: {error}") from error
         try:
             journal = json.loads(data)
-            if not isinstance(journal, dict) or type(journal.get("version")) is not int or journal["version"] != 1:
+            if (
+                not isinstance(journal, dict)
+                or type(journal.get("version")) is not int
+                or journal["version"] != 1
+            ):
                 raise ValueError("unknown journal version")
             if journal.get("status") not in ("active", "committed"):
                 raise ValueError("unknown journal status")
@@ -299,8 +322,12 @@ def transaction(root):
         _inherited_fds.add(root_fd)
         lock_fd = None
         try:
-            lock_fd = os.open(LOCK_NAME, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_CLOEXEC,
-                              0o600, dir_fd=root_fd)
+            lock_fd = os.open(
+                LOCK_NAME,
+                os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_CLOEXEC,
+                0o600,
+                dir_fd=root_fd,
+            )
             _inherited_fds.add(lock_fd)
             info = os.fstat(lock_fd)
             if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
@@ -318,7 +345,9 @@ def transaction(root):
                 else:
                     if tx.rollback_only:
                         tx.rollback()
-                        raise TransactionError("transaction marked for rollback by a nested failure")
+                        raise TransactionError(
+                            "transaction marked for rollback by a nested failure"
+                        )
                     try:
                         tx.commit()
                         callbacks = list(tx.callbacks)

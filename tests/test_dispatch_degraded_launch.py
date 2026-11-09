@@ -16,6 +16,7 @@ Launch status enum (rework-1): launched / degraded / skipped.
 These tests are hermetic: tmp runtime + mocks only; no real tmux, no real
 .orchestrator/ writes.
 """
+
 import os
 import sys
 import tempfile
@@ -36,17 +37,19 @@ from tests.test_dispatch_exact_target import FreshDispatchTestBase  # noqa: E402
 
 # Fields that must NOT appear in session YAML after launch — the handoff
 # constraint restricts session YAML to the compact two-field stamp.
-_FORBIDDEN_VERBOSE_YAML_KEYS = frozenset({
-    "last_launch_reasons",
-    "launch_reasons",
-    "last_launch_failure",
-    "last_launch_error",
-    "last_launch_parts",
-    "last_launch_detail",
-    "last_hooks_reason",
-    "last_worker_reason",
-    "last_bootstrap_reason",
-})
+_FORBIDDEN_VERBOSE_YAML_KEYS = frozenset(
+    {
+        "last_launch_reasons",
+        "launch_reasons",
+        "last_launch_failure",
+        "last_launch_error",
+        "last_launch_parts",
+        "last_launch_detail",
+        "last_hooks_reason",
+        "last_worker_reason",
+        "last_bootstrap_reason",
+    }
+)
 
 
 # ---------------------------------------------------------------------------
@@ -60,15 +63,16 @@ class TestAggregateLaunchStatus(unittest.TestCase):
 
     def test_all_ok_returns_launched_with_empty_reasons(self):
         status, parts, reasons = dispatch._aggregate_launch_status(
-            artifact_ok=True, artifact_reason="",
+            artifact_ok=True,
+            artifact_reason="",
             hooks_raw=(True, ""),
             bootstrap_path="/tmp/boot.md",
             worker_raw=("launched", ""),
         )
         self.assertEqual(status, "launched")
-        self.assertEqual(parts,
-                         {"artifact": "ok", "hooks": "ok",
-                          "bootstrap": "ok", "worker": "launched"})
+        self.assertEqual(
+            parts, {"artifact": "ok", "hooks": "ok", "bootstrap": "ok", "worker": "launched"}
+        )
         self.assertEqual(reasons, [])
 
     def test_legacy_none_tolerated_as_launched(self):
@@ -76,7 +80,8 @@ class TestAggregateLaunchStatus(unittest.TestCase):
         # inject/launch side_effects. The aggregator must not crash and must
         # not spuriously flip to degraded.
         status, parts, _ = dispatch._aggregate_launch_status(
-            artifact_ok=True, artifact_reason="",
+            artifact_ok=True,
+            artifact_reason="",
             hooks_raw=None,
             bootstrap_path="/tmp/boot.md",
             worker_raw=None,
@@ -87,7 +92,8 @@ class TestAggregateLaunchStatus(unittest.TestCase):
 
     def test_artifact_failure_marks_degraded(self):
         status, parts, reasons = dispatch._aggregate_launch_status(
-            artifact_ok=False, artifact_reason="disk full",
+            artifact_ok=False,
+            artifact_reason="disk full",
             hooks_raw=(True, ""),
             bootstrap_path="/tmp/boot.md",
             worker_raw=("launched", ""),
@@ -98,7 +104,8 @@ class TestAggregateLaunchStatus(unittest.TestCase):
 
     def test_hooks_failure_marks_degraded(self):
         status, parts, reasons = dispatch._aggregate_launch_status(
-            artifact_ok=True, artifact_reason="",
+            artifact_ok=True,
+            artifact_reason="",
             hooks_raw=(False, "tmux send-keys failed (env exports)"),
             bootstrap_path="/tmp/boot.md",
             worker_raw=("launched", ""),
@@ -109,7 +116,8 @@ class TestAggregateLaunchStatus(unittest.TestCase):
 
     def test_empty_bootstrap_marks_degraded(self):
         status, parts, reasons = dispatch._aggregate_launch_status(
-            artifact_ok=True, artifact_reason="",
+            artifact_ok=True,
+            artifact_reason="",
             hooks_raw=(True, ""),
             bootstrap_path="",
             worker_raw=("skipped_no_bootstrap", "bootstrap artifact not available"),
@@ -120,7 +128,8 @@ class TestAggregateLaunchStatus(unittest.TestCase):
 
     def test_worker_failed_marks_degraded(self):
         status, parts, reasons = dispatch._aggregate_launch_status(
-            artifact_ok=True, artifact_reason="",
+            artifact_ok=True,
+            artifact_reason="",
             hooks_raw=(True, ""),
             bootstrap_path="/tmp/boot.md",
             worker_raw=("failed", "tmux send-keys failed for worker launch"),
@@ -132,7 +141,8 @@ class TestAggregateLaunchStatus(unittest.TestCase):
     def test_worker_skipped_disabled_maps_to_skipped(self):
         # auto_launch_worker=false is an operator choice; not degraded.
         status, parts, reasons = dispatch._aggregate_launch_status(
-            artifact_ok=True, artifact_reason="",
+            artifact_ok=True,
+            artifact_reason="",
             hooks_raw=(True, ""),
             bootstrap_path="/tmp/boot.md",
             worker_raw=("skipped_disabled", "auto_launch_worker disabled in config"),
@@ -143,7 +153,8 @@ class TestAggregateLaunchStatus(unittest.TestCase):
 
     def test_existing_worker_refusal_is_degraded(self):
         status, parts, reasons = dispatch._aggregate_launch_status(
-            artifact_ok=True, artifact_reason="",
+            artifact_ok=True,
+            artifact_reason="",
             hooks_raw=(True, ""),
             bootstrap_path="/tmp/boot.md",
             worker_raw=("skipped_existing", "pane already has a worker process"),
@@ -154,7 +165,8 @@ class TestAggregateLaunchStatus(unittest.TestCase):
 
     def test_multi_step_failure_lists_each_reason(self):
         status, parts, reasons = dispatch._aggregate_launch_status(
-            artifact_ok=False, artifact_reason="disk full",
+            artifact_ok=False,
+            artifact_reason="disk full",
             hooks_raw=(False, "send-keys failed"),
             bootstrap_path="",
             worker_raw=("failed", "target dead"),
@@ -253,9 +265,7 @@ class TestFreshDispatchHooksFailure(_FreshLaunchStatusBase):
     def test_hooks_failure_marks_degraded_but_keeps_session(self):
         self.tmux_exists_return = False
         self.capture_pane_return = (True, "%77")
-        self._patch_helpers(
-            hooks_return=(False, "tmux send-keys failed (env exports)")
-        )
+        self._patch_helpers(hooks_return=(False, "tmux send-keys failed (env exports)"))
 
         result = self._call_fresh()
 
@@ -299,9 +309,7 @@ class TestFreshDispatchWorkerFailure(_FreshLaunchStatusBase):
     def test_worker_failed_surfaces_degraded_no_rollback(self):
         self.tmux_exists_return = False
         self.capture_pane_return = (True, "%77")
-        self._patch_helpers(
-            worker_return=("failed", "tmux send-keys failed for worker launch")
-        )
+        self._patch_helpers(worker_return=("failed", "tmux send-keys failed for worker launch"))
 
         result = self._call_fresh()
 
@@ -354,9 +362,7 @@ class TestFreshDispatchSkippedPaths(_FreshLaunchStatusBase):
     def test_existing_worker_refusal_is_degraded(self):
         self.tmux_exists_return = False
         self.capture_pane_return = (True, "%77")
-        self._patch_helpers(
-            worker_return=("skipped_existing", "pane already has a worker process")
-        )
+        self._patch_helpers(worker_return=("skipped_existing", "pane already has a worker process"))
 
         result = self._call_fresh()
         self.assertTrue(result["ok"])
@@ -390,8 +396,9 @@ class TestFreshDispatchYamlCompactness(_FreshLaunchStatusBase):
 
         overlap = _FORBIDDEN_VERBOSE_YAML_KEYS & set(disk.keys())
         self.assertEqual(
-            overlap, set(),
-            f"session YAML must not store verbose launch failure fields; got {overlap}"
+            overlap,
+            set(),
+            f"session YAML must not store verbose launch failure fields; got {overlap}",
         )
 
         # Reasons must still be reachable — but only in the result dict.
@@ -468,9 +475,7 @@ class TestReuseDispatchAllOk(_ReuseLaunchStatusBase):
 
 class TestReuseDispatchWorkerFailure(_ReuseLaunchStatusBase):
     def test_worker_failure_degrades_but_preserves_reuse_claim(self):
-        self._patch_helpers(
-            worker_return=("failed", "tmux send-keys failed for worker launch")
-        )
+        self._patch_helpers(worker_return=("failed", "tmux send-keys failed for worker launch"))
         snap = _build_session_state(tmux_target="%55")
         self._write_disk_state(snap)
 
@@ -545,12 +550,18 @@ class TestInjectSessionHooksReturnContract(unittest.TestCase):
         self.assertIn("not alive", reason)
 
     def test_send_keys_failure_propagates(self):
-        with mock.patch.object(dispatch, "_tmux_target_exists", return_value=True), \
-             mock.patch.object(dispatch, "_install_session_hook_file",
-                               return_value=("/tmp/hook.sh", True, "")), \
-             mock.patch.object(dispatch, "_get_orchctl_invocation",
-                               return_value=("/usr/bin/python3", "/fake/orchctl")), \
-             mock.patch.object(dispatch, "_tmux_send_keys", return_value=False):
+        with (
+            mock.patch.object(dispatch, "_tmux_target_exists", return_value=True),
+            mock.patch.object(
+                dispatch, "_install_session_hook_file", return_value=("/tmp/hook.sh", True, "")
+            ),
+            mock.patch.object(
+                dispatch,
+                "_get_orchctl_invocation",
+                return_value=("/usr/bin/python3", "/fake/orchctl"),
+            ),
+            mock.patch.object(dispatch, "_tmux_send_keys", return_value=False),
+        ):
             ok, reason = dispatch._inject_session_hooks("%1", "s", "h", "r")
         self.assertFalse(ok)
         self.assertIn("send-keys", reason)
@@ -563,16 +574,23 @@ class TestLaunchWorkerReturnContract(unittest.TestCase):
 
     def setUp(self):
         self._patches = [
-            mock.patch('lib.cli_latest.preflight_cli',return_value={'cli':{'version':'mock'},'official_latest':{'version':'mock'}}),
+            mock.patch(
+                "lib.cli_latest.preflight_cli",
+                return_value={"cli": {"version": "mock"}, "official_latest": {"version": "mock"}},
+            ),
             mock.patch.object(dispatch, "prepare_worker_attempt", return_value="test-attempt"),
             mock.patch.object(dispatch, "_is_safe_tmux_target", return_value=True),
             mock.patch.object(dispatch, "_tmux_target_exists", return_value=True),
             mock.patch.object(dispatch, "_pane_has_worker", return_value=False),
-            mock.patch.object(dispatch, "_get_orchctl_invocation",
-                              return_value=("/usr/bin/python3", "/fake/orchctl")),
+            mock.patch.object(
+                dispatch,
+                "_get_orchctl_invocation",
+                return_value=("/usr/bin/python3", "/fake/orchctl"),
+            ),
             # Default config enables auto-launch
-            mock.patch.object(dispatch, "load_config",
-                              return_value={"dispatch": {"auto_launch_worker": True}}),
+            mock.patch.object(
+                dispatch, "load_config", return_value={"dispatch": {"auto_launch_worker": True}}
+            ),
         ]
         for p in self._patches:
             p.start()
@@ -610,15 +628,18 @@ class TestLaunchWorkerReturnContract(unittest.TestCase):
         self.assertIn("bootstrap", reason)
 
     def test_pane_has_worker_returns_failed(self):
-        with mock.patch.object(dispatch, "_pane_has_worker", return_value=True), \
-             mock.patch.object(dispatch, "_tmux_send_keys", return_value=True):
+        with (
+            mock.patch.object(dispatch, "_pane_has_worker", return_value=True),
+            mock.patch.object(dispatch, "_tmux_send_keys", return_value=True),
+        ):
             status, reason = dispatch._launch_worker("%1", "sess-test", self.bootstrap_path)
         self.assertEqual(status, "failed")
         self.assertIn("worker", reason)
 
     def test_auto_launch_disabled_returns_skipped_disabled(self):
-        with mock.patch.object(dispatch, "load_config",
-                               return_value={"dispatch": {"auto_launch_worker": False}}):
+        with mock.patch.object(
+            dispatch, "load_config", return_value={"dispatch": {"auto_launch_worker": False}}
+        ):
             status, reason = dispatch._launch_worker("%1", "sess-test", self.bootstrap_path)
         self.assertEqual(status, "skipped_disabled")
 

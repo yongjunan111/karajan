@@ -1,4 +1,5 @@
 """Task pipeline — single-command room+handoff+dispatch automation."""
+
 import os
 import sys
 import uuid
@@ -30,7 +31,10 @@ def cmd_task_run(args):
         sys.exit(1)
 
     if not os.path.isabs(execution_cwd) or not os.path.isdir(execution_cwd):
-        print(f"Error: --cwd '{execution_cwd}' must be an existing absolute directory.", file=sys.stderr)
+        print(
+            f"Error: --cwd '{execution_cwd}' must be an existing absolute directory.",
+            file=sys.stderr,
+        )
         sys.exit(1)
 
     if not is_slug_safe(peer_id):
@@ -56,18 +60,29 @@ def cmd_task_run(args):
     print()
 
     # Commit preparation as one unit, before crossing the runtime boundary.
-    request = {"message": message, "cwd": os.path.realpath(execution_cwd),
-               "peer": peer_id, "priority": priority}
+    request = {
+        "message": message,
+        "cwd": os.path.realpath(execution_cwd),
+        "peer": peer_id,
+        "priority": priority,
+    }
     try:
         with storage.transaction():
             state_path = storage.room_state_path(room_id)
             if os.path.isfile(state_path):
                 previous = storage.read_state(state_path)
-                if (not request_id or previous.get("context", {}).get("pipeline_request") != request
-                        or not os.path.isfile(storage.handoff_path(handoff_id))):
-                    raise ValueError("Request ID already exists with different or incomplete task data")
+                if (
+                    not request_id
+                    or previous.get("context", {}).get("pipeline_request") != request
+                    or not os.path.isfile(storage.handoff_path(handoff_id))
+                ):
+                    raise ValueError(
+                        "Request ID already exists with different or incomplete task data"
+                    )
                 print(f"Existing request: {task_id}; no second worker was launched.")
-                print(f"Inspect handoff '{handoff_id}' and use handoff dispatch for explicit recovery.")
+                print(
+                    f"Inspect handoff '{handoff_id}' and use handoff dispatch for explicit recovery."
+                )
                 return
             print("[1/4] Creating room...")
             _step_create_room(room_id, message, execution_cwd)
@@ -77,13 +92,17 @@ def cmd_task_run(args):
             _step_create_handoff(handoff_id, room_id, peer_id, message, priority)
             storage.update_state(state_path, {"context.pipeline_request": request})
     except Exception as e:
-        print(f"Error preparing task '{task_id}': {e}; inspect this request before retrying.", file=sys.stderr)
+        print(
+            f"Error preparing task '{task_id}': {e}; inspect this request before retrying.",
+            file=sys.stderr,
+        )
         sys.exit(1)
 
     # Step 4: Dispatch
     print("[4/4] Dispatching...")
     try:
         from .dispatch import cmd_handoff_dispatch
+
         # Build a minimal args namespace for dispatch
         dispatch_args = _SimpleNamespace(handoff_id=handoff_id)
         result = cmd_handoff_dispatch(dispatch_args)
@@ -91,7 +110,9 @@ def cmd_task_run(args):
             raise RuntimeError(f"dispatch returned {result}")
     except SystemExit as e:
         if e.code and e.code != 0:
-            print(f"Error at step 4 (dispatch): dispatch exited with code {e.code}", file=sys.stderr)
+            print(
+                f"Error at step 4 (dispatch): dispatch exited with code {e.code}", file=sys.stderr
+            )
             sys.exit(1)
     except Exception as e:
         print(f"Error at step 4 (dispatch): {e}", file=sys.stderr)
@@ -106,44 +127,48 @@ def cmd_task_run(args):
 
 class _SimpleNamespace:
     """Minimal namespace for passing args to subcommands."""
+
     def __init__(self, **kwargs):
         self.__dict__.update(kwargs)
 
 
 def _step_create_room(room_id, message, execution_cwd):
     from .room_template import create_from_template
+
     dest = storage.room_dir(room_id)
     create_from_template(dest)
 
     now = storage.now_iso()
     state_file = storage.room_state_path(room_id)
-    storage.update_state(state_file, {
-        "room.id": room_id,
-        "room.name": message[:60],
-        "room.status": "active",
-        "room.created_at": now,
-        "room.updated_at": now,
-        "context.goal": message,
-        "lifecycle.current_phase": "execution",
-    })
+    storage.update_state(
+        state_file,
+        {
+            "room.id": room_id,
+            "room.name": message[:60],
+            "room.status": "active",
+            "room.created_at": now,
+            "room.updated_at": now,
+            "context.goal": message,
+            "lifecycle.current_phase": "execution",
+        },
+    )
 
     log_file = storage.room_log_path(room_id)
-    entry = (
-        f"\n## {now} — pipeline\n"
-        f"- Created room `{room_id}` via task run\n"
-        f"- Goal: {message}\n"
-    )
+    entry = f"\n## {now} — pipeline\n- Created room `{room_id}` via task run\n- Goal: {message}\n"
     storage.append_log(log_file, entry)
 
 
 def _step_set_room_memory(room_id, message, execution_cwd):
     now = storage.now_iso()
     state_file = storage.room_state_path(room_id)
-    storage.update_state(state_file, {
-        "context.request_summary": message,
-        "context.execution_cwd": execution_cwd,
-        "room.updated_at": now,
-    })
+    storage.update_state(
+        state_file,
+        {
+            "context.request_summary": message,
+            "context.execution_cwd": execution_cwd,
+            "room.updated_at": now,
+        },
+    )
 
     log_entry = (
         f"\n## {now} — pipeline\n"
@@ -191,9 +216,7 @@ def _step_create_handoff(handoff_id, room_id, peer_id, message, priority):
     storage.write_state(dest, state)
 
     log_entry = (
-        f"\n## {now} — pipeline\n"
-        f"- Handoff `{handoff_id}` created -> {peer_id}\n"
-        f"- Task: {message}\n"
+        f"\n## {now} — pipeline\n- Handoff `{handoff_id}` created -> {peer_id}\n- Task: {message}\n"
     )
     storage.append_log(storage.room_log_path(room_id), log_entry)
     storage.update_state(storage.room_state_path(room_id), {"room.updated_at": now})

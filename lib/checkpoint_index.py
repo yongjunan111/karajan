@@ -1,4 +1,5 @@
 """Shared checkpoint identity reader and no-overwrite artifact publication."""
+
 from dataclasses import dataclass
 from datetime import datetime
 import json
@@ -32,18 +33,25 @@ def _validate_metadata(metadata):
     if not isinstance(event, str) or not _EVENT_RE.fullmatch(event):
         raise ValueError("invalid checkpoint event")
     timestamp = metadata.get("created_at")
-    if not isinstance(timestamp, str) or datetime.fromisoformat(
-        timestamp.replace("Z", "+00:00")
-    ).tzinfo is None:
+    if (
+        not isinstance(timestamp, str)
+        or datetime.fromisoformat(timestamp.replace("Z", "+00:00")).tzinfo is None
+    ):
         raise ValueError("invalid checkpoint timestamp")
     return metadata
 
 
 def metadata_line(session_id, event, handoff_id, room_id, created_at):
-    metadata = _validate_metadata(dict(
-        schema=1, session_id=session_id, handoff_id=handoff_id,
-        room_id=room_id, event=event, created_at=created_at,
-    ))
+    metadata = _validate_metadata(
+        dict(
+            schema=1,
+            session_id=session_id,
+            handoff_id=handoff_id,
+            room_id=room_id,
+            event=event,
+            created_at=created_at,
+        )
+    )
     return _META_PREFIX + json.dumps(metadata, sort_keys=True) + " -->"
 
 
@@ -58,7 +66,7 @@ def _unique_pairs(pairs):
 
 def _field(lines, label, optional=False):
     prefix = f"- **{label}:** "
-    values = [line[len(prefix):] for line in lines if line.startswith(prefix)]
+    values = [line[len(prefix) :] for line in lines if line.startswith(prefix)]
     if optional and not values:
         return None
     if len(values) != 1:
@@ -86,9 +94,10 @@ def _legacy_metadata(content):
             raise ValueError("missing or ambiguous legacy section")
         start = indices[0]
         positions.append(start)
-        end = next((i for i in range(start + 1, len(lines))
-                    if lines[i].startswith("#")), len(lines))
-        sections[name] = lines[start + 1:end]
+        end = next(
+            (i for i in range(start + 1, len(lines)) if lines[i].startswith("#")), len(lines)
+        )
+        sections[name] = lines[start + 1 : end]
     if positions != sorted(positions):
         raise ValueError("out-of-order legacy sections")
 
@@ -99,12 +108,16 @@ def _legacy_metadata(content):
     handoff_room = _field(sections["Handoff"], "Room", optional=True)
     if handoff_room is not None and ref(handoff_room) != room_id:
         raise ValueError("contradictory legacy room identity")
-    return _validate_metadata(dict(
-        schema=1, session_id=lines[0][len(title):],
-        handoff_id=ref(_field(sections["Handoff"], "ID")), room_id=room_id,
-        event=_field(lines[:positions[0]], "Event"),
-        created_at=_field(lines[:positions[0]], "Generated at"),
-    ))
+    return _validate_metadata(
+        dict(
+            schema=1,
+            session_id=lines[0][len(title) :],
+            handoff_id=ref(_field(sections["Handoff"], "ID")),
+            room_id=room_id,
+            event=_field(lines[: positions[0]], "Event"),
+            created_at=_field(lines[: positions[0]], "Generated at"),
+        )
+    )
 
 
 def _metadata(content):
@@ -112,9 +125,12 @@ def _metadata(content):
     if first_line.startswith(_META_TAG):
         if not first_line.startswith(_META_PREFIX) or not first_line.endswith(" -->"):
             raise ValueError("malformed checkpoint metadata")
-        return _validate_metadata(json.loads(
-            first_line[len(_META_PREFIX):-4], object_pairs_hook=_unique_pairs,
-        ))
+        return _validate_metadata(
+            json.loads(
+                first_line[len(_META_PREFIX) : -4],
+                object_pairs_hook=_unique_pairs,
+            )
+        )
     # Damaged/misplaced new metadata must not downgrade to legacy parsing.
     if _META_TAG in content:
         raise ValueError("misplaced checkpoint metadata")
@@ -166,9 +182,15 @@ def read_checkpoints(directory):
 
 
 def latest_checkpoint(directory, session_id=None, handoff_id=None, room_id=None):
-    lookups = [(key, value) for key, value in (
-        ("session_id", session_id), ("handoff_id", handoff_id), ("room_id", room_id)
-    ) if _safe_id(value)]
+    lookups = [
+        (key, value)
+        for key, value in (
+            ("session_id", session_id),
+            ("handoff_id", handoff_id),
+            ("room_id", room_id),
+        )
+        if _safe_id(value)
+    ]
     if not lookups:
         return None
     records = read_checkpoints(directory)
