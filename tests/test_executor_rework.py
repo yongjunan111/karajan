@@ -338,6 +338,10 @@ def test_real_synthetic_rework_flow_preserves_and_obeys_policy(tmp_path, case, c
     )
 
 
+@pytest.mark.skipif(
+    sys.platform != "darwin",
+    reason="golden profile follows macOS directory order; the executor runs only on macOS",
+)
 @pytest.mark.parametrize("rework", [False, True])
 def test_rework_profile_exact_golden_preserves_all_other_rules(tmp_path, rework):
     from executor.runtime.runtime_profile import build
@@ -409,6 +413,8 @@ def test_rework_profile_exact_golden_preserves_all_other_rules(tmp_path, rework)
             .replace("${REPO}", str(ROOT))
             .replace("${HOME}", str(Path.home()))
             .replace("${PYTHON}", sys.executable)
+            # The golden was recorded as uid 501; the profile names the current user's dirs.
+            .replace("/claude-501", f"/claude-{os.getuid()}")
         )
 
     binding = render(golden["binding"]).encode()

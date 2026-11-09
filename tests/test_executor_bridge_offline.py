@@ -102,6 +102,8 @@ def test_original_b389_profile_argv_settings_bytes(tmp_path, role, index):
             .replace("${REPO}", str(REPO))
             .replace("${HOME}", str(Path.home()))
             .replace("${PYTHON}", sys.executable)
+            # The golden was recorded as uid 501; the profile names the current user's dirs.
+            .replace("/claude-501", f"/claude-{os.getuid()}")
         )
 
     binding = render(expected["binding"]).encode()
