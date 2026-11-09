@@ -82,7 +82,7 @@ Each ledger read (`Execution.ledger` in `executor/run.py`, using `executor/bridg
 | Exit | Status | Meaning |
 | --- | --- | --- |
 | `0` | `ACCEPTED`, `DRY_RUN_ACCEPTED` | The run was accepted. Running the command again re-checks the run without auth or provider calls and adds `"existing": true`. |
-| `2` | `REJECTED` | The policy, request, pinned binary or receipt, oracle hash, directory scopes or live admission history failed validation before the run started. |
+| `2` | `REJECTED` | The policy, request, pinned binary or receipt, oracle hash, directory scopes or live admission history failed validation before the run started. Also returned, without writing into the run, when another process already controls the run or `--out` holds a different bound run. |
 | `3` | `decision_required`, `STOPPED` | The run stopped and waits for a decision, or an answer ended it. |
 
 Each `decision_required` result writes a packet to `<out>/decisions/<id>.json` with the question, the options, frozen copies of the evidence, the run binding and a deadline. The stdout JSON repeats these and adds `decision_ref`. Nothing is retried or replayed automatically. A run stops when:

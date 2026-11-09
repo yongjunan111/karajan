@@ -666,7 +666,12 @@ def main(argv=None):
     try:
         execution=Execution(args.policy,args.request,args.out)
         try:result=execution.execute()
-        except Exception as exc:result=execution.failure(exc)
+        except Exception as exc:
+            # Before prepare() completes this process does not control the run
+            # (another controller holds it, or --out belongs to another bound
+            # run), so it must not publish a decision into that run's inbox.
+            if not execution.prepared:raise
+            result=execution.failure(exc)
         result=execution.finish(result);result=execution.publish_decision(result);print(json.dumps(result));return 0 if result.get('accepted') is True else 3
     except Exception as exc:
         if execution is not None and execution.prepared:
