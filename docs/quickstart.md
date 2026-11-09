@@ -461,7 +461,7 @@ KARAJAN_STATE_ROOT="$(mktemp -d)" .venv/bin/python -m pytest -q -p no:cacheprovi
 
 `uv sync --frozen` without `--no-dev` also installs pytest. Two compatibility
 tests need `KARAJAN_COMPAT_ORIGINAL_SNAPSHOT` set to the path of the
-pre-integration product tree; without it they fail with `KeyError`:
+pre-integration product tree; without it they are skipped with that reason:
 
 - `tests/test_review_legacy_projection.py::test_original_accepted_extra_metadata_receipts_survive_candidate_without_rewrite`
 - `tests/test_subprocess_hierarchy.py::test_existing_accepted_goal_and_receipts_survive_new_code_without_rewrite`

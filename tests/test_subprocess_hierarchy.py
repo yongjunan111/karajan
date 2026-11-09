@@ -6,6 +6,8 @@ from pathlib import Path
 import shutil
 import subprocess
 import sys
+
+import pytest
 import yaml
 
 
@@ -48,6 +50,8 @@ def test_eleven_fresh_cli_processes_return_native_acceptance(tmp_path):
     assert native['evidence_current'] is True
 
 
+@pytest.mark.skipif('KARAJAN_COMPAT_ORIGINAL_SNAPSHOT' not in os.environ,
+                    reason='set KARAJAN_COMPAT_ORIGINAL_SNAPSHOT to a copy of the pre-integration product tree')
 def test_existing_accepted_goal_and_receipts_survive_new_code_without_rewrite(tmp_path):
     original=Path(os.environ['KARAJAN_COMPAT_ORIGINAL_SNAPSHOT'])
     snapshot=tmp_path/'old-product';shutil.copytree(original,snapshot)

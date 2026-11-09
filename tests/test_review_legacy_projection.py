@@ -141,6 +141,8 @@ def file_hashes(root):
             for f in root.rglob('*') if f.is_file()}
 
 
+@pytest.mark.skipif('KARAJAN_COMPAT_ORIGINAL_SNAPSHOT' not in os.environ,
+                    reason='set KARAJAN_COMPAT_ORIGINAL_SNAPSHOT to a copy of the pre-integration product tree')
 def test_original_accepted_extra_metadata_receipts_survive_candidate_without_rewrite(tmp_path):
     original = Path(os.environ['KARAJAN_COMPAT_ORIGINAL_SNAPSHOT'])
     snapshot = tmp_path/'original-product'; shutil.copytree(original, snapshot)

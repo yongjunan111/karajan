@@ -19,9 +19,9 @@ Current evidence (keep every claim within it):
   and reallocation; `lead-cycle`; member and team rework; question-resume; Codex as a provider.
   Comparison against a standalone run is unverified. The offline suite (1,405 passed on 2026-11-02
   in the author's environment; without the pinned binary 57 tests skip with a reason, and two
-  compatibility tests need `KARAJAN_COMPAT_ORIGINAL_SNAPSHOT`) shows control mechanics, not model
-  judgment. Two accepted runs of one limited task prove neither general semantic quality nor
-  KJ-GATE-001.
+  compatibility tests skip without `KARAJAN_COMPAT_ORIGINAL_SNAPSHOT`) shows control mechanics,
+  not model judgment. Two accepted runs of one limited task prove neither general semantic
+  quality nor KJ-GATE-001.
 
 Do not collect private internal reasoning transcripts as room content. Record instructions, observed outcomes, artifacts, validation evidence, decisions and brief public reasons. Preserve the existing core/adapter boundary and historical documents.
 
