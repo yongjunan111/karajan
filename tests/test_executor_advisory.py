@@ -1,4 +1,4 @@
-"""03-F: real fixed-D1 public subprocess path; no model, advisory never resumes."""
+"""Real fixed-D1 public subprocess path; no model, advisory never resumes."""
 from pathlib import Path
 import json
 import pytest

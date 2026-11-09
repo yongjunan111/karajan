@@ -1,4 +1,4 @@
-"""03-F/W14: post-acceptance fixed-profile user questions cannot reopen quality."""
+"""Post-acceptance fixed-profile user questions cannot reopen quality."""
 import copy
 import hashlib
 import json

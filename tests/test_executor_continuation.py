@@ -1,4 +1,4 @@
-"""03-E: native-bound inspection continuation; test-author endpoints, no model."""
+"""Native-bound inspection continuation; test-author endpoints, no model."""
 from pathlib import Path
 from types import SimpleNamespace
 import ast

@@ -1,4 +1,4 @@
-"""W-10: full original-output comparisons and independent package contracts."""
+"""Full original-output comparisons and independent package contracts."""
 from pathlib import Path
 from types import SimpleNamespace
 import ast

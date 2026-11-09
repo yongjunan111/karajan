@@ -1180,7 +1180,7 @@ def escalate(rid, by, note, tid=None):
             details={'target':'cto','team':tid,'repeat_count':item['repeat_count']}
             if prior:details['repeat_of']=item['repeat_of']
         else:
-            # S11 (D1): only a still-unanswered identical user question is the same
+            # Only a still-unanswered identical user question is the same
             # request. After the user answered, the same wording from a new turn is
             # a new question with repeat_of/repeat_count, never silently dropped.
             prior=[q for q in org.get('decisions',[]) if all(q.get(k)==v for k,v in item.items())]
@@ -1424,7 +1424,7 @@ def resume_goal(rid,by,note,approach_review=None,user_answer=None,answer_to=None
                 tid=question['details']['team']
                 reset={'team':tid,'before':_reset_failures(org['teams'][tid],('team','member')),
                        'after':{'team_consecutive_failures':0,'member_consecutive_failures':0}}
-            # S11 (D1): the answered CTO question is closed in decisions so that the
+            # The answered CTO question is closed in decisions so that the
             # same question raised again later is a new request.
             for saved in org.get('decisions',[]):
                 if saved.get('target')=='user' and saved.get('event_id')==question['id'] and not saved.get('answered'):

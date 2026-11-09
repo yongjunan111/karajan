@@ -1,4 +1,4 @@
-"""03-F/F1: final presentation application is separate from joint acceptance."""
+"""Final presentation application is separate from joint acceptance."""
 from pathlib import Path
 import copy,json,subprocess
 from types import SimpleNamespace

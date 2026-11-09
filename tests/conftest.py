@@ -32,7 +32,7 @@ def no_live_worker_runtime(monkeypatch):
     assert not attempted, f"Tests attempted live runtime subprocesses: {attempted}"
 
 
-# Exact node IDs frozen from the 01-M empty-HOME baseline, not a file-wide skip.
+# Exact node IDs frozen from an empty-HOME baseline run, not a file-wide skip.
 _PINNED_CLI_TEST_IDS = frozenset(json.loads(
     Path(__file__).with_name("pinned_cli_test_ids.json").read_text(encoding="utf-8")
 ))
