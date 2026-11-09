@@ -465,3 +465,7 @@ pre-integration product tree; without it they are skipped with that reason:
 
 - `tests/test_review_legacy_projection.py::test_original_accepted_extra_metadata_receipts_survive_candidate_without_rewrite`
 - `tests/test_subprocess_hierarchy.py::test_existing_accepted_goal_and_receipts_survive_new_code_without_rewrite`
+
+Tests that need the pinned Claude Code binary, or macOS for the executor's sandbox,
+also skip with a reason. GitHub Actions runs this suite and `ruff format --check` on
+every push to `main` (`.github/workflows/tests.yml`).

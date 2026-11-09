@@ -1,0 +1,27 @@
+name: tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v7
+      - name: Install tmux
+        run: sudo apt-get update && sudo apt-get install -y tmux
+      - name: Install dependencies
+        run: uv sync --frozen
+      - name: Check formatting
+        run: uvx ruff@0.16.9 format --check .
+      - name: Run the offline test suite
+        run: |
+          export KARAJAN_STATE_ROOT="$(mktemp -d)"
+          uv run --frozen python -m pytest -q -p no:cacheprovider

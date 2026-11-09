@@ -205,9 +205,9 @@ core/state/runtime boundaries are stable. Revision 2 status:
   start sets `KARAJAN_STATE_ROOT`, but the code default is still the checkout's `.orchestrator/`.
 - [ ] tmux + Claude Code execution behind a named runtime boundary: it still sits in
   `lib/dispatch.py` beside the decision code, outside the `WorkerAdapter` seam.
-- [ ] All core tests pass with an empty external state root: the documented command uses one
-  (`docs/hardening-phase-1.md`), but no recorded full run confirms it, and two compatibility tests
-  still require `KARAJAN_COMPAT_ORIGINAL_SNAPSHOT`.
+- [ ] All core tests pass with an empty external state root: CI (`.github/workflows/tests.yml`)
+  runs the suite that way on Linux, where macOS-only executor tests, pinned-binary tests and the
+  two compatibility tests skip with a reason; mark this done after the first green CI run.
 
 ## Public Repository Rules
 
@@ -231,6 +231,8 @@ Prefer boring, understandable changes.
 - Do not let the current deployment define the whole product.
 - Do not add abstractions for hypothetical integrations.
 - Use real second integrations to justify new abstractions.
+- Format Python with `ruff format`, using the version pinned in `.github/workflows/tests.yml`;
+  CI checks formatting and runs the offline suite.
 
 Karajan should feel like a reliable operations desk for AI workers, not a magical agent demo.
 
