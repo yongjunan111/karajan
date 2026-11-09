@@ -39,7 +39,11 @@ For a `delegate_required` handoff to pass approve, all of the following must hol
      `handoff supplement-evidence` adds 1)
    - artifact filesystem `st_mtime` must be strictly greater than the handoff's
      `timestamps.completed_at` (UTC; rework-2 hardening — stale or equal mtime
-     fails the gate; the helper always writes with a fresh mtime satisfying this)
+     fails the gate). `completed_at` is stored to the second and the helper
+     writes after completion, so this normally holds, but it is not guaranteed:
+     on a file system with one-second timestamps a review written in the same
+     second as completion fails, and so does one written after the clock was
+     set back. Run the helper again in that case.
    - frontmatter `reviewer` is a peer in `peer_registry.yaml` and is not the
      assignee and not the completer
    - the file path is under
