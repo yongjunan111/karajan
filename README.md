@@ -8,7 +8,7 @@ Karajan manages an AI development team's task delegation, result review, rework 
 
 The starting point: **small models do small jobs well.** Karajan separates complex judgment from concrete implementation and provides a common workflow so each role can use a model that fits it.
 
-> Early development. Limited single-team real-model runs have been confirmed; the full multi-team flow has not been verified yet.
+> Early development. Limited real-model runs have been confirmed (single-team runs and one small two-team run); the full multi-team flow, including conflicts and rework, has not been verified yet.
 
 ## What the core provides
 
@@ -94,6 +94,12 @@ On a separate single-team reference executor (D1), I verified a limited developm
 The model combination per role is an example. This executor has its own run conditions, such as a pinned binary, an authentication method and an independent checker.
 
 [Single-team reference executor and verification conditions](docs/executor.md)
+
+### Two-team run
+
+A small two-team task has also been run through the general `orchctl host` path, with Opus as CTO and team leads and Haiku as members. The run in which the CTO and the leads could execute code reached acceptance; in the run in which they could not, the CTO declined to accept. No conflict or rework occurred, so those paths remain unverified.
+
+[Two-team run record](docs/experiments/two-team-live.md)
 
 </details>
 
