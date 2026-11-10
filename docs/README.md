@@ -36,6 +36,17 @@ first.
 | [기획서.md](기획서.md) | Product plan: purpose ("small models do small jobs well"), the CTO → team lead → member structure, handoffs and rooms | KO | current |
 | [요구사항정의서.md](요구사항정의서.md) | Requirements: the first acceptance gate KJ-GATE-001 (KJ-AC-001 to 008) and requirements KJ-001 to KJ-010 with their current status and evidence | KO | current |
 
+## Experiments
+
+Dated records of real-model runs. A record holds conditions, counts, outcomes, limits and the
+problems found; raw run records stay outside the repository. Each revision is added as a new
+section and is not edited afterwards.
+
+| Document | What it is | Language | Status |
+| --- | --- | --- | --- |
+| [experiments/two-team-live.md](experiments/two-team-live.md) | One small two-team goal run through the general `orchctl host` path with real models; rev 1 (2026-11-10) | EN | dated record |
+| [experiments/two-team-live.ko.md](experiments/two-team-live.ko.md) | The same record in Korean | KO | dated record |
+
 ## History
 
 Past issues, debates and hardening notes, kept as records. They may describe
