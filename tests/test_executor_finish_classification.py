@@ -8,13 +8,6 @@ import subprocess
 import sys
 import traceback
 
-import pytest
-
-pytestmark = pytest.mark.skipif(
-    not os.path.exists("/usr/bin/sandbox-exec"),
-    reason="macOS only: needs /usr/bin/sandbox-exec",
-)
-
 CANONICAL = Path(__file__).resolve().parents[1]
 BRIDGE = CANONICAL / "executor/bridge"
 FAKE_SOURCE = CANONICAL / "tests/fixtures/executor_fake_claude.py"

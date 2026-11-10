@@ -56,7 +56,17 @@ def _pinned_claude_identity_available():
         return False
 
 
+# This file also runs itself as a plain script (python -I), so its skip lives here
+# and the file itself stays free of pytest imports.
+_SANDBOX_TEST_FILE = "tests/test_executor_finish_classification.py"
+_SANDBOX_SKIP_REASON = "macOS only: needs /usr/bin/sandbox-exec"
+
+
 def pytest_collection_modifyitems(items):
+    if not os.path.exists("/usr/bin/sandbox-exec"):
+        for item in items:
+            if item.nodeid.startswith(_SANDBOX_TEST_FILE + "::"):
+                item.add_marker(pytest.mark.skip(reason=_SANDBOX_SKIP_REASON))
     selected = [item for item in items if item.nodeid in _PINNED_CLI_TEST_IDS]
     if not selected or _pinned_claude_identity_available():
         return
