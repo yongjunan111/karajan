@@ -725,7 +725,13 @@ def _artifacts(state, team):
     return records
 
 
-def output_schema(scope, dynamic=False):
+MEMBER_TIER_PROPERTIES = {
+    "tier": {"type": "string", "enum": list(org.MEMBER_TIERS)},
+    "tier_reason": OBSERVATION_SCHEMA,
+}
+
+
+def output_schema(scope, dynamic=False, judgment_members=False):
     actions = scoped_actions(scope, dynamic)
     schema = copy.deepcopy(OUTPUT_SCHEMA)
     schema["properties"]["action"]["enum"] = list(actions)
@@ -748,6 +754,9 @@ def output_schema(scope, dynamic=False):
         "answer_to": {"type": "string", "minLength": 1},
     }
     types = copy.deepcopy(types)
+    if dynamic or judgment_members:
+        # Offered only where the operator's policy has a judgment-tier member to run it.
+        types["tasks"]["items"]["properties"].update(copy.deepcopy(MEMBER_TIER_PROPERTIES))
     if dynamic:
         types["receipt"]["properties"]["outcome"]["enum"].append("decline")
         types["receipt"]["properties"]["decline"] = copy.deepcopy(DECLINE_SCHEMA)
@@ -812,7 +821,7 @@ def _schema_error(path, message, missing=None, branch=None):
     return SchemaValidationError(message, details)
 
 
-def _public_proposal(payload, scope, dynamic=False):
+def _public_proposal(payload, scope, dynamic=False, judgment_members=False):
     """Only closed-schema public fields, excluding unrequested/raw output fields."""
 
     def project(value, schema):
@@ -828,7 +837,7 @@ def _public_proposal(payload, scope, dynamic=False):
 
     if not isinstance(payload, dict):
         return None
-    schema = output_schema(scope, dynamic)
+    schema = output_schema(scope, dynamic, judgment_members)
     action = payload.get("action")
     branch = next(
         (item for item in schema["oneOf"] if item["properties"]["action"]["const"] == action), None
@@ -1035,7 +1044,8 @@ def contract(sid, by, team=None):
     state = _read(sid)
     scope, profile = _scope(state, by, team)
     dynamic = "options" in state["policy"]
-    schema = output_schema(scope, dynamic)
+    judgment_members = org.judgment_members_allowed(state["policy"])
+    schema = output_schema(scope, dynamic, judgment_members)
     if overall(state["policy"]):
         for branch in schema["oneOf"]:
             goal = branch["properties"]["arguments"]["properties"].get("goal")
@@ -1287,6 +1297,10 @@ def contract(sid, by, team=None):
         result["rules"].append(
             "context.question_history preserves lead questions and repeats; context.cto_answers gives each question_id, answer, author and time. Use the CTO answer in the next decision; unresolved ambiguity may be escalated again as a new question after the prior answer."
         )
+    if scope == "lead" and judgment_members and not dynamic:
+        result["rules"].append(
+            "Member tasks are small by default: split work until a small-tier member can do each task. Only for a task that cannot be split that way, add tier: judgment with tier_reason (why it cannot be split); it runs on a judgment-tier member listed in context.members."
+        )
     if dynamic:
         organization = org._root(state["root_room"])[1] if state["root_room"] else {}
         result.update(
@@ -1320,7 +1334,7 @@ def contract(sid, by, team=None):
             "CTO creates each lead from an explicit role_spec within judgment options; explain the declared capabilities and role selection.",
             "Lead independently compares all team scopes and declared capabilities; accept, report conflict, or decline with kind, reason and evidence.",
             "CTO resolves current conflicts and declines by reallocation, create-team or ask-user. For a current CTO-target user directive that needs no allocation change, acknowledge-directive records apply or reject with a public reason; this never accepts quality. A new user directive can reverse that resolution. All leads review each new allocation version.",
-            "Lead selects each member model, effort and tools within small options and gives model_reason. The machine executes delegated work.",
+            "Lead selects each member model, effort and tools within small options and gives model_reason. Member tasks are small by default: split work until a small model can do each task. Only for a task that cannot be split that way, set tier: judgment with tier_reason (why it cannot be split) and select within judgment options. The machine executes delegated work.",
             "User directives have priority over CTO and lead instructions; the latest directive to the same target prevails. Instructions never replace independent inspection.",
             "Lead-target directives are included in the brief for your judgment; no rework, finding or acceptance is forced by their presence. Inspect actual evidence and choose the appropriate scoped action.",
             "A reconfirm successor retains its children. Inspect and submit the current composition with a fresh receipt citing prior-team-submission; do not rerun members.",
@@ -1346,9 +1360,9 @@ def contract(sid, by, team=None):
     return result
 
 
-def _validate(payload, attempt, scope, dynamic=False):
+def _validate(payload, attempt, scope, dynamic=False, judgment_members=False):
     actions = scoped_actions(scope, dynamic)
-    validate_schema(payload, output_schema(scope, dynamic))
+    validate_schema(payload, output_schema(scope, dynamic, judgment_members))
     if not isinstance(payload, dict) or set(payload) != set(OUTPUT_SCHEMA["required"]):
         raise ValueError("Invalid host output fields")
     if payload["attempt_id"] != attempt:
@@ -1379,8 +1393,11 @@ def _validate(payload, attempt, scope, dynamic=False):
             raise ValueError("Unknown/invalid team contract fields")
     if action == "delegate":
         tasks = args["tasks"]
+        member_fields = set(MEMBER_SCHEMA["properties"])
+        if dynamic or judgment_members:
+            member_fields |= set(MEMBER_TIER_PROPERTIES)
         if not isinstance(tasks, list) or any(
-            not isinstance(t, dict) or set(t) - set(MEMBER_SCHEMA["properties"]) for t in tasks
+            not isinstance(t, dict) or set(t) - member_fields for t in tasks
         ):
             raise ValueError("Unknown/invalid member contract fields")
     if action == "review" and type(args["accept"]) is not bool:
@@ -1402,7 +1419,13 @@ def _apply(sid, state, turn, member_adapter=None, adapter_factory=None):
         raise ValueError("Late model output: root deadline expired")
     if _token(state) != turn["contract_token"]:
         raise ValueError("Context changed during model turn; reject stale proposal")
-    payload = _validate(turn["proposal"], turn["attempt_id"], scope, "options" in state["policy"])
+    payload = _validate(
+        turn["proposal"],
+        turn["attempt_id"],
+        scope,
+        "options" in state["policy"],
+        org.judgment_members_allowed(state["policy"]),
+    )
     action = payload["action"]
     a = payload["arguments"]
     note = payload["note"]
@@ -1840,9 +1863,20 @@ def step(
         with storage.transaction():
             state = _read(sid)
             turn = state["turns"][turn_id]
-            turn["public_proposal"] = _public_proposal(decoded, scope, "options" in state["policy"])
+            turn["public_proposal"] = _public_proposal(
+                decoded,
+                scope,
+                "options" in state["policy"],
+                org.judgment_members_allowed(state["policy"]),
+            )
             _save(sid, state)
-        proposal = _validate(decoded, attempt, scope, "options" in state["policy"])
+        proposal = _validate(
+            decoded,
+            attempt,
+            scope,
+            "options" in state["policy"],
+            org.judgment_members_allowed(state["policy"]),
+        )
         if proposal["action"] == "delegate":
             # Preserve native composed-ID diagnostics before the bound schema check.
             parent = org.brief_team(state["root_room"], team, by)["handoff"]

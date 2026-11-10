@@ -118,12 +118,47 @@ def execution_profile(policy, tier, value):
     return {key: copy.deepcopy(value[key]) for key in ("model", "effort", "tools")}
 
 
-def _register_actor(policy, peer, role, capabilities, profile, cwd):
+MEMBER_TIERS = ("small", "judgment")
+
+
+def member_tier(spec):
+    """The lead's tier choice for one member task: small unless a public reason is given.
+
+    Core does not judge whether the task is small; it requires the lead's reason for a
+    judgment-tier member and records it.
+    """
+    tier = spec.get("tier", "small")
+    if tier not in MEMBER_TIERS:
+        raise ValueError("Member tier must be small or judgment")
+    if tier == "judgment":
+        try:
+            return tier, _note(spec.get("tier_reason"))
+        except ValueError as error:
+            raise ValueError(
+                "A judgment-tier member requires tier_reason: why the task cannot be split "
+                "into small-model tasks (1..1000 characters)"
+            ) from error
+    if "tier_reason" in spec:
+        raise ValueError("tier_reason applies only to a judgment-tier member")
+    return tier, None
+
+
+def judgment_members_allowed(policy):
+    """Whether the operator's policy lets a lead give a member task to the judgment tier."""
+    return "options" in policy or any(
+        isinstance(actor, dict)
+        and "member" in (actor.get("roles") or [])
+        and actor.get("tier") == "judgment"
+        for actor in policy.get("actors") or []
+    )
+
+
+def _register_actor(policy, peer, role, capabilities, profile, cwd, tier=None):
     validate_slug(peer, "generated actor")
     item = {
         "peer": peer,
         "roles": [role],
-        "tier": "small" if role == "member" else "judgment",
+        "tier": tier or ("small" if role == "member" else "judgment"),
         "capabilities": list(capabilities),
         "available": True,
         "remaining_minutes": policy["limits"]["max_minutes"],
@@ -187,9 +222,8 @@ def options_policy(policy, by, cwd):
 
 
 def generated_actor(organization, role, identity, selection, cwd):
-    profile = execution_profile(
-        organization["policy"], "small" if role == "member" else "judgment", selection
-    )
+    tier = member_tier(selection)[0] if role == "member" else "judgment"
+    profile = execution_profile(organization["policy"], tier, selection)
     capabilities = _texts(selection.get("capabilities", []), "declared capabilities")
     _note(selection.get("model_reason") if role == "member" else selection.get("rationale"))
     if role == "lead" and set(selection) != {
@@ -203,7 +237,7 @@ def generated_actor(organization, role, identity, selection, cwd):
             "Role specification requires capabilities, tools, model, effort and rationale"
         )
     peer = role + "-" + digest({"identity": identity, "selection": selection})[:20]
-    return _register_actor(organization["policy"], peer, role, capabilities, profile, cwd)
+    return _register_actor(organization["policy"], peer, role, capabilities, profile, cwd, tier)
 
 
 def validate_actor_registry(policy):
@@ -248,8 +282,9 @@ def validate_actor_registry(policy):
         raise ValueError("Actor registry eligibility: " + "; ".join(errors))
 
 
-def _pick(org, role, capabilities, exclude=()):
+def _pick(org, role, capabilities, exclude=(), tier=None):
     reasons = []
+    tier = tier or ("small" if role == "member" else "judgment")
     prefix = f"No available {role} for capabilities {capabilities}: "
     for actor in org["policy"]["actors"]:
         try:
@@ -266,7 +301,7 @@ def _pick(org, role, capabilities, exclude=()):
             faults.append("excluded")
         if missing:
             faults.append("missing capabilities {" + ", ".join(sorted(missing)) + "}")
-        if item["tier"] != ("small" if role == "member" else "judgment"):
+        if item["tier"] != tier:
             faults.append("tier")
         if not item["available"] or peer.get("status") != "available":
             faults.append("unavailable")
@@ -920,10 +955,11 @@ def delegate(rid, tid, by, specs):
             if owns & paths:
                 raise ValueError("Overlapping member file ownership")
             owns |= paths
+            tier, tier_reason = member_tier(spec)
             member = (
                 generated_actor(org, "member", hid, spec, root["context"]["execution_cwd"])
                 if "options" in org["policy"]
-                else _pick(org, "member", spec.get("capabilities", []), (org["owner"], by))
+                else _pick(org, "member", spec.get("capabilities", []), (org["owner"], by), tier)
             )
             marker = {
                 "root": rid,
@@ -936,6 +972,10 @@ def delegate(rid, tid, by, specs):
                 "rework_depth": 0,
                 "request_sha256": digest(spec),
             }
+            if tier != "small":
+                # Absent means small, so records of earlier goals read unchanged.
+                marker["member_tier"] = tier
+                marker["tier_reason"] = tier_reason
             source = spec.get("rework_of")
             if os.path.isfile(storage.handoff_path(hid)):
                 existing = _read(hid)
@@ -994,7 +1034,7 @@ def delegate(rid, tid, by, specs):
                 },
             }
             if "options" in org["policy"]:
-                policy["execution_profile"] = execution_profile(org["policy"], "small", spec)
+                policy["execution_profile"] = execution_profile(org["policy"], tier, spec)
                 policy["model_reason"] = spec["model_reason"]
             planned.append((hid, (member, task, policy), source))
         for hid, data, source in planned:
@@ -1054,6 +1094,9 @@ def delegate(rid, tid, by, specs):
                 "model_reason": policy.get("model_reason"),
                 "rework": copy.deepcopy(child.get("rework")),
             }
+            if "member_tier" in policy["hierarchy"]:
+                details["member_tier"] = policy["hierarchy"]["member_tier"]
+                details["tier_reason"] = policy["hierarchy"]["tier_reason"]
             if policy["hierarchy"].get("approach_review_sha256"):
                 refs += [
                     policy["hierarchy"]["approach_diagnostic_event_id"],
@@ -1687,7 +1730,9 @@ def submit_team(rid, tid, by, note, inspection=None):
                 Args(
                     handoff_id=team["handoff"],
                     id=hid,
-                    model_target="configured-small-tier",
+                    model_target="configured-"
+                    + child["execution"]["hierarchy"].get("member_tier", "small")
+                    + "-tier",
                     owned_files=child["execution"]["hierarchy"]["owned_files"],
                     status="completed",
                     evidence=digest(proof),
@@ -2757,12 +2802,24 @@ def report_goal(rid):
         fresh = False
         issues.append(str(exc))
     members = {}
+    # Work done by a judgment-tier member is not evidence about small models; count it apart.
+    # "assigned" counts every member assignment in the Room record, replaced ones included;
+    # "current" lists the active member handoffs and "accepted" counts those the lead accepted.
+    member_tiers = {tier: {"assigned": 0, "accepted": 0, "current": []} for tier in MEMBER_TIERS}
+    for event in org["events"]:
+        if event["kind"] in ("member_assigned", "member_rework_assigned"):
+            tier = (event.get("details") or {}).get("member_tier", "small")
+            member_tiers[tier]["assigned"] += 1
     for tid, team in org["teams"].items():
         members[tid] = {}
         for hid in team["children"]:
             state = _read(hid)
             rt = state["execution"]["cto"].get("runtime") or {}
             review = state.get("internal_review") or {}
+            tier = member_tiers[state["execution"]["hierarchy"].get("member_tier", "small")]
+            tier["current"].append(hid)
+            if review.get("outcome") == "accepted":
+                tier["accepted"] += 1
             members[tid][hid] = {
                 "peer": state["handoff"]["to"],
                 "state": state["handoff"]["status"],
@@ -2786,6 +2843,7 @@ def report_goal(rid):
         "accepted": org["status"] == "accepted" and fresh and allocation_current,
         "evidence_current": fresh,
         "members": members,
+        "member_tiers": member_tiers,
         "integration": org.get("integration"),
         "teams": org["teams"],
         "dispatches": org["dispatches"],
