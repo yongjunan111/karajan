@@ -10,7 +10,7 @@ document holds the judgment.
 
 | Rev | Date | Product commit | What ran | Result |
 | --- | --- | --- | --- | --- |
-| 1 | 2026-11-10 | `937c1c1` | Run A: judgment roles could not execute code. Run B: they could. | A: both teams submitted, the CTO declined to accept, and its escalation was not applied. B: accepted. [Corrected](#corrections-2026-11-10) after an independent cross-check. |
+| 1 | 2026-11-10 | `937c1c1` | Run A: judgment roles could not execute code. Run B: they could. | A: both teams submitted, the CTO declined to accept, and its escalation was not applied. B: accepted. [Corrected](#corrections-2026-11-10) after two independent cross-checks. |
 
 ## What is recorded here and what is not
 
@@ -104,9 +104,11 @@ as a single `python3 -B -c "…"` command with absolute paths, and members canno
      not execution, and that rework could not supply a missing tool. It returned the transport
      status `blocked`, and the host rejected the turn with "Host adapter returned no successful
      matching decision artifact". A second CTO turn ended the same way. The goal stayed `active`.
-     The rooms hold two rejection events without the CTO's review or reason; both decisions remain
-     only in the per-turn decision files. The first reason was 1,076 characters long, over the
-     1,000-character limit for a decision reason; the second was 924.
+     The rooms hold two rejection events that carry only the host's generic error, not the CTO's
+     review or reason. The decisions remain in the per-turn decision files, and the CTO's reasons
+     also appear in the raw CLI results; neither is linked from the rooms. The first reason was
+     1,076 characters long, over the 1,000-character limit for a decision reason; the second was
+     924.
    - Run B: the CTO reported re-running the checks itself, compared both team submissions and the
      integration records with the current file hashes, and accepted. Its public reason says that
      only the two files exist in the project; its own listing also shows the host output
@@ -118,9 +120,17 @@ as a single `python3 -B -c "…"` command with absolute paths, and members canno
    `evidence_current: false` until the file was restored. No output of these checks was saved at
    the time. The example check was run again on the day of the review, and its output is kept
    with the evidence: all 7 documented examples in Run A and all 6 in Run B (5 distinct inputs)
-   match the code, the 7 validation cases from the plans match in both runs, and both README files
-   are NFC-normalized. The change-detection check was not run again and rests on the operator's
-   report.
+   match the code, seven cases taken from Run A's implementation-team plan match when applied to
+   both implementations, and both README files are NFC-normalized. The change-detection check was
+   not run again and rests on the operator's report.
+9. **A change by the operator after the evidence was archived.** During a later check the
+   operator imported Run B's module without `-B`, which created a `__pycache__` directory in Run
+   B's project directory. The evidence archive predates this and does not contain it. The
+   operator reports that `org report` still showed `accepted: true` and `evidence_current: true`
+   afterwards; that output is kept with the evidence and has not been reviewed independently.
+   `evidence_current` compares the referenced artifacts and the saved inspection evidence with
+   their recorded state. It does not list the project directory again, so it says nothing about
+   entries that appear later.
 
 ### What this adds to the evidence, by acceptance item
 
@@ -130,7 +140,7 @@ as a single `python3 -B -c "…"` command with absolute paths, and members canno
 | KJ-AC-002 | Independent allocation review by both leads (A, B) | A conflict, reallocation and re-confirmation |
 | KJ-AC-003 | Delegation to small-model members (A, B) | A lead choosing a `judgment`-tier member; contracts that leave the design to the member |
 | KJ-AC-004 | Member result and evidence returned (A, B) | A member failure report |
-| KJ-AC-005 | Lead inspection and acceptance: on a hand trace in A, with reported execution in B | Rejection and member rework; an inspection that tells executed validation from unexecuted validation (A recorded unexecuted items as passed) |
+| KJ-AC-005 | Lead inspection and acceptance: on a hand trace in A, with reported execution in B | Rejection and member rework; a review or acceptance control that keeps unexecuted items from passing (A recorded them as passed) |
 | KJ-AC-006 | Team submission by two teams (A, B) | |
 | KJ-AC-007 | Integrated CTO check and acceptance (B); a CTO that declined to accept (A) | An applied CTO decision in A; team rework |
 | KJ-AC-008 | A: one linked record from allocation through team submission (42 events). B: one linked record through CTO acceptance and the final report (48 events) | A's CTO review and escalation reason are not in the rooms; rework and reallocation records |
@@ -150,43 +160,52 @@ as a single `python3 -B -c "…"` command with absolute paths, and members canno
 - "Ran `python3`" is what the leads and the CTO reported. CLI output records permission denials
   and the final result, not each tool call, and on this path core requires no tool record (the
   reference executor requires one for the CTO's reading).
-- Both implementations lowercase before filtering, so a few non-ASCII characters become ASCII
-  letters (U+212A gives `k`), while both README files say that non-ASCII letters act as
-  separators. The request does not settle which reading is intended. Run A's implementation lead
-  recorded this as a residual risk; no decision in Run B mentions it, and Run B's CTO reported no
-  unresolved risks.
+- Both implementations follow the order in the request: lowercase first, then filter. A few
+  non-ASCII characters therefore become ASCII letters (U+212A gives `k`). Both README files
+  describe non-ASCII input more broadly, as separators or as giving an empty result, and that
+  does not hold for those characters. Run A's implementation lead recorded the `str.lower()`
+  behaviour as a residual risk. No decision in Run B points out the mismatch; the CTO's public
+  integration observation there says that no unresolved risks remain, while its raw CLI result
+  lists three other risks.
 - The machine was a cloud container that used the session's sign-in; the reference deployment
   (macOS, tmux) was not involved. Costs are the CLI's reported figures.
 - The `official_latest` gate passes only while the installed CLI is the npm `latest`.
 
 ### Problems found
 
-1. **A decision is lost when the adapter result is not `success`.** The host reads
-   `decision.json` only in that case. Both CTO calls in Run A returned `blocked` and listed the
-   test they could not run; without an execution tool, the adapter turns a result that reports
-   tests into `failed`. Either status makes the host skip the decision. The rooms got only the
-   generic rejection text, the next turn received feedback too generic to act on, and two turns
-   were consumed. Reading the file would not have been enough for the first call, whose reason
-   exceeded the 1,000-character limit. An `escalate` that arrives with `success` is applied; that
-   path is covered by offline tests only.
+1. **A decision is not applied unless the adapter result is a clean `success`.** The host reads
+   `decision.json` only after the adapter result has status `success`, exit code 0, the matching
+   attempt and `decision.json` as its only artifact. Both CTO calls in Run A returned `blocked`
+   and listed the test they could not run; without an execution tool, the adapter turns a result
+   that reports tests into `failed`. Both turns were rejected before the file was read, so the
+   decisions were neither applied nor linked in the rooms, although the files and the raw CLI
+   results remain. The rooms got only the generic rejection text, the next turn received feedback
+   too generic to act on, and two turns were consumed. Reading the file would not have been
+   enough for the first call, whose reason exceeded the 1,000-character limit. A valid `escalate`
+   that arrives with a clean result is applied; that path is covered by offline tests only.
 2. **The CTO's planning contract does not show which tools each role has.** It lists actors by
-   peer, roles, tier, capabilities and availability; a lead's contract does include its own and
-   its members' tool settings. In Run A the plan required executed validation, while the
+   peer, roles, tier, capabilities, availability and remaining minutes; a lead's contract does
+   include its own and its members' tool settings. In Run A the plan required executed validation, while the
    operator's policy gave no role an execution tool and bound no fixed check, so the product gap
    and the operator's setup both contributed. In Run B the operator stated the execution
    environment as a request constraint.
 3. **Host turn output is written inside the project directory** (`.karajan-host-output/`). This
    collides with criteria such as "create only these files": Run B's plan excepted host output
    directories from that check, and Run A's plan did not. A judgment role's working
-   directory is its own turn directory under that path, not the project root, so project files
-   have to be addressed by absolute path; Run B's request said so. Shell denials in these runs
-   followed from the allowed-tool list: 12 in Run A, where no role had a shell tool, and 1 in
-   Run B.
-4. **Validation that calls for execution can be recorded as passed without execution.** In Run A
-   both leads marked such items `passed: true`, with no findings, while stating in the same
-   record that execution had been denied. Core checks the shape of an inspection and refuses to
-   accept one with a failed check or a finding; it does not know whether a check was executed.
-   In Run A it was the CTO's judgment, not a core check, that kept the goal from being accepted.
+   directory is its own turn directory under that path, not the project root; Run B's request
+   told the roles to address project files by absolute path. The shell denials in these runs are
+   a separate matter and followed from the allowed-tool list: 12 in Run A, where no role had a
+   shell tool, and 1 in Run B.
+4. **An unexecuted validation item was recorded as passed.** In Run A both leads marked such
+   items `passed: true`, with no findings, while stating in the same record that execution had
+   been denied. Core checks that an inspection covers the required items and sources for the
+   current state and refuses to accept one with a failed check or a finding. Where a plan
+   declares a fixed check, core also requires an execution receipt for it. These runs declared
+   none, and on that path nothing stopped an observation that says "not executed" from standing
+   next to `passed: true`. The operator's policy also offered neither an execution tool nor a
+   fixed check, so the product and the setup both contributed. Both teams' acceptance and
+   submission went through; the CTO then did not propose acceptance because nothing had been
+   executed, and its escalation was rejected by the separate check described in problem 1.
 
 ### Next
 
@@ -195,17 +214,21 @@ add the outcome here as Rev 2.
 
 ### Corrections (2026-11-10)
 
-Rev 1 was cross-checked on the day it was published by a model from a different vendor (GPT-6
-Astra, asked by the operator). It was given the repository at `9eefa89` and the evidence archive,
-re-derived the figures from room state, logs and CLI output, and did not run the models again. Its
-verdict was "corrections needed". It confirmed the final states, the turn, session and dispatch
-counts, the goal-room event counts, the elapsed times, the costs and the models, and found the two
-language editions consistent with each other. The operator checked each finding against the
-original records before changing this section.
+Rev 1 was cross-checked twice on the day it was published, by a reviewer from a different vendor
+that the operator asked through a separate app with GPT-6 Astra (Ultra) selected; the app's
+actual model routing was not confirmed independently. The reviewer re-derived the figures from
+room state, logs and CLI output and did not run the models again. Its reports are kept outside
+the repository. By the operator's account, each finding was checked against the original records
+before this revision was changed.
 
-| What | Before | Now | Why |
+**First cross-check** (repository at `9eefa89`, with the raw evidence). Verdict: corrections
+needed. It confirmed the final states, the turn, session and dispatch counts, the goal-room event
+counts, the elapsed times, the costs and the models, and found the two language editions
+consistent with each other.
+
+| What | Before | After the first correction | Why |
 | --- | --- | --- | --- |
-| Team-room events | A: 19 and 20. B: 22 and 23 | A: 17 and 17. B: 18 and 18 | The first count also matched event IDs that other events only referred to. The corrected figures come from each team room's own event list. |
+| Team-room events | A: 19 and 20. B: 22 and 23 | A: 17 and 17. B: 18 and 18 | The first count matched event IDs as substrings, so a short ID was also counted where it begins a longer one (`…-e1` inside `…-e10`), and in Run B one ID that another event only referred to was counted too. The original counting script was not kept; counting this way reproduces the old figures. The corrected figures come from each team room's own event list. |
 | Model time, Run A | 370 s | 368 s | The first figure summed durations that had been rounded per call. Run B is 348 s either way. |
 | Run A's CTO decision | "not recorded" | not applied and absent from the rooms; kept in the decision files | The decision exists. What failed was applying it and linking it. |
 | Rejections | "No conflict, rejection or rework occurred" | No allocation conflict, no rejection of a member's or a team's work, no rework; three proposals rejected by the host | Host-level rejections did occur. |
@@ -215,7 +238,33 @@ original records before changing this section.
 | Operator's checks after the runs | Stated as fact | Marked as the operator's report; the example check was run again and saved; the change-detection check was not | No output had been saved. |
 | Final reports | `org report` and `host report` for both runs | `org report` for both, `host report` for Run B; Run A's output saved later | Run A's report was not in the evidence archive. |
 
-Added in the correction: the `passed` marks on unexecuted validation in Run A (step 5, problem 4),
-the exception in Run B's plan and the CTO's stronger wording (steps 1 and 7), the legacy policy
-modes, and three limits (the runs differ in more than tools; the non-ASCII reading; host-level
-rejections).
+Added in the first correction: the `passed` marks on unexecuted validation in Run A (step 5,
+problem 4), the exception in Run B's plan and the CTO's stronger wording (steps 1 and 7), the
+legacy policy modes, the note that a valid `escalate` is applied on a clean result, and three
+limits (the runs differ in more than tools; non-ASCII input; host-level rejections). The
+acceptance-item table follows these changes in KJ-AC-005, KJ-AC-007 and KJ-AC-008. The rule at
+the top of this document changed with the first correction: a published revision used to be left
+unedited, and is now changed to correct an error, with the change listed here. The status lines in
+the requirements document, `cto-harness.md` and `CLAUDE.md` were corrected together with this
+record.
+
+**Second cross-check** (the corrected text at `1370d0f`). Verdict: corrections needed. It
+confirmed the corrected figures and that most first-round findings were resolved, and it found
+sentences that the first correction had made wrong or broader than the evidence.
+
+| What | After the first correction | Now | Why |
+| --- | --- | --- | --- |
+| Problem 1 | "The host reads `decision.json` only in that case", after "not `success`" | The host reads the file only after a clean `success` result; the two turns were rejected before that | The sentence read as the opposite of the code. "Lost" was also too strong: the files remain. |
+| Problem 4, KJ-AC-005 | Core "does not know whether a check was executed" | Limited to validation with no fixed check declared; a declared fixed check requires an execution receipt | Too broad. The operator's setup is named as a second cause. |
+| Problem 3 | Project files "have to be addressed by absolute path" | Run B's request told the roles to use absolute paths | The working directory alone does not force it. |
+| Non-ASCII limit | "The request does not settle which reading is intended" | The implementations follow the order in the request; the README descriptions are what does not hold | The request states the order. |
+| Where Run A's CTO reasons remain | Only in the decision files | In the decision files and the raw CLI results; not linked from the rooms | Too narrow. |
+| Run B's CTO and risks | "Reported no unresolved risks" | Its public observation says so; its raw CLI result lists three other risks | Two different records were merged. |
+| Cases in the repeated check | "The 7 validation cases from the plans" | Seven cases from Run A's implementation-team plan, applied to both | Run B's plan has its own cases, and one of them was not in the repeated check. |
+| Cause of the wrong event counts | IDs that other events only referred to | Substring matching, reproduced | The stated cause was wrong for Run A and incomplete for Run B. |
+| The reviewer | Named as a model | The selected setting, with routing unconfirmed | The setting is what was observed. |
+| Planning contract fields | Five fields | Six, with remaining minutes | One was missing. |
+
+Added in the second correction: the operator's later change to Run B's project directory and what
+`evidence_current` does and does not cover (step 9). The sentence about revisions in the
+documentation index was brought in line with the rule at the top of this document.

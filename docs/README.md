@@ -40,7 +40,8 @@ first.
 
 Dated records of real-model runs. A record holds conditions, counts, outcomes, limits and the
 problems found; raw run records stay outside the repository. Each revision is added as a new
-section and is not edited afterwards.
+section. A published revision is changed only to correct an error, and the change is listed in
+that revision.
 
 | Document | What it is | Language | Status |
 | --- | --- | --- | --- |
