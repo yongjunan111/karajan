@@ -3,13 +3,14 @@
 한국어: [two-team-live.ko.md](two-team-live.ko.md)
 
 A dated record of running one small two-team goal through the general `orchctl host` path with
-real models. Each revision is added as a new section and is not edited afterwards. This record
+real models. Each revision is added as a new section. A published revision is changed only to
+correct an error, and every such change is listed under that revision's Corrections. This record
 does not certify [KJ-GATE-001](../요구사항정의서.md#project-first-acceptance); the requirements
 document holds the judgment.
 
 | Rev | Date | Product commit | What ran | Result |
 | --- | --- | --- | --- | --- |
-| 1 | 2026-11-10 | `937c1c1` | Run A: judgment roles could not execute code. Run B: they could. | A: both teams submitted, the CTO declined to accept, and its escalation was not recorded. B: accepted. |
+| 1 | 2026-11-10 | `937c1c1` | Run A: judgment roles could not execute code. Run B: they could. | A: both teams submitted, the CTO declined to accept, and its escalation was not applied. B: accepted. [Corrected](#corrections-2026-11-10) after an independent cross-check. |
 
 ## What is recorded here and what is not
 
@@ -18,7 +19,7 @@ document holds the judgment.
 - **Kept outside the repository**, under the
   [public repository rules](../../CLAUDE.md#public-repository-rules): room state and logs,
   handoffs, the peer registry, the work order and raw CLI output of each model call, per-turn host
-  output, the produced project directories and machine paths.
+  output, the produced project directories, machine paths and the independent reviewer's report.
 
 ## Rev 1 (2026-11-10)
 
@@ -27,12 +28,12 @@ document holds the judgment.
 | Item | Value |
 | --- | --- |
 | Product | Commit `937c1c1`, unmodified, in a fresh clone. State root outside the checkout (`KARAJAN_STATE_ROOT`), one empty project directory per run. |
-| Path | `orchctl host prepare`, then `orchctl host step … --allow-live` one turn at a time. `lead-cycle` was not used. Final state read with `orchctl org report` and `orchctl host report`. |
+| Path | `orchctl host prepare`, then `orchctl host step … --allow-live` one turn at a time. `lead-cycle` was not used. Final state read with `orchctl org report` in both runs and `orchctl host report` in Run B. Run B's reports were saved with the evidence; Run A's `org report` output was saved later the same day. |
 | Operator | An AI assistant (Claude) working for the author requested every turn in the normal order, and one more turn after a rejection. It wrote no plan, review or decision. |
 | Adapter | General CLI worker adapter (`kind: cli`, provider `claude`). `cli_policy: official_latest` passed with Claude Code 2.1.322. `billing_mode: api` with `max_budget_usd` 5 for judgment roles and 2 for members, `timeout_seconds` 900. The CLI was signed in through the hosting session, not with an API key; neither billing mode verifies billing. |
 | Machine | A Linux cloud container, not the macOS reference deployment. |
 | Models | From CLI output: `claude-opus-5-5` for the CTO and both leads (`model: opus`), `claude-haiku-5-5` for both members (`model: haiku`). |
-| Policy | Five actors: a `judgment` CTO; two `judgment` leads (`team-lead` plus `python` or `docs`); two `small` members (`python`, `docs`). Limits: 40 dispatches, 150 minutes, one member rework, one team rework. No `judgment`-tier member, no `options`, no user authority, no fixed checks. |
+| Policy | Five actors: a `judgment` CTO; two `judgment` leads (`team-lead` plus `python` or `docs`); two `small` members (`python`, `docs`). Limits: 40 dispatches, 150 minutes, one member rework, one team rework. No `judgment`-tier member, no `options`, no user authority, no fixed checks. `budget_mode` and `failure_policy` were not set, so both were `legacy`. |
 | Tools, Run A | Every role: `Read`, `Write`. |
 | Tools, Run B | CTO and leads: `Read`, `Write`, `Bash(python3:*)`. Members: `Read`, `Write`. |
 
@@ -59,15 +60,15 @@ as a single `python3 -B -c "…"` command with absolute paths, and members canno
 
 | | Run A | Run B |
 | --- | --- | --- |
-| Final state | `active`: not accepted, no CTO decision recorded | `accepted`, `evidence_current: true`, no issues |
+| Final state | `active`: not accepted, no CTO decision applied | `accepted`, `evidence_current: true`, no issues |
 | Host turns | 13 requested: 11 applied, 2 rejected | 14 requested: 13 applied, 1 rejected |
 | Model sessions | 15 (13 Opus, 2 Haiku) | 16 (14 Opus, 2 Haiku) |
 | Dispatches counted by core | 15 | 16 |
-| Room events | 42 in the goal room; 19 and 20 of them also in the team rooms | 48 in the goal room; 22 and 23 of them also in the team rooms |
+| Room events | 42 in the goal room; 17 of them also in each team room | 48 in the goal room; 18 of them also in each team room |
 | Member assignments by tier (`member_tiers`) | small: 2 assigned, 2 accepted; judgment: 0 | small: 2 assigned, 2 accepted; judgment: 0 |
 | Rework or reallocation | none occurred | none occurred |
 | Time from `host prepare` to the last event | 12 min 52 s | 11 min 58 s |
-| Model time (sum of CLI durations) | 370 s | 348 s |
+| Model time (sum of CLI `duration_ms`) | 368 s | 348 s |
 | Cost reported by the CLI | $7.64 | $7.25 |
 
 ### What happened
@@ -76,7 +77,9 @@ as a single `python3 -B -c "…"` command with absolute paths, and members canno
    depends on `impl`; one interface is owned by `impl` and consumed by `docs`; three goal criteria
    and four file-content integration checks. In Run A the first plan was applied. In Run B the
    first plan was rejected by the closed schema (a team without `scope`), and the plan from the
-   next turn was applied.
+   next turn was applied. Run A's plan required confirming that only the two files had been
+   created in the project directory. Run B's plan added an exception to that check for
+   pre-existing entries and host output directories.
 2. **Allocation review.** Each lead reviewed the allocation in its own turn, wrote observations
    about both teams' scope, ownership, interface and dependency, and accepted. Neither raised a
    conflict, so no reallocation took place.
@@ -85,28 +88,39 @@ as a single `python3 -B -c "…"` command with absolute paths, and members canno
    listed the exact example inputs and outputs.
 4. **Member execution.** The Haiku members wrote the files (11 and 13 lines of code, 28 and 46
    lines of README). Having no execution tool, they reported no tests.
-5. **Lead inspection.** In Run A both leads read the files, traced the cases by hand, stated in
-   their receipts that execution had been denied, and accepted. In Run B both leads reported
+5. **Lead inspection.** In Run A both leads read the files, traced the cases by hand and accepted.
+   Their inspections marked every check `passed: true` with no findings, including the validation
+   item that called for running `python3`; the observation written for that item said that
+   execution had been denied and that the result was a hand trace. In Run B both leads reported
    running `python3` (assertions, import and signature checks, every README example against the
    code) and accepted.
-6. **Team submission.** Both leads submitted with a team-level inspection. In Run A the
-   implementation lead recorded a residual risk (`str.lower()` maps a few non-ASCII characters to
-   ASCII letters) and the documentation lead recorded an unverified Unicode normalization risk.
+6. **Team submission.** Both leads submitted with a team-level inspection; in Run A these repeated
+   the same `passed` marks and the same disclosure. In Run A the implementation lead recorded a
+   residual risk (`str.lower()` maps a few non-ASCII characters to ASCII letters) and the
+   documentation lead recorded an unverified Unicode normalization risk.
 7. **CTO evaluation.**
    - Run A: the CTO did not accept. It wrote an `escalate` decision saying that the goal's
      validation required executed results, that no role could execute code, that a hand trace is
      not execution, and that rework could not supply a missing tool. It returned the transport
      status `blocked`, and the host rejected the turn with "Host adapter returned no successful
-     matching decision artifact". A second CTO turn ended the same way. The goal stayed `active`,
-     and the rooms show two rejected proposals without the CTO's reason.
+     matching decision artifact". A second CTO turn ended the same way. The goal stayed `active`.
+     The rooms hold two rejection events without the CTO's review or reason; both decisions remain
+     only in the per-turn decision files. The first reason was 1,076 characters long, over the
+     1,000-character limit for a decision reason; the second was 924.
    - Run B: the CTO reported re-running the checks itself, compared both team submissions and the
-     integration records with the current file hashes, and accepted. A last turn reported the
-     accepted state.
-8. **Checks by the operator after the runs, outside the protocol.** Executing the delivered code
-   gave the expected output for every validation case and every documented example in both runs,
-   and both README files were NFC-normalized. In Run B, changing `README.md` after acceptance made
-   `org report` show `accepted: false` and `evidence_current: false`; restoring the file returned
-   both to `true`.
+     integration records with the current file hashes, and accepted. Its public reason says that
+     only the two files exist in the project; its own listing also shows the host output
+     directory, which the plan had excepted. A last turn reported the accepted state.
+8. **Checks by the operator after the runs, outside the protocol.** The operator reported that
+   executing the delivered code gave the expected output for every validation case and every
+   documented example in both runs, that both README files were NFC-normalized, and that in Run B
+   changing `README.md` after acceptance made `org report` show `accepted: false` and
+   `evidence_current: false` until the file was restored. No output of these checks was saved at
+   the time. The example check was run again on the day of the review, and its output is kept
+   with the evidence: all 7 documented examples in Run A and all 6 in Run B (5 distinct inputs)
+   match the code, the 7 validation cases from the plans match in both runs, and both README files
+   are NFC-normalized. The change-detection check was not run again and rests on the operator's
+   report.
 
 ### What this adds to the evidence, by acceptance item
 
@@ -116,43 +130,92 @@ as a single `python3 -B -c "…"` command with absolute paths, and members canno
 | KJ-AC-002 | Independent allocation review by both leads (A, B) | A conflict, reallocation and re-confirmation |
 | KJ-AC-003 | Delegation to small-model members (A, B) | A lead choosing a `judgment`-tier member; contracts that leave the design to the member |
 | KJ-AC-004 | Member result and evidence returned (A, B) | A member failure report |
-| KJ-AC-005 | Lead inspection and acceptance; with reported execution in B | Rejection and member rework |
+| KJ-AC-005 | Lead inspection and acceptance: on a hand trace in A, with reported execution in B | Rejection and member rework; an inspection that tells executed validation from unexecuted validation (A recorded unexecuted items as passed) |
 | KJ-AC-006 | Team submission by two teams (A, B) | |
-| KJ-AC-007 | Integrated CTO check and acceptance (B); a CTO that declined to accept (A) | A recorded CTO decision in A; team rework |
-| KJ-AC-008 | One linked record per run in the goal and team rooms (42 and 48 events) | The escalation in A is missing from the rooms; rework and reallocation records |
+| KJ-AC-007 | Integrated CTO check and acceptance (B); a CTO that declined to accept (A) | An applied CTO decision in A; team rework |
+| KJ-AC-008 | A: one linked record from allocation through team submission (42 events). B: one linked record through CTO acceptance and the final report (48 events) | A's CTO review and escalation reason are not in the rooms; rework and reallocation records |
 
 ### Limits
 
 - One small goal, run once per condition. The request fixed the number of teams.
 - The operator chose the order of turns. `lead-cycle`, question-resume and user authority were not
   used.
-- No conflict, rejection or rework occurred, so those paths remain unverified with real models.
+- No allocation conflict, no rejection of a member's or a team's work and no rework occurred, so
+  those paths remain unverified with real models. The host did reject proposals: two in Run A and
+  one in Run B.
+- The two runs differed in more than tools: Run B's request also described the execution
+  environment. The difference in outcome cannot be attributed to the tool change alone.
 - The leads wrote the implementation into the member contracts, so these runs say little about
   what small models can do on their own.
 - "Ran `python3`" is what the leads and the CTO reported. CLI output records permission denials
   and the final result, not each tool call, and on this path core requires no tool record (the
   reference executor requires one for the CTO's reading).
+- Both implementations lowercase before filtering, so a few non-ASCII characters become ASCII
+  letters (U+212A gives `k`), while both README files say that non-ASCII letters act as
+  separators. The request does not settle which reading is intended. Run A's implementation lead
+  recorded this as a residual risk; no decision in Run B mentions it, and Run B's CTO reported no
+  unresolved risks.
 - The machine was a cloud container that used the session's sign-in; the reference deployment
   (macOS, tmux) was not involved. Costs are the CLI's reported figures.
 - The `official_latest` gate passes only while the installed CLI is the npm `latest`.
 
 ### Problems found
 
-1. **A decision is lost when the model reports a non-success transport status.** The host reads
-   `decision.json` only when the adapter result is `success`. A model that escalates reports
-   `blocked`, and here it also listed the test it could not run, which the adapter treats as a
-   failure. The decision was dropped, the rooms got only the generic rejection text, the next turn
-   received feedback too generic to act on, and two turns were consumed.
-2. **The planner cannot see which roles can execute code.** In Run A it required executed
-   validation although no role had an execution tool and no fixed check was bound. The leads
-   accepted on a hand trace, with disclosure. In Run B the operator stated the execution
+1. **A decision is lost when the adapter result is not `success`.** The host reads
+   `decision.json` only in that case. Both CTO calls in Run A returned `blocked` and listed the
+   test they could not run; without an execution tool, the adapter turns a result that reports
+   tests into `failed`. Either status makes the host skip the decision. The rooms got only the
+   generic rejection text, the next turn received feedback too generic to act on, and two turns
+   were consumed. Reading the file would not have been enough for the first call, whose reason
+   exceeded the 1,000-character limit. An `escalate` that arrives with `success` is applied; that
+   path is covered by offline tests only.
+2. **The CTO's planning contract does not show which tools each role has.** It lists actors by
+   peer, roles, tier, capabilities and availability; a lead's contract does include its own and
+   its members' tool settings. In Run A the plan required executed validation, while the
+   operator's policy gave no role an execution tool and bound no fixed check, so the product gap
+   and the operator's setup both contributed. In Run B the operator stated the execution
    environment as a request constraint.
 3. **Host turn output is written inside the project directory** (`.karajan-host-output/`). This
-   collides with criteria such as "create only these files". A judgment role's working directory is
-   its turn directory, so `cd` and `ls` on the project were denied and only `python3` with absolute
-   paths worked.
+   collides with criteria such as "create only these files": Run B's plan excepted host output
+   directories from that check, and Run A's plan did not. A judgment role's working
+   directory is its own turn directory under that path, not the project root, so project files
+   have to be addressed by absolute path; Run B's request said so. Shell denials in these runs
+   followed from the allowed-tool list: 12 in Run A, where no role had a shell tool, and 1 in
+   Run B.
+4. **Validation that calls for execution can be recorded as passed without execution.** In Run A
+   both leads marked such items `passed: true`, with no findings, while stating in the same
+   record that execution had been denied. Core checks the shape of an inspection and refuses to
+   accept one with a failed check or a finding; it does not know whether a check was executed.
+   In Run A it was the CTO's judgment, not a core check, that kept the goal from being accepted.
 
 ### Next
 
 Fix the problems above, run the same request again under both conditions on the fixed commit, and
 add the outcome here as Rev 2.
+
+### Corrections (2026-11-10)
+
+Rev 1 was cross-checked on the day it was published by a model from a different vendor (GPT-6
+Astra, asked by the operator). It was given the repository at `9eefa89` and the evidence archive,
+re-derived the figures from room state, logs and CLI output, and did not run the models again. Its
+verdict was "corrections needed". It confirmed the final states, the turn, session and dispatch
+counts, the goal-room event counts, the elapsed times, the costs and the models, and found the two
+language editions consistent with each other. The operator checked each finding against the
+original records before changing this section.
+
+| What | Before | Now | Why |
+| --- | --- | --- | --- |
+| Team-room events | A: 19 and 20. B: 22 and 23 | A: 17 and 17. B: 18 and 18 | The first count also matched event IDs that other events only referred to. The corrected figures come from each team room's own event list. |
+| Model time, Run A | 370 s | 368 s | The first figure summed durations that had been rounded per call. Run B is 348 s either way. |
+| Run A's CTO decision | "not recorded" | not applied and absent from the rooms; kept in the decision files | The decision exists. What failed was applying it and linking it. |
+| Rejections | "No conflict, rejection or rework occurred" | No allocation conflict, no rejection of a member's or a team's work, no rework; three proposals rejected by the host | Host-level rejections did occur. |
+| Problem 1 | "A model that escalates reports `blocked`" | These two calls returned `blocked`; the length limit on the first reason is stated | Two calls do not support a general rule, and the first decision would have been refused in any case. |
+| Problem 2 | "The planner cannot see which roles can execute code" | The planning contract omits tool settings, leads see them, and the operator's policy contributed | The first wording blamed the product alone and was broader than the code. |
+| Problem 3 | The working directory caused `cd` and `ls` to be denied | Removed; denials are counted per run and attributed to the allowed-tool list | The stated cause was wrong. |
+| Operator's checks after the runs | Stated as fact | Marked as the operator's report; the example check was run again and saved; the change-detection check was not | No output had been saved. |
+| Final reports | `org report` and `host report` for both runs | `org report` for both, `host report` for Run B; Run A's output saved later | Run A's report was not in the evidence archive. |
+
+Added in the correction: the `passed` marks on unexecuted validation in Run A (step 5, problem 4),
+the exception in Run B's plan and the CTO's stronger wording (steps 1 and 7), the legacy policy
+modes, and three limits (the runs differ in more than tools; the non-ASCII reading; host-level
+rejections).

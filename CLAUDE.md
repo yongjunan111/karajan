@@ -18,8 +18,10 @@ Current evidence (keep every claim within it):
   The second is one small two-team goal run through the general `orchctl host` path on 2026-11-10
   ([record](docs/experiments/two-team-live.md)): `official_latest` gate with Claude Code 2.1.322,
   Opus as CTO and leads, Haiku as members, turns requested one by one. With judgment roles unable
-  to execute code, the CTO declined to accept and its escalation was not recorded; with `python3`
-  allowed, the goal reached acceptance (16 CLI sessions). No conflict or rework occurred.
+  to execute code, both leads recorded unexecuted validation as passed, the CTO declined to
+  accept, and its escalation was neither applied nor linked in the rooms; with `python3` allowed,
+  the goal reached acceptance (16 CLI sessions; execution by judgment roles is their own report).
+  No conflict or rework occurred.
 - Authored mock outputs, provider subprocess mocks or offline fixtures only: reallocation after a
   conflict; `lead-cycle`; member and team rework; a lead's judgment-tier member choice;
   question-resume; Codex as a provider. Comparison against a standalone run is unverified.
