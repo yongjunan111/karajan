@@ -8,20 +8,25 @@ Karajan's intended organization is CTO → team leads with strong judgment → s
 
 Current evidence (keep every claim within it):
 
-- Real-model evidence for the CTO → lead → worker flow has one source: the single-team reference
-  executor (`executor/run.py`, pinned Claude Code 2.1.302) runs the public `orchctl host prepare`,
-  `host step` and `org report` commands, so `lib/host_protocol.py` applies validated proposals
-  through `lib/hierarchy.py`. All roles use the general CLI worker adapter (`lib/cli_worker.py`) in
+- Real-model evidence for the CTO → lead → worker flow has two sources. The first is the
+  single-team reference executor (`executor/run.py`, pinned Claude Code 2.1.302), which runs the
+  public `orchctl host prepare`, `host step` and `org report` commands, so `lib/host_protocol.py`
+  applies validated proposals through `lib/hierarchy.py`. All roles use the general CLI worker adapter (`lib/cli_worker.py`) in
   pinned mode behind the executor's provider bridge; turns are requested one by one, not via
   `lead-cycle`. With Opus as CTO and team lead and Haiku as the worker, runs on 2026-10-24 and
   2026-10-28 reached acceptance, each with 9 CLI sessions and 17/17 hidden external checks.
-- Authored mock outputs, provider subprocess mocks or offline fixtures only: multi-team coordination
-  and reallocation; `lead-cycle`; member and team rework; a lead's judgment-tier member choice;
+  The second is one small two-team goal run through the general `orchctl host` path on 2026-11-10
+  ([record](docs/experiments/two-team-live.md)): `official_latest` gate with Claude Code 2.1.322,
+  Opus as CTO and leads, Haiku as members, turns requested one by one. With judgment roles unable
+  to execute code, the CTO declined to accept and its escalation was not recorded; with `python3`
+  allowed, the goal reached acceptance (16 CLI sessions). No conflict or rework occurred.
+- Authored mock outputs, provider subprocess mocks or offline fixtures only: reallocation after a
+  conflict; `lead-cycle`; member and team rework; a lead's judgment-tier member choice;
   question-resume; Codex as a provider. Comparison against a standalone run is unverified.
   The offline suite (1,405 passed on 2026-11-02
   in the author's environment; without the pinned binary 57 tests skip with a reason, and two
   compatibility tests skip without `KARAJAN_COMPAT_ORIGINAL_SNAPSHOT`) shows control mechanics,
-  not model judgment. Two accepted runs of one limited task prove neither general semantic
+  not model judgment. A few accepted runs of small tasks prove neither general semantic
   quality nor KJ-GATE-001.
 
 Do not collect private internal reasoning transcripts as room content. Record instructions, observed outcomes, artifacts, validation evidence, decisions and brief public reasons. Preserve the existing core/adapter boundary and historical documents.
