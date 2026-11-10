@@ -10,7 +10,7 @@ document holds the judgment.
 
 | Rev | Date | Product commit | What ran | Result |
 | --- | --- | --- | --- | --- |
-| 1 | 2026-11-10 | `937c1c1` | Run A: judgment roles could not execute code. Run B: they could. | A: both teams submitted, the CTO declined to accept, and its escalation was not applied. B: accepted. [Corrected](#corrections-2026-11-10) after two independent cross-checks. |
+| 1 | 2026-11-10 | `937c1c1` | Run A: judgment roles could not execute code. Run B: they could. | A: both teams submitted, the CTO declined to accept, and its escalation was not applied. B: accepted. [Corrected](#corrections-2026-11-10) after independent cross-checks. |
 
 ## What is recorded here and what is not
 
@@ -127,7 +127,8 @@ as a single `python3 -B -c "…"` command with absolute paths, and members canno
    operator imported Run B's module without `-B`, which created a `__pycache__` directory in Run
    B's project directory. The evidence archive predates this and does not contain it. The
    operator reports that `org report` still showed `accepted: true` and `evidence_current: true`
-   afterwards; that output is kept with the evidence and has not been reviewed independently.
+   afterwards. The saved output was checked in the third cross-check and holds those values; when
+   and how it was produced rests on the operator's report.
    `evidence_current` compares the referenced artifacts and the saved inspection evidence with
    their recorded state. It does not list the project directory again, so it says nothing about
    entries that appear later.
@@ -214,9 +215,9 @@ add the outcome here as Rev 2.
 
 ### Corrections (2026-11-10)
 
-Rev 1 was cross-checked twice on the day it was published, by a reviewer from a different vendor
-that the operator asked through a separate app with GPT-6 Astra (Ultra) selected; the app's
-actual model routing was not confirmed independently. The reviewer re-derived the figures from
+Rev 1 was cross-checked three times on the day it was published, by a reviewer from a different
+vendor that the operator asked through a separate app, with GPT-6 Astra (Ultra) as the requested
+setting; the app's actual model routing was not confirmed independently. The reviewer re-derived the figures from
 room state, logs and CLI output and did not run the models again. Its reports are kept outside
 the repository. By the operator's account, each finding was checked against the original records
 before this revision was changed.
@@ -228,7 +229,7 @@ consistent with each other.
 
 | What | Before | After the first correction | Why |
 | --- | --- | --- | --- |
-| Team-room events | A: 19 and 20. B: 22 and 23 | A: 17 and 17. B: 18 and 18 | The first count matched event IDs as substrings, so a short ID was also counted where it begins a longer one (`…-e1` inside `…-e10`), and in Run B one ID that another event only referred to was counted too. The original counting script was not kept; counting this way reproduces the old figures. The corrected figures come from each team room's own event list. |
+| Team-room events | A: 19 and 20. B: 22 and 23 | A: 17 and 17. B: 18 and 18 | By the operator's account, the first count matched event IDs as substrings, so a short ID was also counted where it begins a longer one (`…-e1` inside `…-e10`), and in Run B one ID that another event only referred to was counted too. The original counting script was not kept; counting this way reproduces the old figures. The corrected figures come from each team room's own event list. |
 | Model time, Run A | 370 s | 368 s | The first figure summed durations that had been rounded per call. Run B is 348 s either way. |
 | Run A's CTO decision | "not recorded" | not applied and absent from the rooms; kept in the decision files | The decision exists. What failed was applying it and linking it. |
 | Rejections | "No conflict, rejection or rework occurred" | No allocation conflict, no rejection of a member's or a team's work, no rework; three proposals rejected by the host | Host-level rejections did occur. |
@@ -261,10 +262,23 @@ sentences that the first correction had made wrong or broader than the evidence.
 | Where Run A's CTO reasons remain | Only in the decision files | In the decision files and the raw CLI results; not linked from the rooms | Too narrow. |
 | Run B's CTO and risks | "Reported no unresolved risks" | Its public observation says so; its raw CLI result lists three other risks | Two different records were merged. |
 | Cases in the repeated check | "The 7 validation cases from the plans" | Seven cases from Run A's implementation-team plan, applied to both | Run B's plan has its own cases, and one of them was not in the repeated check. |
-| Cause of the wrong event counts | IDs that other events only referred to | Substring matching, reproduced | The stated cause was wrong for Run A and incomplete for Run B. |
-| The reviewer | Named as a model | The selected setting, with routing unconfirmed | The setting is what was observed. |
+| Cause of the wrong event counts | IDs that other events only referred to | Substring matching, by the operator's account; it reproduces the old figures | The cause stated first does not reproduce the old figures for Run A and only partly for Run B. |
+| The reviewer | Named as a model | The requested setting, with routing unconfirmed | The request is what the reports show. |
 | Planning contract fields | Five fields | Six, with remaining minutes | One was missing. |
 
 Added in the second correction: the operator's later change to Run B's project directory and what
 `evidence_current` does and does not cover (step 9). The sentence about revisions in the
 documentation index was brought in line with the rule at the top of this document.
+
+**Third check** (only the parts changed by the second correction, `1370d0f` to `fc2798f`). Pass
+or fail was decided on four conditions fixed beforehand: the figures match the evidence, no
+changed sentence contradicts the evidence or the code, the stated limits are kept, and the two
+language editions agree. Verdict: pass. Three statements could not be confirmed from the evidence
+and remain the operator's account: when and how the `__pycache__` directory appeared, how the
+first event count was actually made, and which model the review app actually used.
+
+Four wording recommendations that did not affect the verdict were applied afterwards and have not
+been reviewed again: the cause of the first event count is given as the operator's account; the
+reviewer's model is given as the requested setting; step 9 separates the checked output values
+from the unconfirmed circumstances; and the KJ-007 status line in the requirements document now
+uses the wording of problem 4.
